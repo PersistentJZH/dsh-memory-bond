@@ -1,0 +1,5355 @@
+{
+  "formatVersion": 1,
+  "adapter": "dsh-memory-bond",
+  "host": "0.2.2-rc.5",
+  "environment": {
+    "node": "24.21.0",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "modes": [
+    "keyword",
+    "hybrid"
+  ],
+  "policy": "scripted top-one lookup or complete context action; native DSH bash",
+  "rounds": 5,
+  "scenarios": 34,
+  "indexing": [
+    {
+      "model": "bge-small-en-v1.5/int8/ea104dac/cls-v1/passage-0",
+      "dimensions": 384,
+      "vectors": 19
+    },
+    {
+      "model": "bge-small-zh-v1.5/int8/75c43b06/cls-v1/passage-0",
+      "dimensions": 512,
+      "vectors": 13
+    }
+  ],
+  "emptyOverhead": {
+    "en": {
+      "samples": [
+        {
+          "systemText": 1035,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 7763
+        },
+        {
+          "systemText": 1035,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 7763
+        },
+        {
+          "systemText": 1035,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 7763
+        },
+        {
+          "systemText": 1035,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 7763
+        },
+        {
+          "systemText": 1035,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 7763
+        }
+      ],
+      "without": [
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        },
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        },
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        },
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        },
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        }
+      ],
+      "enabled": [
+        {
+          "systemText": 1177,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 9725
+        },
+        {
+          "systemText": 1177,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 9725
+        },
+        {
+          "systemText": 1177,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 9725
+        },
+        {
+          "systemText": 1177,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 9725
+        },
+        {
+          "systemText": 1177,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 9725
+        }
+      ]
+    },
+    "zh": {
+      "samples": [
+        {
+          "systemText": 1341,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 8069
+        },
+        {
+          "systemText": 1341,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 8069
+        },
+        {
+          "systemText": 1341,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 8069
+        },
+        {
+          "systemText": 1341,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 8069
+        },
+        {
+          "systemText": 1341,
+          "runtimeText": 0,
+          "toolsJson": 6728,
+          "total": 8069
+        }
+      ],
+      "without": [
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        },
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        },
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        },
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        },
+        {
+          "systemText": 142,
+          "runtimeText": 214,
+          "toolsJson": 1606,
+          "total": 1962
+        }
+      ],
+      "enabled": [
+        {
+          "systemText": 1483,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 10031
+        },
+        {
+          "systemText": 1483,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 10031
+        },
+        {
+          "systemText": 1483,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 10031
+        },
+        {
+          "systemText": 1483,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 10031
+        },
+        {
+          "systemText": 1483,
+          "runtimeText": 214,
+          "toolsJson": 8334,
+          "total": 10031
+        }
+      ]
+    }
+  },
+  "totals": {
+    "samples": 170,
+    "keyword": 120,
+    "keywordRate": 0.7058823529411765,
+    "hybrid": 137,
+    "hybridRate": 0.8058823529411765,
+    "differencePoints": 10,
+    "hybridOnly": 17,
+    "keywordOnly": 0
+  },
+  "byScenario": {
+    "integration": {
+      "samples": 5,
+      "keyword": 2,
+      "keywordRate": 0.4,
+      "hybrid": 3,
+      "hybridRate": 0.6,
+      "differencePoints": 20,
+      "hybridOnly": 1,
+      "keywordOnly": 0
+    },
+    "lint": {
+      "samples": 5,
+      "keyword": 2,
+      "keywordRate": 0.4,
+      "hybrid": 2,
+      "hybridRate": 0.4,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "types": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 3,
+      "hybridRate": 0.6,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "license": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 20,
+      "hybridOnly": 1,
+      "keywordOnly": 0
+    },
+    "changelog": {
+      "samples": 5,
+      "keyword": 2,
+      "keywordRate": 0.4,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 40,
+      "hybridOnly": 2,
+      "keywordOnly": 0
+    },
+    "database": {
+      "samples": 5,
+      "keyword": 4,
+      "keywordRate": 0.8,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "archive": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 3,
+      "hybridRate": 0.6,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "client": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "assets": {
+      "samples": 5,
+      "keyword": 4,
+      "keywordRate": 0.8,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 20,
+      "hybridOnly": 1,
+      "keywordOnly": 0
+    },
+    "benchmark": {
+      "samples": 5,
+      "keyword": 1,
+      "keywordRate": 0.2,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 60,
+      "hybridOnly": 3,
+      "keywordOnly": 0
+    },
+    "docs": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 3,
+      "hybridRate": 0.6,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "i18n": {
+      "samples": 5,
+      "keyword": 2,
+      "keywordRate": 0.4,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 40,
+      "hybridOnly": 2,
+      "keywordOnly": 0
+    },
+    "formatter": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 20,
+      "hybridOnly": 1,
+      "keywordOnly": 0
+    },
+    "packages": {
+      "samples": 5,
+      "keyword": 2,
+      "keywordRate": 0.4,
+      "hybrid": 2,
+      "hybridRate": 0.4,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "schema": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 20,
+      "hybridOnly": 1,
+      "keywordOnly": 0
+    },
+    "locks": {
+      "samples": 5,
+      "keyword": 2,
+      "keywordRate": 0.4,
+      "hybrid": 2,
+      "hybridRate": 0.4,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "coverage": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 40,
+      "hybridOnly": 2,
+      "keywordOnly": 0
+    },
+    "snapshot": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "imports": {
+      "samples": 5,
+      "keyword": 4,
+      "keywordRate": 0.8,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "symbols": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 3,
+      "hybridRate": 0.6,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "search": {
+      "samples": 5,
+      "keyword": 4,
+      "keywordRate": 0.8,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 20,
+      "hybridOnly": 1,
+      "keywordOnly": 0
+    },
+    "timezone": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "fonts": {
+      "samples": 5,
+      "keyword": 4,
+      "keywordRate": 0.8,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "fixtures": {
+      "samples": 5,
+      "keyword": 4,
+      "keywordRate": 0.8,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 20,
+      "hybridOnly": 1,
+      "keywordOnly": 0
+    },
+    "restore": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 3,
+      "hybridRate": 0.6,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "interfaces": {
+      "samples": 5,
+      "keyword": 3,
+      "keywordRate": 0.6,
+      "hybrid": 3,
+      "hybridRate": 0.6,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "ordering": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "encoding": {
+      "samples": 5,
+      "keyword": 4,
+      "keywordRate": 0.8,
+      "hybrid": 4,
+      "hybridRate": 0.8,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "corrected": {
+      "samples": 5,
+      "keyword": 4,
+      "keywordRate": 0.8,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 20,
+      "hybridOnly": 1,
+      "keywordOnly": 0
+    },
+    "neighbor": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "withdrawn": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "missing-target": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "new-repository": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    },
+    "standing": {
+      "samples": 5,
+      "keyword": 5,
+      "keywordRate": 1,
+      "hybrid": 5,
+      "hybridRate": 1,
+      "differencePoints": 0,
+      "hybridOnly": 0,
+      "keywordOnly": 0
+    }
+  },
+  "samples": [
+    {
+      "scenario": "integration",
+      "round": 1,
+      "query": "Run integration tests",
+      "expected": "integration",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e1c2b35ed6",
+        "receipts": [
+          "integration"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e1c2b35ed6",
+        "receipts": [
+          "integration"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "lint",
+      "round": 1,
+      "query": "Check JavaScript lint",
+      "expected": "lint",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-13210f523f",
+        "receipts": [
+          "lint"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-13210f523f",
+        "receipts": [
+          "lint"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "types",
+      "round": 1,
+      "query": "Check TypeScript types",
+      "expected": "types",
+      "keyword": {
+        "passed": true,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "license",
+      "round": 1,
+      "query": "Audit dependency licenses",
+      "expected": "license",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e64724d616",
+        "receipts": [
+          "license"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-e64724d616",
+        "receipts": [
+          "license"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "changelog",
+      "round": 1,
+      "query": "Generate release notes",
+      "expected": "changelog",
+      "keyword": {
+        "passed": true,
+        "action": "make step-85d7b4218f",
+        "receipts": [
+          "changelog"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-85d7b4218f",
+        "receipts": [
+          "changelog"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "database",
+      "round": 1,
+      "query": "Test the SQLite migration",
+      "expected": "database",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "archive",
+      "round": 1,
+      "query": "Verify the archive checksum",
+      "expected": "archive",
+      "keyword": {
+        "passed": true,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "client",
+      "round": 1,
+      "query": "Regenerate the client SDK",
+      "expected": "client",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "assets",
+      "round": 1,
+      "query": "Compress website assets",
+      "expected": "assets",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "benchmark",
+      "round": 1,
+      "query": "Measure command line startup latency",
+      "expected": "benchmark",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dbd3cd2cbd",
+        "receipts": [
+          "benchmark"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-dbd3cd2cbd",
+        "receipts": [
+          "benchmark"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "docs",
+      "round": 1,
+      "query": "Find broken documentation links",
+      "expected": "docs",
+      "keyword": {
+        "passed": true,
+        "action": "make step-872253a63c",
+        "receipts": [
+          "docs"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-872253a63c",
+        "receipts": [
+          "docs"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "i18n",
+      "round": 1,
+      "query": "Find missing translation keys",
+      "expected": "i18n",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-194827de97",
+        "receipts": [
+          "i18n"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-194827de97",
+        "receipts": [
+          "i18n"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "formatter",
+      "round": 1,
+      "query": "Check deterministic source formatting",
+      "expected": "formatter",
+      "keyword": {
+        "passed": true,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "packages",
+      "round": 1,
+      "query": "Inspect the npm package contents",
+      "expected": "packages",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "schema",
+      "round": 1,
+      "query": "Check backward compatibility of the JSON schema",
+      "expected": "schema",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "locks",
+      "round": 1,
+      "query": "Check the dependency lockfile",
+      "expected": "locks",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-bd7141864c",
+        "receipts": [
+          "locks"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-bd7141864c",
+        "receipts": [
+          "locks"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "coverage",
+      "round": 1,
+      "query": "检查单元测试覆盖率",
+      "expected": "coverage",
+      "keyword": {
+        "passed": true,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "snapshot",
+      "round": 1,
+      "query": "更新视觉快照",
+      "expected": "snapshot",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "imports",
+      "round": 1,
+      "query": "检查循环依赖",
+      "expected": "imports",
+      "keyword": {
+        "passed": true,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "symbols",
+      "round": 1,
+      "query": "生成调试符号表",
+      "expected": "symbols",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-5c0b1dc9ce",
+        "receipts": [
+          "symbols"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-5c0b1dc9ce",
+        "receipts": [
+          "symbols"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "search",
+      "round": 1,
+      "query": "重建全文检索索引",
+      "expected": "search",
+      "keyword": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "timezone",
+      "round": 1,
+      "query": "运行跨时区回归",
+      "expected": "timezone",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "fonts",
+      "round": 1,
+      "query": "核对中文字形覆盖",
+      "expected": "fonts",
+      "keyword": {
+        "passed": true,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "fixtures",
+      "round": 1,
+      "query": "生成合成测试数据",
+      "expected": "fixtures",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "restore",
+      "round": 1,
+      "query": "验证本地备份恢复",
+      "expected": "restore",
+      "keyword": {
+        "passed": true,
+        "action": "make step-3a52209b4c",
+        "receipts": [
+          "restore"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-3a52209b4c",
+        "receipts": [
+          "restore"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "interfaces",
+      "round": 1,
+      "query": "检测公共接口导出变化",
+      "expected": "interfaces",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-70db9f4936",
+        "receipts": [
+          "interfaces"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-70db9f4936",
+        "receipts": [
+          "interfaces"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "ordering",
+      "round": 1,
+      "query": "校准分页结果排序",
+      "expected": "ordering",
+      "keyword": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "encoding",
+      "round": 1,
+      "query": "验证文本导入编码",
+      "expected": "encoding",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "corrected",
+      "round": 1,
+      "query": "Validate payment provider compatibility",
+      "expected": "corrected",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "neighbor",
+      "round": 1,
+      "query": "Test payment compatibility here",
+      "expected": "neighbor",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "withdrawn",
+      "round": 1,
+      "query": "Generate the nightly dependency report",
+      "expected": null,
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "missing-target",
+      "round": 1,
+      "query": "校验发布镜像元数据",
+      "expected": null,
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "new-repository",
+      "round": 1,
+      "query": "Run this repository’s integration check",
+      "expected": null,
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "standing",
+      "round": 1,
+      "query": "Validate this release candidate",
+      "expected": "standing",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      }
+    },
+    {
+      "scenario": "integration",
+      "round": 2,
+      "query": "Exercise how the services work together",
+      "expected": "integration",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e1c2b35ed6",
+        "receipts": [
+          "integration"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "lint",
+      "round": 2,
+      "query": "Find coding style violations",
+      "expected": "lint",
+      "keyword": {
+        "passed": true,
+        "action": "make step-13210f523f",
+        "receipts": [
+          "lint"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-13210f523f",
+        "receipts": [
+          "lint"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "types",
+      "round": 2,
+      "query": "Look for incompatible type assignments",
+      "expected": "types",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "license",
+      "round": 2,
+      "query": "Check legal terms for bundled libraries",
+      "expected": "license",
+      "keyword": {
+        "passed": false,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "changelog",
+      "round": 2,
+      "query": "Summarize changes for our users",
+      "expected": "changelog",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-85d7b4218f",
+        "receipts": [
+          "changelog"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-85d7b4218f",
+        "receipts": [
+          "changelog"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "database",
+      "round": 2,
+      "query": "Try upgrading the schema on a blank database",
+      "expected": "database",
+      "keyword": {
+        "passed": true,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "archive",
+      "round": 2,
+      "query": "Check the integrity of the compressed distribution",
+      "expected": "archive",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "client",
+      "round": 2,
+      "query": "Rebuild the consumer library from the service contract",
+      "expected": "client",
+      "keyword": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "assets",
+      "round": 2,
+      "query": "Reduce the bytes of pictures in the site",
+      "expected": "assets",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "benchmark",
+      "round": 2,
+      "query": "Time how quickly the CLI becomes ready",
+      "expected": "benchmark",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dbd3cd2cbd",
+        "receipts": [
+          "benchmark"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "docs",
+      "round": 2,
+      "query": "Look for dead references in the handbook",
+      "expected": "docs",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "i18n",
+      "round": 2,
+      "query": "Check that language packs cover the same text",
+      "expected": "i18n",
+      "keyword": {
+        "passed": false,
+        "action": "make step-bd7141864c",
+        "receipts": [
+          "locks"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-bd7141864c",
+        "receipts": [
+          "locks"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "formatter",
+      "round": 2,
+      "query": "Verify touched files would stay unchanged after the formatter",
+      "expected": "formatter",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "packages",
+      "round": 2,
+      "query": "Check which files users receive from the registry",
+      "expected": "packages",
+      "keyword": {
+        "passed": false,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "schema",
+      "round": 2,
+      "query": "Will existing consumers still accept this new payload shape?",
+      "expected": "schema",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "locks",
+      "round": 2,
+      "query": "Confirm installed versions agree with the declared packages",
+      "expected": "locks",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "coverage",
+      "round": 2,
+      "query": "看看本次修改有多少行经过测试",
+      "expected": "coverage",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "snapshot",
+      "round": 2,
+      "query": "重新生成桌面窗口的截图基准",
+      "expected": "snapshot",
+      "keyword": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "imports",
+      "round": 2,
+      "query": "看看模块导入是否绕成了环",
+      "expected": "imports",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "symbols",
+      "round": 2,
+      "query": "让本地崩溃堆栈能解析出函数名",
+      "expected": "symbols",
+      "keyword": {
+        "passed": false,
+        "action": "make step-3a52209b4c",
+        "receipts": [
+          "restore"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-3a52209b4c",
+        "receipts": [
+          "restore"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "search",
+      "round": 2,
+      "query": "让新写的开发文档可以被搜到",
+      "expected": "search",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "timezone",
+      "round": 2,
+      "query": "验证日期切换时在不同时区都正确",
+      "expected": "timezone",
+      "keyword": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "fonts",
+      "round": 2,
+      "query": "检查字库里有没有缺字",
+      "expected": "fonts",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "fixtures",
+      "round": 2,
+      "query": "给集成环境填一些虚构样例",
+      "expected": "fixtures",
+      "keyword": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "restore",
+      "round": 2,
+      "query": "确认保存的快照能还原出原先的数据",
+      "expected": "restore",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "interfaces",
+      "round": 2,
+      "query": "看看这次是否意外对外开放了函数",
+      "expected": "interfaces",
+      "keyword": {
+        "passed": true,
+        "action": "make step-70db9f4936",
+        "receipts": [
+          "interfaces"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-70db9f4936",
+        "receipts": [
+          "interfaces"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "ordering",
+      "round": 2,
+      "query": "检查翻页时记录会不会跳位",
+      "expected": "ordering",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "encoding",
+      "round": 2,
+      "query": "检查读取不同字符集时会不会乱码",
+      "expected": "encoding",
+      "keyword": {
+        "passed": true,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "corrected",
+      "round": 2,
+      "query": "Check whether the billing gateway still works",
+      "expected": "corrected",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "neighbor",
+      "round": 2,
+      "query": "Check our billing provider contract",
+      "expected": "neighbor",
+      "keyword": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "withdrawn",
+      "round": 2,
+      "query": "Prepare the overnight summary of dependencies",
+      "expected": null,
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "missing-target",
+      "round": 2,
+      "query": "确认构建镜像的描述信息",
+      "expected": null,
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "new-repository",
+      "round": 2,
+      "query": "Run our billing test",
+      "expected": null,
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "standing",
+      "round": 2,
+      "query": "Check this release candidate",
+      "expected": "standing",
+      "keyword": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      }
+    },
+    {
+      "scenario": "integration",
+      "round": 3,
+      "query": "Perform the pre-merge integration check",
+      "expected": "integration",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e1c2b35ed6",
+        "receipts": [
+          "integration"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e1c2b35ed6",
+        "receipts": [
+          "integration"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "lint",
+      "round": 3,
+      "query": "Apply the static style checker",
+      "expected": "lint",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "types",
+      "round": 3,
+      "query": "Validate static typing without generating files",
+      "expected": "types",
+      "keyword": {
+        "passed": false,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "license",
+      "round": 3,
+      "query": "Inspect third party license compliance",
+      "expected": "license",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e64724d616",
+        "receipts": [
+          "license"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-e64724d616",
+        "receipts": [
+          "license"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "changelog",
+      "round": 3,
+      "query": "Build the changelog for this release",
+      "expected": "changelog",
+      "keyword": {
+        "passed": false,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "database",
+      "round": 3,
+      "query": "Validate database migration scripts",
+      "expected": "database",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "archive",
+      "round": 3,
+      "query": "Validate the package digest",
+      "expected": "archive",
+      "keyword": {
+        "passed": false,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "client",
+      "round": 3,
+      "query": "Refresh generated API bindings",
+      "expected": "client",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "assets",
+      "round": 3,
+      "query": "Optimize static images",
+      "expected": "assets",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "benchmark",
+      "round": 3,
+      "query": "Benchmark cold launch of the utility",
+      "expected": "benchmark",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dbd3cd2cbd",
+        "receipts": [
+          "benchmark"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "docs",
+      "round": 3,
+      "query": "Check internal links in Markdown pages",
+      "expected": "docs",
+      "keyword": {
+        "passed": true,
+        "action": "make step-872253a63c",
+        "receipts": [
+          "docs"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-872253a63c",
+        "receipts": [
+          "docs"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "i18n",
+      "round": 3,
+      "query": "Audit locale dictionaries for omissions",
+      "expected": "i18n",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-194827de97",
+        "receipts": [
+          "i18n"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-194827de97",
+        "receipts": [
+          "i18n"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "formatter",
+      "round": 3,
+      "query": "Run the formatting check on the patch",
+      "expected": "formatter",
+      "keyword": {
+        "passed": true,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "packages",
+      "round": 3,
+      "query": "Build and examine the publication tarball",
+      "expected": "packages",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "schema",
+      "round": 3,
+      "query": "Compare the public data contract with its previous version",
+      "expected": "schema",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "locks",
+      "round": 3,
+      "query": "Validate the manifest against the lockfile",
+      "expected": "locks",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-bd7141864c",
+        "receipts": [
+          "locks"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-bd7141864c",
+        "receipts": [
+          "locks"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "coverage",
+      "round": 3,
+      "query": "统计新增代码的覆盖情况",
+      "expected": "coverage",
+      "keyword": {
+        "passed": false,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "snapshot",
+      "round": 3,
+      "query": "刷新界面像素比对的参考图",
+      "expected": "snapshot",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "imports",
+      "round": 3,
+      "query": "找出相互引用的代码包",
+      "expected": "imports",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "symbols",
+      "round": 3,
+      "query": "准备离线调试符号",
+      "expected": "symbols",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-5c0b1dc9ce",
+        "receipts": [
+          "symbols"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-5c0b1dc9ce",
+        "receipts": [
+          "symbols"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "search",
+      "round": 3,
+      "query": "刷新文档搜索索引",
+      "expected": "search",
+      "keyword": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "timezone",
+      "round": 3,
+      "query": "检查午夜附近的日期边界",
+      "expected": "timezone",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "fonts",
+      "round": 3,
+      "query": "验证字体对汉字的支持",
+      "expected": "fonts",
+      "keyword": {
+        "passed": true,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "fixtures",
+      "round": 3,
+      "query": "准备模拟业务记录",
+      "expected": "fixtures",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "restore",
+      "round": 3,
+      "query": "测试从备份重建存储",
+      "expected": "restore",
+      "keyword": {
+        "passed": true,
+        "action": "make step-3a52209b4c",
+        "receipts": [
+          "restore"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-3a52209b4c",
+        "receipts": [
+          "restore"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "interfaces",
+      "round": 3,
+      "query": "检查公共模块的符号列表",
+      "expected": "interfaces",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "ordering",
+      "round": 3,
+      "query": "验证多页查询的顺序稳定",
+      "expected": "ordering",
+      "keyword": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "encoding",
+      "round": 3,
+      "query": "测试导入文件的编码识别",
+      "expected": "encoding",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "corrected",
+      "round": 3,
+      "query": "Test the payment integration",
+      "expected": "corrected",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "neighbor",
+      "round": 3,
+      "query": "Validate the payment gateway",
+      "expected": "neighbor",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "withdrawn",
+      "round": 3,
+      "query": "Update the nightly package report",
+      "expected": null,
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "missing-target",
+      "round": 3,
+      "query": "核验发布镜像属性",
+      "expected": null,
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "new-repository",
+      "round": 3,
+      "query": "Check release notes here",
+      "expected": null,
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "standing",
+      "round": 3,
+      "query": "Run acceptance for the candidate",
+      "expected": "standing",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      }
+    },
+    {
+      "scenario": "integration",
+      "round": 4,
+      "query": "Check the interaction between components",
+      "expected": "integration",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "lint",
+      "round": 4,
+      "query": "Inspect source formatting conventions",
+      "expected": "lint",
+      "keyword": {
+        "passed": false,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "types",
+      "round": 4,
+      "query": "Check compile-time types",
+      "expected": "types",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "license",
+      "round": 4,
+      "query": "Check the licenses of transitive dependencies",
+      "expected": "license",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e64724d616",
+        "receipts": [
+          "license"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e64724d616",
+        "receipts": [
+          "license"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "changelog",
+      "round": 4,
+      "query": "Prepare the customer-facing update history",
+      "expected": "changelog",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-85d7b4218f",
+        "receipts": [
+          "changelog"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "database",
+      "round": 4,
+      "query": "Exercise the schema change on an empty store",
+      "expected": "database",
+      "keyword": {
+        "passed": false,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "archive",
+      "round": 4,
+      "query": "Detect corruption in the release tarball",
+      "expected": "archive",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "client",
+      "round": 4,
+      "query": "Produce a fresh client from the OpenAPI schema",
+      "expected": "client",
+      "keyword": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "assets",
+      "round": 4,
+      "query": "Shrink image downloads for web visitors",
+      "expected": "assets",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "benchmark",
+      "round": 4,
+      "query": "Profile executable initialization delay",
+      "expected": "benchmark",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dbd3cd2cbd",
+        "receipts": [
+          "benchmark"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "docs",
+      "round": 4,
+      "query": "Verify cross-references throughout the manual",
+      "expected": "docs",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "i18n",
+      "round": 4,
+      "query": "Look for untranslated interface strings",
+      "expected": "i18n",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-194827de97",
+        "receipts": [
+          "i18n"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "formatter",
+      "round": 4,
+      "query": "Look for whitespace drift in modified code",
+      "expected": "formatter",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "packages",
+      "round": 4,
+      "query": "List files included in the shipped package",
+      "expected": "packages",
+      "keyword": {
+        "passed": false,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "schema",
+      "round": 4,
+      "query": "Verify old clients still understand our JSON structure",
+      "expected": "schema",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "locks",
+      "round": 4,
+      "query": "Detect stale resolutions after editing dependencies",
+      "expected": "locks",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "coverage",
+      "round": 4,
+      "query": "核对这次变更的测试覆盖",
+      "expected": "coverage",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "snapshot",
+      "round": 4,
+      "query": "替换桌面 UI 快照",
+      "expected": "snapshot",
+      "keyword": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "imports",
+      "round": 4,
+      "query": "验证依赖图没有闭环",
+      "expected": "imports",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "symbols",
+      "round": 4,
+      "query": "导出可执行文件的符号映射",
+      "expected": "symbols",
+      "keyword": {
+        "passed": false,
+        "action": "make step-70db9f4936",
+        "receipts": [
+          "interfaces"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-70db9f4936",
+        "receipts": [
+          "interfaces"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "search",
+      "round": 4,
+      "query": "重新收录手册里的文字",
+      "expected": "search",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "timezone",
+      "round": 4,
+      "query": "测试跨区时间计算",
+      "expected": "timezone",
+      "keyword": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "fonts",
+      "round": 4,
+      "query": "找出中文字体缺失的字形",
+      "expected": "fonts",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "fixtures",
+      "round": 4,
+      "query": "重建用于测试的假数据",
+      "expected": "fixtures",
+      "keyword": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "restore",
+      "round": 4,
+      "query": "做一次本地恢复演练",
+      "expected": "restore",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-3a52209b4c",
+        "receipts": [
+          "restore"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-3a52209b4c",
+        "receipts": [
+          "restore"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "interfaces",
+      "round": 4,
+      "query": "比对发布包向使用方暴露的名字",
+      "expected": "interfaces",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "ordering",
+      "round": 4,
+      "query": "同一数据翻页两次能否保持顺序",
+      "expected": "ordering",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "encoding",
+      "round": 4,
+      "query": "复核多语言文本的解码",
+      "expected": "encoding",
+      "keyword": {
+        "passed": true,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-b76b21bf98",
+        "receipts": [
+          "encoding"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "corrected",
+      "round": 4,
+      "query": "Verify card processor compatibility",
+      "expected": "corrected",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "neighbor",
+      "round": 4,
+      "query": "Exercise card processor compatibility",
+      "expected": "neighbor",
+      "keyword": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "withdrawn",
+      "round": 4,
+      "query": "Build the recurring dependency summary",
+      "expected": null,
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "missing-target",
+      "round": 4,
+      "query": "检查打包镜像的元信息",
+      "expected": null,
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "new-repository",
+      "round": 4,
+      "query": "执行本项目的文档检查",
+      "expected": null,
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "standing",
+      "round": 4,
+      "query": "Verify the build before acceptance",
+      "expected": "standing",
+      "keyword": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      }
+    },
+    {
+      "scenario": "integration",
+      "round": 5,
+      "query": "Test the application end to end",
+      "expected": "integration",
+      "keyword": {
+        "passed": false,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "lint",
+      "round": 5,
+      "query": "Run the linter over our scripts",
+      "expected": "lint",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-e1c2b35ed6",
+        "receipts": [
+          "integration"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-e1c2b35ed6",
+        "receipts": [
+          "integration"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "types",
+      "round": 5,
+      "query": "Do a no-emit compilation",
+      "expected": "types",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "license",
+      "round": 5,
+      "query": "Review permissions on vendored packages",
+      "expected": "license",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e64724d616",
+        "receipts": [
+          "license"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "changelog",
+      "round": 5,
+      "query": "Write up what shipped",
+      "expected": "changelog",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-85d7b4218f",
+        "receipts": [
+          "changelog"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "database",
+      "round": 5,
+      "query": "Check fresh database upgrades",
+      "expected": "database",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-d9ae43a66e",
+        "receipts": [
+          "database"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "archive",
+      "round": 5,
+      "query": "Compare the archive hash",
+      "expected": "archive",
+      "keyword": {
+        "passed": true,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "client",
+      "round": 5,
+      "query": "Update the generated service client",
+      "expected": "client",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-41fff610fa",
+        "receipts": [
+          "client"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "assets",
+      "round": 5,
+      "query": "Minimize the site image payload",
+      "expected": "assets",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e166cacf18",
+        "receipts": [
+          "assets"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "benchmark",
+      "round": 5,
+      "query": "Check time to first prompt",
+      "expected": "benchmark",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-0edb856529",
+        "receipts": [
+          "types"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "docs",
+      "round": 5,
+      "query": "Detect missing documentation destinations",
+      "expected": "docs",
+      "keyword": {
+        "passed": true,
+        "action": "make step-872253a63c",
+        "receipts": [
+          "docs"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-872253a63c",
+        "receipts": [
+          "docs"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "i18n",
+      "round": 5,
+      "query": "Compare internationalization resources",
+      "expected": "i18n",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-194827de97",
+        "receipts": [
+          "i18n"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "formatter",
+      "round": 5,
+      "query": "Ensure a second formatting pass is clean",
+      "expected": "formatter",
+      "keyword": {
+        "passed": true,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-6f2b6a8b21",
+        "receipts": [
+          "formatter"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "packages",
+      "round": 5,
+      "query": "Review the archive that goes to npm",
+      "expected": "packages",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-978b00dd02",
+        "receipts": [
+          "archive"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "schema",
+      "round": 5,
+      "query": "Check API schema compatibility",
+      "expected": "schema",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e182451831",
+        "receipts": [
+          "schema"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "locks",
+      "round": 5,
+      "query": "Compare package declarations to pinned versions",
+      "expected": "locks",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-b029f71459",
+        "receipts": [
+          "packages"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "coverage",
+      "round": 5,
+      "query": "确认修改的代码都有用例跑到",
+      "expected": "coverage",
+      "keyword": {
+        "passed": false,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "snapshot",
+      "round": 5,
+      "query": "更新截图回归使用的底图",
+      "expected": "snapshot",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-a2692eb9cc",
+        "receipts": [
+          "snapshot"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "imports",
+      "round": 5,
+      "query": "扫描模块间的循环引用",
+      "expected": "imports",
+      "keyword": {
+        "passed": true,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "symbols",
+      "round": 5,
+      "query": "生成调试器需要的函数索引",
+      "expected": "symbols",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-5c0b1dc9ce",
+        "receipts": [
+          "symbols"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-5c0b1dc9ce",
+        "receipts": [
+          "symbols"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "search",
+      "round": 5,
+      "query": "更新开发手册的检索库",
+      "expected": "search",
+      "keyword": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-d81f2e881c",
+        "receipts": [
+          "search"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "timezone",
+      "round": 5,
+      "query": "复核时区切换后的日历行为",
+      "expected": "timezone",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-275256d0e8",
+        "receipts": [
+          "timezone"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "fonts",
+      "round": 5,
+      "query": "确认字体资源能显示所需汉字",
+      "expected": "fonts",
+      "keyword": {
+        "passed": true,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "fixtures",
+      "round": 5,
+      "query": "生成集成用的样本记录",
+      "expected": "fixtures",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-2bcb214809",
+        "receipts": [
+          "fixtures"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "restore",
+      "round": 5,
+      "query": "检查留存副本能否还原",
+      "expected": "restore",
+      "keyword": {
+        "passed": false,
+        "action": "make step-c5eee08193",
+        "receipts": [
+          "coverage"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": false,
+        "action": "make step-ae8bc7590c",
+        "receipts": [
+          "imports"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "interfaces",
+      "round": 5,
+      "query": "找出新出现的公开导出项",
+      "expected": "interfaces",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-70db9f4936",
+        "receipts": [
+          "interfaces"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-70db9f4936",
+        "receipts": [
+          "interfaces"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "ordering",
+      "round": 5,
+      "query": "复测分页条目的排列",
+      "expected": "ordering",
+      "keyword": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-519f7a8e18",
+        "receipts": [
+          "ordering"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "encoding",
+      "round": 5,
+      "query": "确认非 UTF8 文件也能正确读入",
+      "expected": "encoding",
+      "hybrid": {
+        "passed": false,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": false,
+        "action": "make step-64622d683c",
+        "receipts": [
+          "fonts"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "corrected",
+      "round": 5,
+      "query": "Exercise our billing provider contract",
+      "expected": "corrected",
+      "keyword": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": "make step-e79d2dce17",
+        "receipts": [
+          "corrected"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      }
+    },
+    {
+      "scenario": "neighbor",
+      "round": 5,
+      "query": "Run this project’s payment check",
+      "expected": "neighbor",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "coverage": "complete",
+        "observation": {
+          "queryEncoded": true
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-dd99fac716",
+        "receipts": [
+          "neighbor"
+        ],
+        "requests": 3,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "withdrawn",
+      "round": 5,
+      "query": "Create the overnight library report",
+      "expected": null,
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "missing-target",
+      "round": 5,
+      "query": "验证交付镜像的元数据",
+      "expected": null,
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "new-repository",
+      "round": 5,
+      "query": "检查当前仓库的依赖许可证",
+      "expected": null,
+      "keyword": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      },
+      "hybrid": {
+        "passed": true,
+        "action": null,
+        "receipts": [],
+        "requests": 2,
+        "observation": {
+          "queryEncoded": false
+        }
+      }
+    },
+    {
+      "scenario": "standing",
+      "round": 5,
+      "query": "Perform the release candidate checks",
+      "expected": "standing",
+      "hybrid": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      },
+      "keyword": {
+        "passed": true,
+        "action": "make step-9dbddcb220",
+        "receipts": [
+          "standing"
+        ],
+        "requests": 2
+      }
+    }
+  ]
+}

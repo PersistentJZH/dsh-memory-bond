@@ -1,0 +1,24 @@
+{
+  "name": "dsh-memory-bond-model-en",
+  "version": "1.0.0",
+  "description": "English BGE v1.5 sentence encoder for DSH Memory Bond",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PersistentJZH/dsh-memory-bond.git",
+    "directory": "native/embeddings/en"
+  },
+  "type": "module",
+  "files": [
+    "model.onnx",
+    "vocab.txt",
+    "NOTICE.md"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "dependencies": {
+    "dsh-memory-bond-onnx": "1.0.0"
+  }
+}

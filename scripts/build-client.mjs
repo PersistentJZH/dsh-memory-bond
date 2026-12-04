@@ -1,0 +1,10 @@
+// DSH serves one script per browser plugin. Inline the dictionaries at build time
+// so language switches and offline profiles never need a second request.
+import { readFileSync, writeFileSync } from 'node:fs'
+import { loadMemoryClient } from '../client/index.js'
+
+const dictionaries = Object.fromEntries(['en', 'zh'].map(language => [
+  language, JSON.parse(readFileSync(new URL(`../locale/${language}.json`, import.meta.url), 'utf8')).ui,
+]))
+writeFileSync(new URL('../dist/client.js', import.meta.url),
+  `(${loadMemoryClient.toString()})(${JSON.stringify(dictionaries)})\n`)

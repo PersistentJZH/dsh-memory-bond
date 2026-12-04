@@ -1,0 +1,29 @@
+# Security and privacy
+
+## Local storage
+
+Each DSH profile stores its memory database at `memory-bond/memory.sqlite` and managed backups at `memory-bond/backups/projects.sqlite`. They contain conclusions, applicable conditions, revision history, source references and retained excerpts. Both files are unencrypted. A person or process with access to the profile files can read them. DSH manages the original conversation history separately. Clearing a retained excerpt in Bond affects the plugin’s copies, including its managed backups.
+
+## Model requests
+
+Keyword search and optional embedding inference run locally. The configured DSH model provider receives the content of its requests. This can include applicable standing agreements, search or read results, and quotes requested through the source tool. A sensitive entry stays out of the standing index and task pointers. An explicit lookup can still bring its value into a request.
+
+During a chat write, the session’s provider compares the proposal with the complete eligible user message (or typed form answer and its question) and a small set of current candidates. For a standing request, the provider can also receive the questions and selected option labels from eligible form submissions linked to that message. Bond validates the native call, the submitted result, the offered label and their source bindings. The retained source distinguishes the user’s original words from the submitted option. Clearing the source removes both pieces of evidence. An explicit reference or an exact subject and topic can identify a protected entry. The comparison receives its identity and version and withholds its old value. For an ordinary project proposal with applicable repository instructions, the provider can also receive the relevant instruction documents to compare their meaning. The plugin checks the decision against the file contents and fingerprints before using it.
+
+End-of-turn review sends eligible user excerpts, any attached submitted formats for standing instructions, and relevant non-sensitive candidates’ current conclusions, conditions and exceptions to the session’s provider. Setting `turnReviewBudget: 0` disables this background call. Optional cross-session review sends two candidate summaries, including their conditions and exceptions, when enabled. It excludes sensitive entries and source quotes.
+
+## Source and scope checks
+
+Automatic saves of user statements require an excerpt the plugin can locate uniquely. For a single short user input, the plugin can supply the quote directly. Bond filters or redacts common credential formats. Treat exported project files, database backups and saved DSH conversations as potentially sensitive. Project entries belong to a Git repository or to a directory explicitly configured in `nonGitRoots`. Global entries are shared across the profile’s projects.
+
+A clarification in the following turn of the same project session can narrow an eligible global agreement to the current project. The review sends the previous agreement’s ID, topic, action, conditions and exceptions together with the new user input to the session’s provider. The plugin checks the source and repository conditions, then commits the project write and withdrawal of the global agreement together.
+
+A Bash-backed lesson requires an observed native result in the current writable project session. Its review card retains the command, relative working directory, exit code and event references. Command arguments can contain project details. The evidence excludes standard output and standard error. The source tool can return the command to an authorized model request. Clearing the source removes that retained evidence from the plugin and its managed backups.
+
+The import command reads project instruction files and Markdown files in the current project’s Claude Code memory directory. Review cards retain source paths, hashes, line numbers and proposed wording. Approving a card stores the wording the reviewer accepted. A later lookup can send this wording to the configured provider. Batch undo cancels pending cards and withdraws unchanged imports. The original files stay on disk.
+
+The settings page aggregates body deliveries and full lookups by revision and session. These receipts record what reached the model. They cannot establish whether the assistant followed an agreement or whether a task succeeded.
+
+## Reporting a vulnerability
+
+Use the repository’s private vulnerability reporting form if it is enabled. If you need a private contact, open an issue requesting one. Include the plugin and DSH versions. Share a minimal example using synthetic data and keep credentials, transcripts and profile databases private.

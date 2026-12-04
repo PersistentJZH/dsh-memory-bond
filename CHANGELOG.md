@@ -1,0 +1,10 @@
+# Changelog
+
+## 1.0.0 (2026-12-04)
+
+Install `dsh-memory-bond` from npm using the DSH plugin manager. The core package includes local storage and keyword search. The source checkout also contains optional English and Chinese semantic search models. [npm package](https://www.npmjs.com/package/dsh-memory-bond/v/1.0.0)
+
+- Save project agreements and profile-wide preferences with revisions and source evidence. Inspect, correct or withdraw them in Settings.
+- Recall applicable agreements in the prompt or search on demand. Keyword search runs locally, with optional English and Chinese models for semantic search.
+- Inspect chat receipts, review proposed imports from project instruction files, and manage records with `/project-memory`.
+- Review suggested memories in **Settings → Memory**. Chat shows a shortcut for suggestions from that conversation. File imports go straight to settings and skip Markdown index links and standalone rationale paragraphs.

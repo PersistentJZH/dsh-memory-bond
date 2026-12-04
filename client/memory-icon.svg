@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="name">
+  <title id="name">续聊</title>
+  <style>
+    svg { color: #36424a }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #e5e9eb }
+    }
+  </style>
+  <defs>
+    <mask id="crossing" maskUnits="userSpaceOnUse" x="0" y="0" width="128" height="128">
+      <rect width="128" height="128" fill="white"/>
+      <path d="M58 68.67 70 51.33" fill="none" stroke="black" stroke-width="16"/>
+    </mask>
+  </defs>
+  <g mask="url(#crossing)">
+    <path fill="currentColor" d="M21.7 81.4v14.1q0 .8.7.3l17.4-12.3z M106.3 81.4v14.1q0 .8-.7.3L88.2 83.5z"/>
+    <path d="M64 60 54 45.6Q49.5 39 41.2 39H28.5C18.5 39 12 46 12 56v8c0 10 6.7 17 17 17h12.2c6.2 0 9.7-2.5 13.8-8l18-26c4.1-5.5 7.6-8 13.8-8H99c10.3 0 17 7 17 17v8c0 10-6.5 17-16.5 17H86.8q-8.3 0-12.8-6.6L64 60Z"
+          fill="none" stroke="currentColor" stroke-width="11.5" stroke-linejoin="round"/>
+  </g>
+  <path d="M55 73 73 47" fill="none" stroke="currentColor" stroke-width="11.5"/>
+</svg>

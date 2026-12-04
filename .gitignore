@@ -1,0 +1,20 @@
+node_modules/
+dist/
+*.tgz
+!/releases/dsh-memory-bond-1.0.0.tgz
+
+# Local verification output
+/test/results/
+/test-results/
+/playwright-report/
+/coverage/
+*.log
+
+# Local profile data and machine-specific files
+memory-bond/
+*.sqlite
+*.sqlite-*
+.credentials.yaml
+.env
+.env.local
+.DS_Store

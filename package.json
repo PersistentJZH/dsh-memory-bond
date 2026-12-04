@@ -1,0 +1,118 @@
+{
+  "name": "dsh-memory-bond",
+  "version": "1.0.0",
+  "description": "Model-guided local memory for standing agreements and on-demand recall in DeepSeek Harness",
+  "license": "MIT",
+  "author": "PersistentJZH",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PersistentJZH/dsh-memory-bond.git"
+  },
+  "homepage": "https://github.com/PersistentJZH/dsh-memory-bond#readme",
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "memory",
+    "sqlite"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./client": "./dist/client.js",
+    "./package.json": "./package.json",
+    "./icon": "./client/memory-icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "dist/",
+    "client/memory-icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "src/",
+    "docs/architecture.zh-CN.md",
+    "docs/benchmark.zh-CN.md",
+    "docs/benchmarks/repository-tasks.json",
+    "docs/media/memory-bond-name-{en,zh}.{gif,mp4}",
+    "docs/images/bond-memory-principle.drawio",
+    "docs/images/bond-memory-principle-{en,zh}.svg",
+    "scripts/benchmark-{tasks,scenarios,bond,example,conditions,scale}.mjs",
+    "locale/",
+    "native/embeddings/NOTICE.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.3 <0.3.0-0",
+    "node": ">=22.18"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  },
+  "scripts": {
+    "prebuild": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true })\"",
+    "build": "tsc -p tsconfig.json && node scripts/build-client.mjs",
+    "test": "npm run build && node --disable-warning=ExperimentalWarning --test test/*.test.*",
+    "verify:dsh": "node scripts/verify-dsh.mjs",
+    "benchmark:tasks": "node scripts/benchmark-tasks.mjs",
+    "benchmark:scale": "node --disable-warning=ExperimentalWarning scripts/benchmark-scale.mjs",
+    "verify:tasks": "node scripts/verify-dsh.mjs --tasks",
+    "prepack": "npm run build",
+    "verify:lineage": "node scripts/verify-lineage.cjs",
+    "verify:web": "node scripts/ui-verification/verify.mjs web",
+    "verify:desktop": "node scripts/ui-verification/verify.mjs desktop",
+    "verify:features": "node scripts/verify-dsh.mjs --features",
+    "verify:maintenance": "node scripts/verify-dsh.mjs --maintenance",
+    "verify:knowledge": "node scripts/verify-knowledge.cjs",
+    "verify:install": "node scripts/verify-dsh.mjs --install-smoke",
+    "verify:models": "npm run build && node scripts/verify-model-packages.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.3 <0.3.0-0",
+    "@deepseek-ai/dsh-session": ">=0.2.2-rc.3 <0.3.0-0",
+    "dsh-memory-bond-model-en": "1.0.0",
+    "dsh-memory-bond-model-zh": "1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "dsh-memory-bond-model-en": {
+      "optional": true
+    },
+    "dsh-memory-bond-model-zh": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "playwright-core": "1.56.1",
+    "typescript": "5.9.3"
+  },
+  "icon": "./client/memory-icon.svg",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "workspaces": [
+    "native/embeddings/en",
+    "native/embeddings/zh",
+    "native/embeddings/runtime"
+  ]
+}

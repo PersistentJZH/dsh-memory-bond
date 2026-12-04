@@ -1,0 +1,23 @@
+{
+  "name": "dsh-memory-bond-onnx",
+  "version": "1.0.0",
+  "description": "Offline ONNX inference worker for DSH Memory Bond",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PersistentJZH/dsh-memory-bond.git",
+    "directory": "native/embeddings/runtime"
+  },
+  "type": "module",
+  "files": [
+    "*.mjs",
+    "*.wasm",
+    "ThirdPartyNotices.txt",
+    "LICENSE.worker",
+    "NOTICE.md"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  }
+}

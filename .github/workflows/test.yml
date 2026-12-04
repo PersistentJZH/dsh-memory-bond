@@ -1,0 +1,70 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '21 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18.0'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - if: runner.os == 'Linux'
+        run: npm run verify:models
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [latest, next, alpha]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Install the standalone DSH host
+        run: npm install --global --no-audit --no-fund pnpm@11.28.5 "@deepseek-ai/dsh@${{ matrix.channel }}"
+      - name: Verify a fresh DSH profile from the tarball
+        run: |
+          export DSH_CLI="$(command -v dsh)"
+          export DSH_INSTALL_DIR="$(npm root --global)/@deepseek-ai/dsh"
+          export DSH_EXPECT_VERSION="$(node -p "require(process.env.DSH_INSTALL_DIR + '/package.json').version")"
+          npm run verify:install -- "$RUNNER_TEMP"/dsh-memory-bond-*.tgz
+
+  report:
+    needs: install
+    if: failure() && github.event_name == 'schedule' && needs.install.result == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open a single issue for failing host checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title='Scheduled DSH compatibility check failed'
+          open="$(gh issue list --state open --search "$title in:title" --json title --jq ".[] | select(.title == \"$title\") | .title")"
+          if [ -z "$open" ]; then
+            gh issue create --title "$title" --body "Inspect the channel matrix in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          fi
