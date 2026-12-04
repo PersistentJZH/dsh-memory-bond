@@ -22,7 +22,25 @@ Turn on cross-session review to check for similar memories from different chats 
 
 ## Quick install
 
-**Install with one click in DeepSeek Harness Desktop. Once enabled, Memory Bond needs no extra configuration.** It uses the model you already configured and includes local storage and keyword search.
+Install in one click and get started right away, with no extra setup.
+
+### Install from the command line
+
+If you’re new to DeepSeek Harness Desktop, open it once to create your profile. Quit the app completely, then run this command in your terminal.
+
+```sh
+dsh plugin --profile desktop add dsh-memory-bond --registry=https://registry.npmjs.org
+```
+
+Reopen DeepSeek Harness to start using Memory Bond.
+
+> If your macOS terminal can’t find `dsh`, run this command in the same terminal, then retry the installation.
+>
+> ```sh
+> export PATH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin:$PATH"
+> ```
+
+### Install in the desktop app
 
 1. Open **Plugins → Add plugin** from the sidebar.
 2. Select **Official npm registry** and enter `dsh-memory-bond` in **Package name or address**.
@@ -30,37 +48,10 @@ Turn on cross-session review to check for similar memories from different chats 
 
 Memory Bond 1.0.0 supports DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`.
 
-<details>
-<summary>Install from the command line (Desktop or Web)</summary>
-
-**DeepSeek Harness Desktop**
-
-Launch the app once to initialize its profile, then quit it completely. Run the install command with the CLI bundled with Desktop and reopen the app.
-
-```sh
-dsh plugin --profile desktop add dsh-memory-bond --registry=https://registry.npmjs.org
-```
-
-If your macOS terminal cannot find the Desktop CLI, add its default installation directory to your current `PATH` first.
-
-```sh
-export PATH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin:$PATH"
-```
-
-**DeepSeek Harness Web**
-
-Install into the Web profile, then restart the Web host.
-
-```sh
-dsh plugin --profile web add dsh-memory-bond --registry=https://registry.npmjs.org
-```
-
-</details>
-
 ## Features
 
 - **Local storage and privacy controls.** Memory Bond stores memories in a local SQLite database and runs searches on your machine. You can pause saving and recall, or clear a retained quote from the plugin and its managed backups. [Data and privacy](#privacy)
-- **Small download, one-click setup.** The 1.0.0 core package on npm is about 2.3 MB to download. Click **Enable now** to start saving and finding memories with your existing model. No extra database setup or API key is required.
+- **One-click install, no extra configuration.** After installation, click **Enable now** to save and find memories with your existing model.
 - **Remember across conversations.** Save a preferred name for every project in your DeepSeek Harness profile, or keep a writing convention in just one project.
 - **Recall agreements automatically and look up details on demand.** Applicable standing instructions can carry into a new chat automatically. The assistant can look up other details by keyword, or search by meaning with an optional English or Chinese model.
 - **Keep memories up to date.** Correct an entry in chat or in Settings. The correction gets a new version under the same ID. If a global agreement belongs in just this project, say so in the next turn of the same chat. You can also withdraw a convention.

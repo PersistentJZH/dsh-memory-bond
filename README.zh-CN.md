@@ -22,45 +22,36 @@ Memory Bond 让你的 DeepSeek Harness 更聪明，也更懂你的工作习惯�
 
 ## 快速安装
 
-**在 DeepSeek Harness 桌面版一键安装，启用后无需额外配置即可使用。** 插件沿用你当前配置的模型，自带本地存储和关键词检索。
+一键安装，无需配置，开箱即用。
 
-1. 在侧栏打开 **插件 → 添加插件**。
-2. 选择 **npm 官方源**，在 **包名或地址** 中输入 `dsh-memory-bond`。
-3. 点击 **安装**，完成后点击 **立即启用**。如有提示，重启 DeepSeek Harness。
+### 命令行安装
 
-Memory Bond 1.0.0 支持 DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`。
-
-<details>
-<summary>使用命令行安装（桌面版或 Web 版）</summary>
-
-**DeepSeek Harness 桌面版**
-
-先启动一次应用以初始化配置，再完全退出。使用桌面版自带的 CLI 执行安装命令，然后重新打开应用。
+首次使用 DeepSeek Harness 桌面版时，先打开一次应用以创建配置。完全退出应用后，在终端运行以下命令。
 
 ```sh
 dsh plugin --profile desktop add dsh-memory-bond --registry=https://registry.npmjs.org
 ```
 
-如果 macOS 终端找不到桌面版的 `dsh`，可先将默认安装路径加入当前终端的 `PATH`。
+安装完成后，重新打开 DeepSeek Harness 即可使用。
 
-```sh
-export PATH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin:$PATH"
-```
+> 如果 macOS 终端找不到 `dsh`，在同一终端运行以下命令，再重试安装。
+>
+> ```sh
+> export PATH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin:$PATH"
+> ```
 
-**DeepSeek Harness Web 版**
+### 在桌面应用内安装
 
-将插件安装到 Web 配置中，然后重启 Web 服务。
+1. 在侧栏打开 **插件 → 添加插件**。
+2. 选择 **npm 官方源**，在 **包名或地址** 中输入 `dsh-memory-bond`。
+3. 点击 **安装**，然后点击 **立即启用**。如有提示，重启应用。
 
-```sh
-dsh plugin --profile web add dsh-memory-bond --registry=https://registry.npmjs.org
-```
-
-</details>
+Memory Bond 1.0.0 适用于 DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`。
 
 ## 功能
 
 - **本地优先，隐私可控。** 记忆保存在本机 SQLite 数据库中，检索也在本机完成。你可以随时暂停保存和召回，也可以清除插件及其备份中留存的原话。[数据与隐私](#数据与隐私)
-- **轻量安装，一键启用。** npm 上发布的 1.0.0 主包下载约 2.3 MB。点击「立即启用」即可使用已有模型保存和查找记忆，无需另配数据库或 API 密钥。
+- **一键安装，无需额外配置。** 安装后点击「立即启用」，即可用当前模型保存和查找记忆。
 - **换个会话，继续沿用。** 全局偏好可以保存你的惯用称呼，同一份 DeepSeek Harness 配置下的各项目都能使用。更新说明格式这样的项目约定，只在对应项目生效。
 - **自动召回，按需查找。** 新对话可以自动带入当前适用的长期约定，历史细节在需要时再查。默认按关键词检索，加装中文或英文模型后，换一种问法也能按含义查找。
 - **约定变了，随时更正。** 在对话或设置里修改条目，修订沿用原 ID 并生成新版本。如果刚保存的全局约定只该在本项目使用，可以在原会话的下一轮澄清范围。过时的约定可以撤回。
