@@ -8,7 +8,7 @@ import { reviewText, type ReviewSdk } from './model-review.ts'
 import { prepareProjectGuidance } from './proposal-review.ts'
 import { isSemanticSlot, normalizeLabel, reviewedSubject } from './personal.ts'
 import type { UserSource } from './policy.ts'
-import { choicesForQuote, questionForm, resolveSelectedDirective, standingRequest, type SelectionEvidence, type SubmittedOption } from './question-answers.ts'
+import { questionForm, resolveSelectedDirective, type SelectionEvidence, type SubmittedOption } from './question-answers.ts'
 import { reviewedQualifiers, parseCandidates as validateCandidates, type SemanticCandidate } from './semantic.ts'
 import { knownWriteReason, type ProjectMemory } from './service.ts'
 import { sources } from './sources.ts'
@@ -17,7 +17,7 @@ import type { Ref, Rule } from './store.ts'
 interface Route { provider: string; model: string }
 type Excerpt = { turn: string; text: string; question?: string; submittedOptions?: SubmittedOption[] }
 type Job = { session: Session; domain: string; store: string; generation: number; route: Route; turns: Map<string, Set<number>>; ready: boolean; timer?: NodeJS.Timeout }
-type Candidate = { turn: string; item: SemanticCandidate; selection?: SelectionEvidence }
+type Candidate = { turn: string; item: SemanticCandidate; selection?: SelectionEvidence; submittedOptions?: SubmittedOption[] }
 type Topic = Ref & { scope: SemanticCandidate['scope']; subject?: string; topic: string; kind?: Rule['kind'];
   action: string; usage: Rule['usage']; when?: string; exceptions?: string; paths?: string[] }
 const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' })
@@ -67,7 +67,7 @@ function eligible(memory: ProjectMemory, root: Agent, domain: AccessDomain, turn
     }
     return availableText(block, ranges).map((text): Excerpt => ({
       turn, text, ...(block.question && {question: block.question}),
-      ...(block.formSelections?.length && standingRequest(text) && {submittedOptions: block.formSelections}),
+      ...(block.formSelections && {submittedOptions: block.formSelections}),
     }))
   })
 }
@@ -94,11 +94,10 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
     if (typeof turn !== 'string') return reject('invalid_turn')
     try {
       // An explicit whole-excerpt selection lets the service copy a preference once.
-      // Never reinterpret a paraphrased action, a fact value or a submitted form choice this way.
+      // This shortcut copies only the user's words. A form label needs its own verified index.
       const wholeAction = fields.action === true
       if (wholeAction) {
-        if ((fields.kind !== 'preference' && fields.kind !== 'rule') || selectedOption != null ||
-          typeof fields.user_quote !== 'string')
+        if ((fields.kind !== 'preference' && fields.kind !== 'rule') || typeof fields.user_quote !== 'string')
           return reject('invalid_quoted_action')
         fields.action = fields.user_quote
       }
@@ -107,19 +106,19 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
       if (item.replaces && (!target || target.kind !== item.kind || normalizeLabel(target.topic) !== normalizeLabel(item.topic)))
         return reject('target_mismatch')
       const evidence = excerpts.filter(e => e.turn === turn && e.text.includes(item.user_quote))
-      if (wholeAction && !evidence.some(e => e.text.trim() === item.user_quote.trim() && !requiresVerbatimAction(e.text)))
+      if (wholeAction && !evidence.some(e => e.text.trim() === item.user_quote.trim() && !requiresVerbatimAction(e.text) &&
+        (selectedOption == null || e.submittedOptions?.length)))
         return reject('invalid_quoted_action')
       if (evidence.length !== 1) return reject('invalid_source')
       const excerpt = evidence[0]
       if (target && !byQuery.get(excerptQuery(excerpt))?.some(t => t.id === target.id && t.rev === target.rev && t.scope === target.scope))
         return reject('target_mismatch')
-      const choices = choicesForQuote(excerpt.text, item.user_quote, excerpt.submittedOptions)
-      const selected = resolveSelectedDirective(item.action, selectedOption, choices, item.kind !== 'fact')
+      const selected = resolveSelectedDirective(item.action, selectedOption, excerpt.submittedOptions, item.kind !== 'fact')
       if (!selected || (selected.selection && !item.user_quote.includes(selected.selection.directive))) return reject('invalid_selection')
       const source = [excerpt.text, excerpt.question ?? '']
       const identity = reviewedSubject(owner, item.subject, target, Boolean(item.replaces), {subject:item.subject, source})
       if ('reason' in identity) return reject(identity.reason)
-      return [{ turn, selection: selected.selection, item: { ...item, action: selected.action,
+      return [{ turn, selection: selected.selection, submittedOptions: excerpt.submittedOptions, item: { ...item, action: selected.action,
         subject: identity.subject, ...reviewedQualifiers(item, target, equivalentQualifiers) } }]
     } catch {
       return reject('invalid_input')
@@ -267,8 +266,7 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
         if (matching.some(e => e.text.includes(entry.text) && isDeepStrictEqual(e.submittedOptions, entry.submittedOptions))) return [entry]
         // A newly stopped sentence can divide a previously selected passage. Other complete
         // sentences still qualify, but the old passage's ranking cannot authorize replacing a target.
-        return matching.filter(e => entry.text.includes(e.text) && (isDeepStrictEqual(e.submittedOptions, entry.submittedOptions) ||
-          (!e.submittedOptions && !standingRequest(e.text))))
+        return matching.filter(e => entry.text.includes(e.text) && isDeepStrictEqual(e.submittedOptions, entry.submittedOptions))
       }).filter(entry => {
         const length = questionChars(entry) + entry.text.length
         if (chars + length > maxInputChars || count >= maxExcerpts) return false
@@ -283,7 +281,7 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
       ...entry, actionFormat: requiresVerbatimAction(entry.text) ? 'verbatim' : 'whole_or_verbatim',
       ...(submittedOptions && {submittedOptions: submittedOptions.map(({question,label}) => ({question,label}))}),
     }))
-    const system = turnReviewPrompt(memory.promptLanguage(root))
+    const system = turnReviewPrompt(memory.promptLanguage(root), input.some(e => e.submittedOptions?.length))
     const { rows, modelCandidates, filtered } = parseCandidates(await reviewText(prepared ?? llm, sdk, {
       ...job.route, maxTokens: 1200, ...prepared?.config, system, signal,
       messages: [sdk.createUserMessage({ content: [{ type: 'text', text: JSON.stringify({ existingTopics: topics, excerpts: projected }) }],
@@ -304,9 +302,9 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
       const candidates = rows.filter(row => row.turn === turn)
       if (!candidates.length) continue
       // A foreground write may have handled an excerpt while the model was running.
-      const allowed = ({item, selection}: Candidate, remaining: Excerpt[]) => {
-        if (!remaining.some(e => e.text.includes(item.user_quote) && (!selection ||
-            e.submittedOptions?.some(option => isDeepStrictEqual(option, selection.option))))) return false
+      const allowed = ({item, submittedOptions}: Candidate, remaining: Excerpt[]) => {
+        if (!remaining.some(e => e.text.includes(item.user_quote) && (item.kind === 'fact' ||
+            isDeepStrictEqual(e.submittedOptions, submittedOptions)))) return false
         const owner = item.scope === 'global' ? memory.personal : domain
         if (memory.store.epoch(owner.id) !== epochs.get(owner.id)) return false
         const ref = item.replaces

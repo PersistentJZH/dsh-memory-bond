@@ -682,16 +682,32 @@ test('turn-end rechecks exhaustion before writing the result of a pending model 
   assert.deepEqual(report.writeFailures, { no_longer_eligible:1 })
 })
 
-test('turn-end keeps a sibling fact without resending a stopped directive or its selected option', async t => {
+test('an exhausted clause stays out of review while a sibling fact ignores the originating form', async t => {
   const directive = 'Always include my name in release notes.'
   const fresh = 'My editor is Vim.'
-  const f = fixture(t, () => [])
+  const f = fixture(t, ([entry]) => [{...row(entry,'editor'), action:'Vim'}])
   await f.start(directive + ' ' + fresh)
   await f.ask('sig', 'Which format?', '', 'Use the selected sign-off.')
   await exhaustForeground(f, directive)
   f.end()
   await until(() => f.completed() === 1)
-  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'1', text:fresh}]])
+  assert.deepEqual(f.calls[0].map(e => e.text), [fresh])
+  const saved = f.memory.store.list(f.memory.personal.id)
+  assert.deepEqual(saved.map(r => [r.action,r.source.formSelection]), [['Vim',undefined]])
+})
+
+test('exhausting an unrelated clause keeps the verified option available to a surviving preference', async t => {
+  const fact = 'My editor is Vim.'
+  const habit = 'My reports follow the format I picked.'
+  const label = 'Group by project'
+  const f = fixture(t, ([entry]) => [{...row(entry,'report layout'),kind:'preference',owner:'speaker',action:true,selectedOption:0}])
+  await f.start(fact + ' ' + habit)
+  await f.ask('layout','Which layout?','',label)
+  await exhaustForeground(f, fact)
+  f.end()
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls[0].map(e => [e.text,e.submittedOptions]), [[habit,[{question:'Which layout?',label}]]])
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => r.action), [habit+'\n'+label])
 })
 
 test('daily request allowance and claimed turn keys survive restart and are shared by connections', (t) => {
@@ -871,4 +887,38 @@ test('an omitted or invented choice cannot degrade the standing rule or suppress
   f.end()
   await until(() => f.completed() === 1)
   assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => r.action),['Moss'])
+})
+
+test('turn-end review can bind a habit and discard a one-time use of the same submitted format', async t => {
+  const habit = '我的周报向来用刚选的格式。'
+  const once = '这份周报临时用刚选的格式。'
+  const label = '按项目分组'
+  const f = fixture(t, entries => entries.filter(e => e.text === habit).map(e => ({
+    ...row(e, '周报格式'), kind:'preference', owner:'speaker', usage:'proactive', selectedOption:0,
+  })))
+  for (const text of [habit,once]) {
+    await f.start(text)
+    await f.ask('layout','周报怎么排版？','',label)
+    f.end()
+  }
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls[0].map(e => [e.text,e.submittedOptions]), [habit,once].map(text => [text,[{question:'周报怎么排版？',label}]]))
+  const saved = f.memory.store.list(f.memory.personal.id)
+  assert.deepEqual(saved.map(r => [r.user_quote,r.action,r.source.formSelection?.label]), [[habit,habit+'\n'+label,label]])
+})
+
+test('turn-end rechecks the native choices after the reviewer explicitly excludes a form', async t => {
+  const text = 'My reports follow the house style.'
+  const f = fixture(t, ([entry]) => {
+    const result = f.agent.session.snapshotEvents().findLast(e => e.type === 'tool/result')!
+    result.surfaceOp = {op:'replace',startSeq:result.seq,endSeq:result.seq}
+    return [{...row(entry,'report layout'),kind:'preference',owner:'speaker',action:true,selectedOption:null}]
+  })
+  await f.start(text)
+  await f.ask('cover','Which cover?','','Violet')
+  f.end()
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id), [])
+  const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(report.writeFailures, {no_longer_eligible:1})
 })

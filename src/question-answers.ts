@@ -27,27 +27,6 @@ export function selectedAction(directive: string, label: string) {
 
 interface QuestionForm { custom: QuestionAnswer[]; selected: SubmittedOption[]; refusedBy?: number }
 
-// A submitted choice can supply the implementation of a standing request. The
-// user must express its continuing applicability in their own cited words.
-export function standingRequest(text: string) {
-  return /以后|今后|往后|后续|每次|每当|一律|始终|总是|长期|默认|记住|记下|之[后後]都|\b(?:always|each|every|whenever|henceforth|remember|by default|from now on|in future|in the future|going forward)\b/iu.test(text)
-}
-
-const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' })
-
-/** Include submitted formats only for claims in a standing-request sentence.
- * A cropped quote must not turn that same instruction back into a bare rule. */
-export function choicesForQuote(text: string, quote: string, choices?: SubmittedOption[]) {
-  if (!choices?.length) return
-  const start = text.indexOf(quote)
-  if (start < 0) return
-  const end = start + quote.length
-  for (const sentence of sentences.segment(text)) {
-    if (sentence.index < end && sentence.index + sentence.segment.length > start && standingRequest(sentence.segment))
-      return choices
-  }
-}
-
 /** Both reviewers use the same reference into the native form. Unrelated
  * options require an explicit null decision before saving a standing rule. */
 export function resolveSelectedDirective(action: string, index: unknown, choices: SubmittedOption[] | undefined,
@@ -56,7 +35,7 @@ export function resolveSelectedDirective(action: string, index: unknown, choices
     if (choices?.length && canSelect && index !== null) return
     return { action }
   }
-  if (!canSelect || !Number.isSafeInteger(index) || !standingRequest(action)) return
+  if (!canSelect || !Number.isSafeInteger(index) || !action.trim()) return
   const option = choices?.[Number(index)]
   if (!option) return
   const combined = selectedAction(action, option.label)

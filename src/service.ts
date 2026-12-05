@@ -33,7 +33,7 @@ import {
   validateRule,
 } from './policy.ts'
 import { bindSource, boundSourceDomain, loadedGuidance, sources, sourceStore } from './sources.ts'
-import { questionForm, selectedAction, standingRequest, type SelectionEvidence } from './question-answers.ts'
+import { questionForm, selectedAction, type SelectionEvidence } from './question-answers.ts'
 import { proposalReceipts } from './proposal-receipts.ts'
 import { ToolExperienceEvidence } from './tool-experience.ts'
 import {
@@ -993,7 +993,7 @@ export class ProjectMemory {
         const selection = selections?.[index]
         if (selection) {
           const eligible = root === agent && row.kind !== 'fact' &&
-            row.user_quote.includes(selection.directive) && standingRequest(selection.directive) &&
+            !!selection.directive.trim() && row.user_quote.includes(selection.directive) &&
             selectedAction(selection.directive, selection.option.label) === row.action &&
             events.some(e => e.seq === seq && e.block === prepared.source?.block &&
               e.formSelections?.some(option => isDeepStrictEqual(option, selection.option)))

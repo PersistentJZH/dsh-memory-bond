@@ -5,8 +5,8 @@ import { guidanceComparisonPrompt, reviewRepositoryGuidance } from './guidance.t
 import { messageText, type Agent } from './host.ts'
 import { normalizeLabel, reviewedSubject, semanticSlot, validLabel, type MemorySlot } from './personal.ts'
 import { reviewText, type ReviewSdk } from './model-review.ts'
-import { choicesForQuote, resolveSelectedDirective, type SelectionEvidence } from './question-answers.ts'
-import { prompts } from './prompt-copy.ts'
+import { resolveSelectedDirective, type SelectionEvidence } from './question-answers.ts'
+import { prompts, submittedOptionInstructions } from './prompt-copy.ts'
 import { candidateRows, parseCandidate, reviewedQualifiers, semanticDraft, skipsCandidate, targetMismatch, type SemanticCandidate } from './semantic.ts'
 import { prepareItems } from './policy.ts'
 import { latestTurn, ruleFields, type ProjectMemory } from './service.ts'
@@ -474,7 +474,7 @@ export async function reviewProposals(memory: ProjectMemory, agent: Agent, input
             normalizeLabel(row.topic) === normalizeLabel(head.semanticTopic))),
         })
       }
-      const submittedOptions = choicesForQuote(event.text, row.user_quote, event.formSelections)
+      const submittedOptions = event.formSelections
       const comparison = { index, source, question: event.question, proposal: row, evidenceTokens: evidenceTokens(row.user_quote),
         ...(submittedOptions && { submittedOptions }),
         candidates: heads.filter(r => !skipsAutomaticMemory([r.subject, r.semanticTopic].join(' '))).map(projection) }
@@ -535,7 +535,9 @@ export async function reviewProposals(memory: ProjectMemory, agent: Agent, input
         return { ...item, ...(submittedOptions && {submittedOptions: submittedOptions.map(({question, label}) => ({question, label}))}),
           proposal: { ...fields, ...(proposal.user_quote.includes(action) && { action }) } }
       })
-      const text = await compare(memory, sdk, route, 'project-memory-interpret', prompts[memory.promptLanguage(root)].interpret,
+      const system = prompts[memory.promptLanguage(root)].interpret +
+        (items.some(item => item.submittedOptions?.length) ? '\n' + submittedOptionInstructions : '')
+      const text = await compare(memory, sdk, route, 'project-memory-interpret', system,
         { items: claims }, signal, 2048, authorized, () => reviewRequests.interpretation++)
       live()
       const current = memory.proposalSources(root, agent, domain, turnId, generation)
