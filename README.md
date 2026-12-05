@@ -46,7 +46,7 @@ Reopen DeepSeek Harness to start using Memory Bond.
 2. Select **Official npm registry** and enter `dsh-memory-bond` in **Package name or address**.
 3. Click **Install**, then **Enable now**. Restart DeepSeek Harness if prompted.
 
-Memory Bond 1.0.0 supports DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`.
+Memory Bond supports DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`.
 
 ## Features
 
@@ -158,8 +158,14 @@ npm test
 After `npm ci`, quit DeepSeek Harness and install the packed build into your profile. Reopen the app after installation.
 
 ```sh
-npm pack
-dsh plugin --profile desktop add --offline "$PWD/dsh-memory-bond-1.0.0.tgz"
+bundle=$(npm pack --silent)
+dsh plugin --profile desktop add --offline "$PWD/$bundle"
 ```
+
+### Releasing the core plugin
+
+Use a conventional commit title when merging a feature or fix into `main`, such as `feat: add snapshot history` or `fix: preserve restore counts`. Release Please collects these changes in a release PR with a proposed version and changelog. Review the notes, approve CI if GitHub prompts, and merge that PR when you are ready to publish.
+
+The release workflow tags the commit and creates a GitHub Release. It tests the package in a clean DSH profile and verifies that it can read memory and restore a snapshot from the current npm stable version. It then publishes the tested tarball and checks its integrity on npm. The optional model packages have independent versions. If verification or publication fails, use **Actions → Release Memory Bond → Re-run failed jobs** on the original run.
 
 [Changelog](./CHANGELOG.md) · [MIT license](./LICENSE) · [Model and runtime notices](./native/embeddings/NOTICE.md)

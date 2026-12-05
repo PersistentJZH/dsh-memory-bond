@@ -1,0 +1,109 @@
+name: Release Memory Bond
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-memory-bond
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write # Release Please manages release labels.
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+
+  verify:
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check release identity
+        env:
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          node -e "const p = require('./package.json'); require('node:assert/strict').equal(p.name, 'dsh-memory-bond'); require('node:assert/strict').equal('v' + p.version, process.env.RELEASE_TAG)"
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - run: npm ci
+      - run: npm test
+      - name: Pack and verify the installable bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          npm pack --pack-destination "$RUNNER_TEMP/release"
+          bundle=$(find "$RUNNER_TEMP/release" -name '*.tgz')
+          npm install --global --no-audit --no-fund pnpm@11.28.5 @deepseek-ai/dsh@latest
+          export DSH_CLI="$(command -v dsh)"
+          export DSH_INSTALL_DIR="$(npm root --global)/@deepseek-ai/dsh"
+          export DSH_EXPECT_VERSION="$(node -p "require(process.env.DSH_INSTALL_DIR + '/package.json').version")"
+          npm run verify:install -- "$bundle"
+          node scripts/verify-release-upgrade.mjs "$bundle"
+      - id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: memory-bond-${{ needs.release.outputs.tag }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release/*.tgz
+          if-no-files-found: error
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+
+  publish:
+    needs: [release, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          merge-multiple: true
+          path: bundle
+      - name: Publish the verified tarball and check the registry
+        env:
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          archive="bundle/dsh-memory-bond-$version.tgz"
+          integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+          # A retry after a successful upload must resolve to the exact tested bytes.
+          published=$(npm view dsh-memory-bond versions --json)
+          if ! node -e "process.exit(JSON.parse(process.argv[1]).includes(process.argv[2]) ? 0 : 1)" "$published" "$version"; then
+            current=$(npm view dsh-memory-bond@latest version)
+            [[ "$(printf '%s\n' "$current" "$version" | sort -V | tail -1)" == "$version" ]]
+            npm publish "$archive" --access public --tag latest --ignore-scripts
+          fi
+          for attempt in {1..6}; do
+            observed=$(npm view "dsh-memory-bond@$version" dist.integrity) && [[ "$observed" == "$integrity" ]] && exit 0
+            sleep 5
+          done
+          echo "The registry did not return the tested tarball integrity." >&2
+          exit 1
