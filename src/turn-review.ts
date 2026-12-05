@@ -95,10 +95,10 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
     try {
       // An explicit whole-excerpt selection lets the service copy a preference once.
       // Never reinterpret a paraphrased action, a fact value or a submitted form choice this way.
-      if (fields.action === true) {
+      const wholeAction = fields.action === true
+      if (wholeAction) {
         if ((fields.kind !== 'preference' && fields.kind !== 'rule') || selectedOption != null ||
-          typeof fields.user_quote !== 'string' || requiresVerbatimAction(fields.user_quote) ||
-          !excerpts.some(e => e.turn === turn && e.text.trim() === fields.user_quote))
+          typeof fields.user_quote !== 'string')
           return reject('invalid_quoted_action')
         fields.action = fields.user_quote
       }
@@ -107,6 +107,8 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
       if (item.replaces && (!target || target.kind !== item.kind || normalizeLabel(target.topic) !== normalizeLabel(item.topic)))
         return reject('target_mismatch')
       const evidence = excerpts.filter(e => e.turn === turn && e.text.includes(item.user_quote))
+      if (wholeAction && !evidence.some(e => e.text.trim() === item.user_quote.trim() && !requiresVerbatimAction(e.text)))
+        return reject('invalid_quoted_action')
       if (evidence.length !== 1) return reject('invalid_source')
       const excerpt = evidence[0]
       if (target && !byQuery.get(excerptQuery(excerpt))?.some(t => t.id === target.id && t.rev === target.rev && t.scope === target.scope))
@@ -278,9 +280,10 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
     }
     // The reviewer selects by array index. Native event coordinates stay local.
     const projected = input.map(({submittedOptions, ...entry}) => ({
-      ...entry, ...(submittedOptions && {submittedOptions: submittedOptions.map(({question,label}) => ({question,label}))}),
+      ...entry, actionFormat: requiresVerbatimAction(entry.text) ? 'verbatim' : 'whole_or_verbatim',
+      ...(submittedOptions && {submittedOptions: submittedOptions.map(({question,label}) => ({question,label}))}),
     }))
-    const system = turnReviewPrompt(memory.promptLanguage(root), input.some(entry => requiresVerbatimAction(entry.text)))
+    const system = turnReviewPrompt(memory.promptLanguage(root))
     const { rows, modelCandidates, filtered } = parseCandidates(await reviewText(prepared ?? llm, sdk, {
       ...job.route, maxTokens: 1200, ...prepared?.config, system, signal,
       messages: [sdk.createUserMessage({ content: [{ type: 'text', text: JSON.stringify({ existingTopics: topics, excerpts: projected }) }],

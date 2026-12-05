@@ -14,7 +14,7 @@ import type { DraftItem, Ref } from '../src/store.ts'
 import { ReviewLedger } from '../src/turn-review-store.ts'
 import { registerTurnReview } from '../src/turn-review.ts'
 
-type Excerpt = { turn: string; text: string; question?: string; submittedOptions?: {question:string; label:string}[] }
+type Excerpt = { turn: string; text: string; actionFormat: 'verbatim' | 'whole_or_verbatim'; question?: string; submittedOptions?: {question:string; label:string}[] }
 type Topic = Ref & { scope: string; topic: string; kind: string; subject?: string }
 type Answer = (input: Excerpt[], topics: Topic[], system: string) => Promise<unknown[]> | unknown[]
 
@@ -178,16 +178,54 @@ test('review requests a verbatim action for abbreviations and preserves establis
   const f = fixture(t, (entries, _topics, system) => {
     instructions = system
     return entries.map(e => ({...row(e, e.turn), kind:'preference', owner:'speaker', usage:'proactive',
-      action:system.includes('"action":true') ? true : e.text}))
+      action:e.actionFormat === 'verbatim' ? e.text : true}))
   })
   const preferences = ['I prefer U.S. English.', 'I use Markdown for notes, lists, etc. whenever I can.',
     'I prefer tea with 1 tsp. sugar.']
   for (const preference of preferences) await f.say(preference)
   await until(() => f.completed() === 1)
-  assert.match(instructions, /Every action in this batch must be a verbatim string/)
-  assert.doesNotMatch(instructions, /"action":true/)
+  assert.match(instructions, /actionFormat/)
+  assert.deepEqual(f.calls[0].map(e => e.actionFormat), ['verbatim','verbatim','verbatim'])
   const saved = f.memory.store.list(f.memory.personal.id).map(r => [r.action, r.user_quote])
   assert.deepEqual(saved.sort(), preferences.map(p => [p,p]).sort())
+})
+
+test('an unrelated multi-sentence excerpt keeps three long preferences in compact form', async t => {
+  const topics = ['出行清单','课程笔记','读书摘记']
+  const columns = Array.from({length:22}, (_, i) => `第${i+1}项的日期、来源和备注`).join('，')
+  const preferences = topics.map(topic => `我习惯在整理${topic}时依次标明${columns}，每一项都要保留原有顺序。`)
+  const f = fixture(t, entries => entries.slice(0, 3).map((e, i) => ({
+    ...row(e, topics[i]), kind:'preference', owner:'speaker', usage:'proactive',
+    action:e.actionFormat === 'verbatim' ? e.text : true,
+  })))
+  for (const text of [...preferences, 'Thanks. All done.']) await f.say(text)
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls.map(entries => entries.map(e => e.actionFormat)), [['whole_or_verbatim','whole_or_verbatim','whole_or_verbatim','verbatim']])
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => r.action).sort(), [...preferences].sort())
+})
+
+for (const copySeparator of [true, false])
+test(`a whole-excerpt preference copied ${copySeparator ? 'with' : 'without'} its separator retains its exact source range`, async t => {
+  const first = 'I prefer short reports. '
+  const second = 'My editor is Vim.'
+  const quote = copySeparator ? first : first.trimEnd()
+  const f = fixture(t, ([entry]) => [
+    {...row(entry, 'report length'), kind:'preference', owner:'speaker', action:true, user_quote:quote},
+    {...row(entry, 'changed spacing'), kind:'preference', owner:'speaker', action:true, user_quote:'I prefer  short reports. '},
+    {...row(entry, 'invented separator'), kind:'preference', owner:'speaker', action:true, user_quote:first+' '},
+  ])
+  await f.start(first + second)
+  const foreground = {scope:'global', kind:'fact', topic:'editor', user_quote:second, action:'Vim'}
+  assert.equal(f.memory.propose(f.agent, {items:[foreground]}).status, 'saved')
+  f.end()
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls[0].map(e => e.text), [first])
+  const rules = f.memory.store.list(f.memory.personal.id)
+  assert.equal(rules.length, 2)
+  const saved = rules.find(r => r.semanticTopic === 'report length')!
+  assert.equal(saved.action, first.trim())
+  assert.equal(saved.user_quote, quote)
+  assert.deepEqual([saved.evidence?.start, saved.evidence?.end], [0, quote.length])
 })
 
 test('batched review skips the one-time request while retaining a preference from another turn', async t => {
@@ -459,7 +497,7 @@ test('turn-end extraction saves the most precise birthday from adjacent turns wi
   await f.say('我出生于1999年1月2日')
   const facts = () => f.memory.store.list(f.memory.personal.id)
   await until(() => facts().length === 1)
-  assert.deepEqual(f.calls, [[{turn:'1',text:'我出生于1999年'},{turn:'2',text:'我出生于1999年1月2日'}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'1',text:'我出生于1999年'},{actionFormat:'whole_or_verbatim', turn:'2',text:'我出生于1999年1月2日'}]])
   assert.equal(facts()[0].source.turnId, '2')
   assert.equal(facts()[0].user_quote, '我出生于1999年1月2日')
   assert.equal(facts()[0].channel, 'automatic')
@@ -484,7 +522,7 @@ test('skip sources already handled in the foreground, failed or read-only turns,
   f.end()
   await f.say('我的常驻时区是上海')
   await until(() => f.calls.length > 0)
-  assert.deepEqual(f.calls, [[{turn:'8',text:'我的常驻时区是上海'}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'8',text:'我的常驻时区是上海'}]])
 })
 
 test('the review model can interpret a typed form answer and can only quote the answer', async (t) => {
@@ -502,7 +540,7 @@ test('the review model can interpret a typed form answer and can only quote the 
   f.end()
   const facts = () => f.memory.store.list(f.memory.personal.id)
   await until(() => facts().length === 1)
-  assert.deepEqual(f.calls, [[{ turn: '1', text: '我今年几岁？' }, { turn: '1', text: birthday, question }]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn: '1', text: '我今年几岁？' }, {actionFormat:'whole_or_verbatim', turn: '1', text: birthday, question }]])
   assert.deepEqual(facts().map(item => item.user_quote), [birthday])
   assert.equal(facts()[0].channel, 'automatic')
   assert.deepEqual(f.memory.view(f.agent).proposals, [])
@@ -535,7 +573,7 @@ test('an opt-out in a form cancels queued review and a credential answer stays o
   await f.ask('password', '请输入密码', 'private-fixture-value')
   f.end()
   await until(() => f.calls.length === 1)
-  assert.deepEqual(f.calls, [[{ turn: '3', text: '帮我验证登录' }]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn: '3', text: '帮我验证登录' }]])
 })
 
 test('a later opt out aborts an in-flight extraction even when the provider still returns a result', async (t) => {
@@ -612,7 +650,7 @@ test('turn-end skips exhausted evidence before charging the daily budget', async
   assert.equal(f.calls.length, 0)
   await f.say(fresh)
   await until(() => f.completed() === 1)
-  assert.deepEqual(f.calls, [[{turn:'2', text:fresh}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'2', text:fresh}]])
 })
 
 test('turn-end excludes a newly exhausted sentence during retrieval while keeping an independent sentence', async t => {
@@ -625,7 +663,7 @@ test('turn-end excludes a newly exhausted sentence during retrieval while keepin
   })
   await f.say(stopped + ' ' + fresh)
   await until(() => f.completed() === 1)
-  assert.deepEqual(f.calls, [[{turn:'1', text:fresh}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'1', text:fresh}]])
   assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(rule => rule.action), [fresh])
 })
 
@@ -653,7 +691,7 @@ test('turn-end keeps a sibling fact without resending a stopped directive or its
   await exhaustForeground(f, directive)
   f.end()
   await until(() => f.completed() === 1)
-  assert.deepEqual(f.calls, [[{turn:'1', text:fresh}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'1', text:fresh}]])
 })
 
 test('daily request allowance and claimed turn keys survive restart and are shared by connections', (t) => {
@@ -719,7 +757,7 @@ test('repeated foreground facts exclude just their quote from review in a new tu
   assert.equal(f.memory.propose(f.agent, { items: [item] }).status, 'duplicate')
   f.end()
   await until(() => f.calls.length === 1)
-  assert.deepEqual(f.calls[0], [{ turn: '3', text: '图纸每周二归档。' }])
+  assert.deepEqual(f.calls[0], [{actionFormat:'whole_or_verbatim', turn: '3', text: '图纸每周二归档。' }])
 })
 
 test('the background adjudicator gets whole clauses to distinguish owner, restrictions and one-time requests', async t => {
