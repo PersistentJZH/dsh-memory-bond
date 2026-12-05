@@ -6,7 +6,7 @@ const personalPreference = {
 }
 
 // The background extractor returns new candidates; it does not speak the foreground comparison protocol.
-const reviewShape = '\nEvaluate each claim in each turn independently, in the context of its full utterance. Check every sentence for limits on duration. Copy turn exactly. Omit unused optional fields. Omit one-time requests and keep eligible claims from the same or other turns. Return an empty items array only if the entire batch contains no eligible claims.'
+const reviewShape = '\nEvaluate each claim in each turn independently, in the context of its full utterance. Check every sentence for limits on duration. Copy turn exactly. Use kind "rule", "preference" or "fact" and scope "global" or "project". Omit unused optional fields. Omit one-time requests and keep eligible claims from the same or other turns. Return an empty items array only if the entire batch contains no eligible claims.'
 
 export function turnReviewPrompt(language: PromptLanguage) {
   const copy = prompts[language]
@@ -14,7 +14,10 @@ export function turnReviewPrompt(language: PromptLanguage) {
     '\nRead actionFormat on the specific excerpt supporting each item. For a whole standing preference or rule, copy the exact excerpt into user_quote, then use the format on that excerpt:\n' +
     '• whole_or_verbatim: return the JSON boolean true in action instead of repeating the whole quote.\n' +
     '• verbatim: return the actual operative words from user_quote as a JSON string in action, including all qualifiers.\n' +
-    'For a fact value, form choice or part of an excerpt, always quote the operative text in action. Skip temporary requests in either format.'
+    'For a fact value, form choice or part of an excerpt, always quote the operative text in action. Skip temporary requests in either format. ' +
+    'Example response for a whole_or_verbatim preference followed by a verbatim preference:\n' +
+    '{"items":[{"turn":"1","owner":"speaker","kind":"preference","scope":"global","usage":"proactive","topic":"reading light","user_quote":"I prefer warm light when reading.","action":true},' +
+    '{"turn":"2","owner":"speaker","kind":"preference","scope":"global","usage":"proactive","topic":"meeting time","user_quote":"I prefer 9 a.m. meetings.","action":"I prefer 9 a.m. meetings."}]}'
 }
 
 const comparisonInstructions = `Read the FULL user source and optional form question first. Independently identify its owner, exact attribute (topic), kind, negation, duration and conditions. The proposal is an unverified suggestion. A fact describes something as true. ${personalPreference.en} A rule prescribes a standing procedure or constraint. A descriptive attribute and a request for future behavior are independent even when they concern the same person or object; for example a document's current language and the language requested for future documents.
