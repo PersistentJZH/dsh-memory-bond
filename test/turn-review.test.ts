@@ -16,7 +16,7 @@ import { registerTurnReview } from '../src/turn-review.ts'
 
 type Excerpt = { turn: string; text: string; question?: string; submittedOptions?: {question:string; label:string}[] }
 type Topic = Ref & { scope: string; topic: string; kind: string; subject?: string }
-type Answer = (input: Excerpt[], topics: Topic[]) => Promise<unknown[]> | unknown[]
+type Answer = (input: Excerpt[], topics: Topic[], system: string) => Promise<unknown[]> | unknown[]
 
 function fixture(t: TestContext, answer: Answer, budget = 10) {
   const dir = mkdtempSync(join(tmpdir(), 'turn-review-'))
@@ -30,13 +30,13 @@ function fixture(t: TestContext, answer: Answer, budget = 10) {
   let readOnly = false
   const calls: Excerpt[][] = []
   const topicCalls: Topic[][] = []
-  const llm = { async *stream(request: { messages: {content: {text: string}[]}[]; provider: string; model: string }) {
+  const llm = { async *stream(request: { messages: {content: {text: string}[]}[]; system: string; provider: string; model: string }) {
     assert.equal(request.provider, route.provider)
     assert.equal(request.model, route.model)
     const { excerpts, existingTopics } = JSON.parse(request.messages[0].content[0].text)
     calls.push(excerpts)
     topicCalls.push(existingTopics)
-    const items = await answer(excerpts, existingTopics)
+    const items = await answer(excerpts, existingTopics, request.system)
     yield { type: 'block-end', index: 0, block: { type: 'text', text: JSON.stringify({ items }) } }
     yield { type: 'finish', reason: { kind: 'stop' } }
   }}
@@ -160,6 +160,30 @@ function seed(memory: ProjectMemory, domain: string, topic: string, fields: Part
   }
   return memory.store.saveAutomatic(domain, source.sessionId, source, [item]).entries[0]
 }
+
+test('whole-excerpt selection accepts dotted initials and rejects a separate lowercase qualifier', async t => {
+  const preference = 'I prefer U.S. English.'
+  const f = fixture(t, entries => entries.map(e => ({
+    ...row(e, e.turn), kind:'preference', owner:'speaker', usage:'proactive', action:true,
+  })))
+  await f.say(preference)
+  await f.say('Use bullets. only for this draft.')
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.action,r.user_quote]), [[preference,preference]])
+})
+
+test('batched review skips the one-time request while retaining a preference from another turn', async t => {
+  const f = fixture(t, (entries, _topics, system) => {
+    assert.match(system, /empty items array only if the entire batch/i)
+    assert.deepEqual(entries.map(e => e.text), ['我平时用美式拼写。','这次用表格。'])
+    return [{...row(entries[0], '拼写'), kind:'preference', owner:'speaker', action:true}]
+  })
+  await f.say('我平时用美式拼写。')
+  await f.say('这次用表格。')
+  await until(() => f.completed() === 1)
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => r.action), ['我平时用美式拼写。'])
+})
 
 test('review finds an older topic through a form question and shows its current conclusion without source text', async t => {
   const f = fixture(t, () => [])
@@ -294,10 +318,13 @@ test('a ref found for another excerpt in the same batch cannot authorize a corre
   const propose = t.mock.method(f.memory, 'proposeFromTurn')
   await f.say('更正一下，图纸方向改为横版。')
   await f.say('装订材质采用牛皮纸。')
-  await until(() => f.calls.length === 1)
+  await until(() => f.completed() === 1)
   assert.equal(f.calls[0].length, 2)
   assert.equal(propose.mock.callCount(), 0)
   assert.equal(f.memory.store.read(domain, other.id)!.rev, other.rev)
+  const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(report.filtered, { target_mismatch:1 })
+  assert.deepEqual(report.writeFailures, {})
 })
 
 test('review shows a mentioned condition and cannot use its sibling revision for the correction', async t => {
@@ -594,6 +621,9 @@ test('turn-end rechecks exhaustion before writing the result of a pending model 
   await until(() => f.completed() === 1)
   assert.equal(f.calls.length, 1)
   assert.deepEqual(f.memory.store.list(f.memory.personal.id), [])
+  const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(report.filtered, {})
+  assert.deepEqual(report.writeFailures, { no_longer_eligible:1 })
 })
 
 test('turn-end keeps a sibling fact without resending a stopped directive or its selected option', async t => {
@@ -735,6 +765,23 @@ test('a truncated foreground turn receives one budgeted review of untouched, con
   assert.equal(f.calls.length, 1)
   assert.equal(f.memory.store.list(f.memory.personal.id).length, 2)
 })
+
+for (const action of [true, 'Always use ISO dates.']) {
+  test(`a standalone ISO-date rule with action ${action} can explicitly exclude an unrelated form option`, async t => {
+    const text = 'Always use ISO dates.'
+    const f = fixture(t, ([entry]) => {
+      assert.deepEqual(entry.submittedOptions, [{question:'Which cover?', label:'Violet'}])
+      return [{...row(entry,'dates'), kind:'rule', owner:'speaker', usage:'proactive', action, selectedOption:null},
+        {...row(entry,'undeclared choice'), kind:'rule', owner:'speaker', action}]
+    })
+    await f.start(text)
+    await f.ask('cover','Which cover?','','Violet')
+    f.end()
+    await until(() => f.completed() === 1)
+    assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.semanticTopic,r.action,r.source.formSelection]),
+      [['dates',text,undefined]])
+  })
+}
 
 test('turn-end binds a submitted format to its original recurring directive after an interrupted foreground turn', async t => {
   const text = 'Always include my name in commit messages.'

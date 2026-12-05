@@ -72,7 +72,15 @@ function eligible(memory: ProjectMemory, root: Agent, domain: AccessDomain, turn
   })
 }
 
-function parseCandidates(text: string, topics: Topic[], excerpts: Excerpt[]) {
+// ICU can break after a dotted initialism and suppress a break before a lowercase word.
+// Normalize only the segmentation probe; the original quote is verified and stored verbatim.
+function singleSentenceQuote(quote: string) {
+  const probe = quote.replace(/\b(?:[A-Za-z]\.){2,}(?=[ \t]+\p{L})/gu, initials => initials.replaceAll('.', ''))
+  if (/\.[\p{Pe}\p{Pf}"']*\s+\p{Ll}/u.test(probe)) return false
+  return sentences.segment(probe).containing(0)?.segment === probe
+}
+
+function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }: Awaited<ReturnType<typeof relevantTopics>>) {
   // Some providers wrap valid JSON in a Markdown fence. No recovery of partially streamed output.
   const response = JSON.parse(text.trim().replace(/^\x60\x60\x60(?:json)?\s*\n([\s\S]*)\n\x60\x60\x60$/iu, '$1'))
   if (!Array.isArray(response?.items) || response.items.length > 12) throw new Error('invalid_model_result')
@@ -90,8 +98,8 @@ function parseCandidates(text: string, topics: Topic[], excerpts: Excerpt[]) {
       // Never reinterpret a paraphrased action, a fact value or a submitted form choice this way.
       if (fields.action === true) {
         if ((fields.kind !== 'preference' && fields.kind !== 'rule') || selectedOption != null ||
-          typeof fields.user_quote !== 'string' || sentences.segment(fields.user_quote).containing(0)?.segment !== fields.user_quote ||
-          !excerpts.some(e => e.turn === turn && !e.submittedOptions?.length && e.text.trim() === fields.user_quote))
+          typeof fields.user_quote !== 'string' || !singleSentenceQuote(fields.user_quote) ||
+          !excerpts.some(e => e.turn === turn && e.text.trim() === fields.user_quote))
           return reject('invalid_quoted_action')
         fields.action = fields.user_quote
       }
@@ -102,6 +110,8 @@ function parseCandidates(text: string, topics: Topic[], excerpts: Excerpt[]) {
       const evidence = excerpts.filter(e => e.turn === turn && e.text.includes(item.user_quote))
       if (evidence.length !== 1) return reject('invalid_source')
       const excerpt = evidence[0]
+      if (target && !byQuery.get(excerptQuery(excerpt))?.some(t => t.id === target.id && t.rev === target.rev && t.scope === target.scope))
+        return reject('target_mismatch')
       const choices = choicesForQuote(excerpt.text, item.user_quote, excerpt.submittedOptions)
       const selected = resolveSelectedDirective(item.action, selectedOption, choices, item.kind !== 'fact')
       if (!selected || (selected.selection && !item.user_quote.includes(selected.selection.directive))) return reject('invalid_selection')
@@ -226,7 +236,8 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
     if (!input.length) return
     const owners = memory.scopes(root, domain)
     const epochs = new Map(owners.map(owner => [owner.id, memory.store.epoch(owner.id)]))
-    const { byQuery, topics } = await relevantTopics(memory, owners, input, signal)
+    const offered = await relevantTopics(memory, owners, input, signal)
+    const { topics } = offered
     // Small extraction responses should spend their output allowance on complete
     // JSON. Respect the current provider when it does not advertise an off setting.
     const llm = host.get('llm')
@@ -275,7 +286,7 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
       ...job.route, maxTokens: 1200, ...prepared?.config, system: copy.retention + '\n' + copy.review, signal,
       messages: [sdk.createUserMessage({ content: [{ type: 'text', text: JSON.stringify({ existingTopics: topics, excerpts: projected }) }],
         source: { kind: 'project-memory-review' } })],
-    }), topics, input)
+    }), input, offered)
     let saved = 0, duplicates = 0
     const writeFailures = new Map<string, number>()
     const stillCurrent = () => {
@@ -288,23 +299,20 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
     for (const [turn, seqs] of job.turns) {
       signal.throwIfAborted()
       if (!stillCurrent()) return
-      const sent = input.filter(excerpt => excerpt.turn === turn)
-      if (!sent.length) continue
+      const candidates = rows.filter(row => row.turn === turn)
+      if (!candidates.length) continue
       // A foreground write may have handled an excerpt while the model was running.
       const allowed = ({item, selection}: Candidate, remaining: Excerpt[]) => {
-        const evidence = sent.filter(e => e.text.includes(item.user_quote))
-        if (!evidence.length || !remaining.some(e => e.text.includes(item.user_quote) && (!selection ||
+        if (!remaining.some(e => e.text.includes(item.user_quote) && (!selection ||
             e.submittedOptions?.some(option => isDeepStrictEqual(option, selection.option))))) return false
         const owner = item.scope === 'global' ? memory.personal : domain
         if (memory.store.epoch(owner.id) !== epochs.get(owner.id)) return false
         const ref = item.replaces
         if (!ref) return true
-        const matches = (t: Topic) => t.scope === item.scope && t.id === ref.id && t.rev === ref.rev
-        return topics.some(matches) && evidence.some(e => byQuery.get(excerptQuery(e))?.some(matches)) &&
-          !!memory.current(owner, ref.id, ref.rev)
+        return !!memory.current(owner, ref.id, ref.rev)
       }
       let remaining = eligible(memory, root, domain, turn, seqs, job.generation)
-      const items = rows.filter(row => row.turn === turn && allowed(row, remaining))
+      const items = candidates.filter(row => allowed(row, remaining))
       // Evaluate competing statements about the same topic together, in their original turn.
       if (items.length) {
         await prepareProjectGuidance(memory, root, items.map(row => row.item), sdk, turn, signal, job.generation, () => {
