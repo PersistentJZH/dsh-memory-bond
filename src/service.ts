@@ -113,6 +113,7 @@ const uiMessages = {
   en: requireUI('../locale/en.json').ui,
   zh: requireUI('../locale/zh.json').ui,
 } as Record<'en' | 'zh', Record<string, string>>
+export const knownWriteReason = (code: string) => Object.hasOwn(uiMessages.en, 'turnReceipts.reason.' + code)
 function containsWords(query: string, fields: (string | undefined)[]) {
   const text = fields.join(' ').normalize('NFKC').toLocaleLowerCase()
   const words = query.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/u)
@@ -365,7 +366,7 @@ export class ProjectMemory {
     const store = this.storeId(session)
     const writes = proposalReceipts(events.slice(start + 1, answerSeq), turn, domain.id, store,
       cwd => (resolveDomainCached(this.profile, cwd, this.config.nonGitRoots) ?? this.personal).id === domain.id,
-      code => Object.hasOwn(uiMessages.en, 'turnReceipts.reason.' + code))
+      knownWriteReason)
     return { ...(writes && { writes }), requests: this.store.turnReceipts(scopes.map(scope => scope.id), session.id,
       store, String(turn), step, (domainId, ref) => {
         const key = JSON.stringify([domainId, ref.id, ref.rev])

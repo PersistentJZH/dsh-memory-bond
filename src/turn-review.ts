@@ -10,7 +10,7 @@ import { isSemanticSlot, normalizeLabel, reviewedSubject } from './personal.ts'
 import type { UserSource } from './policy.ts'
 import { choicesForQuote, questionForm, resolveSelectedDirective, standingRequest, type SelectionEvidence, type SubmittedOption } from './question-answers.ts'
 import { reviewedQualifiers, parseCandidates as validateCandidates, type SemanticCandidate } from './semantic.ts'
-import type { ProjectMemory } from './service.ts'
+import { knownWriteReason, type ProjectMemory } from './service.ts'
 import { sources } from './sources.ts'
 import type { Ref, Rule } from './store.ts'
 
@@ -72,34 +72,49 @@ function eligible(memory: ProjectMemory, root: Agent, domain: AccessDomain, turn
   })
 }
 
-function parseCandidates(text: string, topics: Topic[], excerpts: Excerpt[]): Candidate[] {
+function parseCandidates(text: string, topics: Topic[], excerpts: Excerpt[]) {
   // Some providers wrap valid JSON in a Markdown fence. No recovery of partially streamed output.
   const response = JSON.parse(text.trim().replace(/^\x60\x60\x60(?:json)?\s*\n([\s\S]*)\n\x60\x60\x60$/iu, '$1'))
   if (!Array.isArray(response?.items) || response.items.length > 12) throw new Error('invalid_model_result')
-  return response.items.flatMap((row: unknown): Candidate[] => {
-    if (!row || typeof row !== 'object') return []
+  const filtered = new Map<string, number>()
+  function reject(reason: string): Candidate[] {
+    filtered.set(reason, (filtered.get(reason) ?? 0) + 1)
+    return []
+  }
+  const rows: Candidate[] = response.items.flatMap((row: unknown): Candidate[] => {
+    if (!row || typeof row !== 'object') return reject('invalid_input')
     const { turn, owner, equivalentQualifiers, selectedOption, ...fields } = row as Record<string, unknown>
-    if (typeof turn !== 'string') return []
+    if (typeof turn !== 'string') return reject('invalid_turn')
     try {
+      // An explicit whole-excerpt selection lets the service copy a preference once.
+      // Never reinterpret a paraphrased action, a fact value or a submitted form choice this way.
+      if (fields.action === true) {
+        if ((fields.kind !== 'preference' && fields.kind !== 'rule') || selectedOption != null ||
+          typeof fields.user_quote !== 'string' || sentences.segment(fields.user_quote).containing(0)?.segment !== fields.user_quote ||
+          !excerpts.some(e => e.turn === turn && !e.submittedOptions?.length && e.text.trim() === fields.user_quote))
+          return reject('invalid_quoted_action')
+        fields.action = fields.user_quote
+      }
       const [item] = validateCandidates({ items: [fields] })
       const target = topics.find(topic => topic.id === item.replaces?.id && topic.rev === item.replaces.rev && topic.scope === item.scope)
       if (item.replaces && (!target || target.kind !== item.kind || normalizeLabel(target.topic) !== normalizeLabel(item.topic)))
-        return []
+        return reject('target_mismatch')
       const evidence = excerpts.filter(e => e.turn === turn && e.text.includes(item.user_quote))
-      if (evidence.length !== 1) return []
+      if (evidence.length !== 1) return reject('invalid_source')
       const excerpt = evidence[0]
       const choices = choicesForQuote(excerpt.text, item.user_quote, excerpt.submittedOptions)
       const selected = resolveSelectedDirective(item.action, selectedOption, choices, item.kind !== 'fact')
-      if (!selected || (selected.selection && !item.user_quote.includes(selected.selection.directive))) return []
+      if (!selected || (selected.selection && !item.user_quote.includes(selected.selection.directive))) return reject('invalid_selection')
       const source = [excerpt.text, excerpt.question ?? '']
       const identity = reviewedSubject(owner, item.subject, target, Boolean(item.replaces), {subject:item.subject, source})
-      if ('reason' in identity) return []
+      if ('reason' in identity) return reject(identity.reason)
       return [{ turn, selection: selected.selection, item: { ...item, action: selected.action,
         subject: identity.subject, ...reviewedQualifiers(item, target, equivalentQualifiers) } }]
     } catch {
-      return []
+      return reject('invalid_input')
     }
   })
+  return { rows, modelCandidates: response.items.length as number, filtered: Object.fromEntries(filtered) }
 }
 
 const excerptQuery = (entry: Excerpt) => [entry.question, entry.text].filter(Boolean).join(' ')
@@ -256,12 +271,13 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
       ...entry, ...(submittedOptions && {submittedOptions: submittedOptions.map(({question,label}) => ({question,label}))}),
     }))
     const copy = prompts[memory.promptLanguage(root)]
-    const rows = parseCandidates(await reviewText(prepared ?? llm, sdk, {
-      ...job.route, maxTokens: 1200, ...prepared?.config, system: copy.review + '\n' + copy.write, signal,
+    const { rows, modelCandidates, filtered } = parseCandidates(await reviewText(prepared ?? llm, sdk, {
+      ...job.route, maxTokens: 1200, ...prepared?.config, system: copy.retention + '\n' + copy.review, signal,
       messages: [sdk.createUserMessage({ content: [{ type: 'text', text: JSON.stringify({ existingTopics: topics, excerpts: projected }) }],
         source: { kind: 'project-memory-review' } })],
     }), topics, input)
     let saved = 0, duplicates = 0
+    const writeFailures = new Map<string, number>()
     const stillCurrent = () => {
       if (memory.store.enabledGeneration() !== job.generation) return false
       const activeDomain = memory.rootDomain(root, true)
@@ -305,9 +321,17 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
           authorized.map(row => row.selection))
         saved += results.filter(row => row.status === 'saved').length
         duplicates += results.filter(row => row.status === 'duplicate').length
+        for (const result of results) if (result.status === 'skipped') {
+          const reason = knownWriteReason(result.reason) ? result.reason : 'unspecified'
+          writeFailures.set(reason, (writeFailures.get(reason) ?? 0) + 1)
+        }
       }
     }
-    report(job, { status: 'completed', proposed: rows.length, saved, duplicates, skipped: rows.length - saved - duplicates })
+    const skipped = rows.length - saved - duplicates
+    const noLongerEligible = skipped - [...writeFailures.values()].reduce((a, b) => a + b, 0)
+    if (noLongerEligible) writeFailures.set('no_longer_eligible', noLongerEligible)
+    report(job, { status: 'completed', modelCandidates, filtered, proposed: rows.length, saved, duplicates, skipped,
+      writeFailures: Object.fromEntries(writeFailures) })
   }
 
   function dispatch() {

@@ -128,12 +128,14 @@ test('failed rewordings of one claim stop spending model calls while another cla
 
   const exhausted = {...original, topic:'identity', user_quote:'name is Ada'}
   const stopped = await f.submit([exhausted])
+  assert.deepEqual(stopped.confirmedIndices, [])
   assert.equal(stopped.results[0].reason, 'retry_limit_reached')
   assert.deepEqual(stopped.reviewRequests, {interpretation:0, repositoryGuidance:0})
   assert.equal(f.calls.length, 3)
   const releaseLabel = {scope:'project', kind:'fact', topic:'release label', user_quote:independent, action:'Cedar'}
   const mixed = await f.submit([exhausted, releaseLabel])
   assert.equal(mixed.status, 'partial')
+  assert.deepEqual(mixed.confirmedIndices, [1])
   assert.equal(mixed.results[0].reason, 'retry_limit_reached')
   assert.equal(mixed.results[1].stored.action, 'Cedar')
   assert.equal(f.calls.length, 4)
@@ -524,6 +526,7 @@ test('one proposed rename can narrow an overbroad claim to its supported value a
     assert.deepEqual(replay.reviewRequests, {interpretation:0, repositoryGuidance:0})
     assert.deepEqual(replay.entries, update.entries)
     assert.deepEqual(replay.results, [{index:0, status:'duplicate', id:original.id, rev:2, stored}])
+    assert.deepEqual(replay.confirmedIndices, [0])
   }
   assert.equal(f.calls.length, 2)
   assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.subject, r.semanticTopic, r.action]), [['self', '姓名', 'zzz']])
@@ -664,6 +667,7 @@ test('a write receipt exposes only a still-visible version, including after comm
       }
     })
     const receipt = await f.submit([{scope:'global', kind:'fact', topic:'name', action:'Oak'}])
+    assert.deepEqual(receipt.confirmedIndices, [])
     if (change !== 'lose access') {
       assert.equal(receipt.results[0].status, 'saved')
       assert.equal(receipt.results[0].stored, null)

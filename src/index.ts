@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path'
 import { ProjectMemory, indexName, publicRule } from './service.ts'
 import { indexLimits } from './policy.ts'
 import { prompts } from './prompt-copy.ts'
-import { proposalContract } from './propose-contract.ts'
+import { proposalContract, proposalReply } from './propose-contract.ts'
 import { reviewProposals } from './proposal-review.ts'
 import { registerMaintenance } from './maintenance.ts'
 import { registerBackupSchedules } from './backup-schedule.ts'
@@ -199,14 +199,16 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
       ...contract,
       output,
       async execute(args: Input, exec: Execution) {
-        if (!exec.agent) return JSON.stringify({ status: 'unavailable' })
+        const reply = (value: unknown) => JSON.stringify(name === 'project_memory_propose' && value && typeof value === 'object'
+          ? proposalReply(value, memory.promptLanguage(exec.agent)) : value)
+        if (!exec.agent) return reply({ status: 'unavailable' })
         try {
           const generation = memory.assistantGeneration()
-          if (generation === undefined) return JSON.stringify({ status: 'memory_disabled' })
+          if (generation === undefined) return reply({ status: 'memory_disabled' })
           const result = await run(args, exec.agent, exec.callId, generation, exec.signal)
-          return JSON.stringify(memory.assistantGeneration() === generation ? result : { status: 'memory_disabled' })
+          return reply(memory.assistantGeneration() === generation ? result : { status: 'memory_disabled' })
         } catch (error) {
-          return JSON.stringify({ status: toolErrorStatus(error) })
+          return reply({ status: toolErrorStatus(error) })
         }
       },
     }, agent => {

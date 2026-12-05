@@ -1,4 +1,4 @@
-import { proposalContract } from '../src/propose-contract.ts'
+import { proposalContract, proposalReply } from '../src/propose-contract.ts'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, realpathSync, unlinkSync} from 'node:fs'
@@ -32,6 +32,15 @@ function workspace(t) {
 }
 const row = {user_quote:'候选版用 make integration', action:'make integration', when:'候选版', exceptions:'夜间沿用原入口', paths:['payments/'], conflicts_with_repo_guidance:false}
 const user=(domainId,text,seq=3)=>({domainId,storeId:'local',sessionId:'synthetic',seq,text})
+test('the model receives an explicit non-confirmation for every unverified write', () => {
+  for (const result of [{status:'memory_disabled'}, {status:'unavailable'}, {status:'saved', confirmedIndices:[]},
+    {status:'skipped', confirmedIndices:[]}]) {
+    assert.match(proposalReply(result, 'en').notice, /No lasting save was verified/)
+    assert.match(proposalReply(result, 'zh').notice, /没有任何一项得到长期保存确认/)
+  }
+  const partial = {status:'partial', confirmedIndices:[1]}
+  assert.equal(proposalReply(partial, 'en'), partial)
+})
 test('proposal schema accepts open subjects, topics and model-selected usage',()=>{
   const current=proposalContract('en').parameters.properties.items.items
   assert.deepEqual(current.required, ['scope','action'])

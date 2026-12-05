@@ -264,7 +264,8 @@ function result(outcomes: Outcome[], reviewRequests: ReviewCounts) {
   for (const item of outcomes) if (item.status !== 'skipped') entries.set(item.id, { id: item.id, rev: item.rev })
   const status = !entries.size ? 'skipped' : outcomes.some(r => r.status === 'skipped') ? 'partial'
     : outcomes.some(r => r.status === 'saved') ? 'saved' : 'duplicate'
-  return { status, reviewRequests, entries: [...entries.values()], results: outcomes.map((r, index) => ({ index, ...r })) }
+  const confirmedIndices = outcomes.flatMap((item, index) => item.status !== 'skipped' && item.stored ? [index] : [])
+  return { status, confirmedIndices, reviewRequests, entries: [...entries.values()], results: outcomes.map((r, index) => ({ index, ...r })) }
 }
 
 /** Normal foreground write entry. The chat proposes claims; one tool-free comparison binds each

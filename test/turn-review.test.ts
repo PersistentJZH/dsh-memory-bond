@@ -111,6 +111,46 @@ async function until(ok: () => boolean, timeoutMs = 1000) {
   assert.ok(ok())
 }
 
+test('review separates an empty extraction from filtered candidates without logging their contents', async t => {
+  const f = fixture(t, ([entry]) => entry.turn === '1' ? [] : [
+    row(entry, 'paper choice'), { ...row(entry, 'fictional'), user_quote:'unspoken' },
+    { ...row(entry, 'bad turn'), turn:4 }, { ...row(entry, 'bad owner'), owner:'invented' },
+  ])
+  await f.say('Just a thought.')
+  await until(() => f.completed() === 1)
+  await f.say('I choose plain paper.')
+  await until(() => f.completed() === 2)
+  const reviews = f.agent.session.snapshotEvents().filter(e => e.type === 'plugin:project-memory/turn-review').map(e => e.data)
+  assert.equal(reviews[0].modelCandidates, 0)
+  assert.deepEqual(reviews[0].filtered, {})
+  assert.equal(reviews[1].modelCandidates, 4)
+  assert.deepEqual(reviews[1].filtered, { invalid_source:1, invalid_turn:1, invalid_model_result:1 })
+  assert.equal(reviews[1].proposed, 1)
+  assert.equal(reviews[1].saved, 1)
+  assert.deepEqual(reviews[1].writeFailures, {})
+  assert.doesNotMatch(JSON.stringify(reviews), /plain paper|unspoken|fictional|invented/)
+})
+
+test('an explicit whole-excerpt preference keeps its qualifiers and cannot bind a narrower quote or a fact', async t => {
+  const text = 'I travel light on foot, except when camping.'
+  const f = fixture(t, ([entry]) => {
+    const base = { ...row(entry, 'packing'), kind:'preference', owner:'speaker', usage:'proactive', action:true }
+    return [base, { ...base, topic:'partial', user_quote:'I travel light' },
+      { ...base, topic:'unverified selection', selectedOption:0 }, { ...base, topic:'as fact', kind:'fact' }]
+  })
+  await f.say(text)
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.action, r.user_quote]), [[text, text]])
+  const review = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(review.filtered, { invalid_quoted_action:3 })
+  assert.equal(review.saved, 1)
+  await f.say('Change the layout. Only for the current draft.')
+  await until(() => f.completed() === 2)
+  const next = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.equal(next.saved, 0)
+  assert.equal(next.filtered.invalid_quoted_action, 4)
+})
+
 function seed(memory: ProjectMemory, domain: string, topic: string, fields: Partial<DraftItem> = {}) {
   const source = { storeId: 'previous-store', sessionId: 'previous-session', turnId: '1', seq: 1, time: 1 }
   const item: DraftItem = {
