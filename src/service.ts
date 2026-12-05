@@ -1,6 +1,6 @@
 import { type PromptLanguage, prompts } from './prompt-copy.ts'
 import { indexLimits, taskMatcher, taskTerms } from './index-policy.ts'
-import { Retrieval, newSearchTrace, type SearchMode, type SearchOptions, type SearchTrace } from './retrieval.ts'
+import { Retrieval, newSearchTrace, recordConditionCandidates, structuredConditionCandidates, type RankedRow, type SearchMode, type SearchOptions, type SearchTrace } from './retrieval.ts'
 import { isKnowledge, knowledgeValid, knowledgeDetails, reviseKnowledge, type AnchorCache } from './knowledge.ts'
 import { isPersonalSlot, isSemanticSlot, normalizeLabel, semanticSlot, validLabel, type MemorySlot } from './personal.ts'
 import { candidateRows, parseCandidate, planSemantic, semanticDraft, targetMismatch, sameSemanticContent, separateContexts, skipsCandidate, type SemanticCandidate } from './semantic.ts'
@@ -396,6 +396,7 @@ export class ProjectMemory {
   }
   async search(agent: Agent, query: string, mode?: SearchMode, options: SearchOptions = {}, trace: SearchTrace = newSearchTrace(),
     review?: { accept(rule: Rule): boolean; limit: number }) {
+    delete trace.conditionCandidates
     if (typeof query !== 'string' || query.length > 2048 ||
       (mode !== undefined && !['hybrid', 'keyword', 'semantic'].includes(mode)) ||
       (options.scope !== undefined && !['project', 'profile'].includes(options.scope)) ||
@@ -449,7 +450,10 @@ export class ProjectMemory {
     // Preserve the ambiguity decision across all identities before narrowing foreground
     // review candidates. A keyword alias can belong to a different subject or protected fact.
     const inputs = review && !structured ? initial.filter(({rule}) => review.accept(rule)) : initial
-    const ranked = await this.retrieval.search(inputs, query, mode, options, trace, keywordHits)
+    let ranking: RankedRow[] = []
+    const ranked = await this.retrieval.search(inputs, query, mode, options, trace, keywordHits, rows => {
+      if (!review) ranking = rows
+    })
     const active = this.domain(agent)
     if (!active || this.ctx.agents.get(agent.id) !== agent || active.id !== d.id ||
         active.root !== d.root || active.cwd !== d.cwd) return []
@@ -458,26 +462,35 @@ export class ProjectMemory {
     const visibleIds = new Set(this.scopes(agent, active).map(s => s.id))
     const visible = scopes.filter(scope => visibleIds.has(scope.id))
     if (trace.match === 'exact_topic') {
-      const exact = collect(visible, topicRefs(visible), 'source').map(row => row.rule)
+      const current = collect(visible, topicRefs(visible), 'source')
+      const exact = current.map(row => row.rule)
       if (exact.length > 1) {
         trace.match = 'ambiguous'
+        if (!review) trace.conditionCandidates = structuredConditionCandidates(current)
         return review ? exact.filter(review.accept).slice(0, review.limit) : exact
       }
       return exact.filter(row => row.id === ranked[0]?.id && row.rev === ranked[0]?.rev && (!review || review.accept(row)))
     }
     const result: Rule[] = []
+    const checked: RankedRow[] = []
     const accepted = review ? ranked.filter(review.accept) : ranked
     const batchSize = review ? review.limit : Math.max(1, accepted.length)
+    const revisionKey = (rule: Rule) => JSON.stringify([rule.domainId, rule.id, rule.rev])
     for (let i = 0; i < accepted.length; i += batchSize) {
       const batch = accepted.slice(i, i + batchSize)
       const refs = batch.map(rule => ({ domain: rule.domainId!, id: rule.id, rev: rule.rev }))
-      const current = new Map(collect(visible, refs, 'source').map(({rule}) => [rule.id, rule]))
-      for (const hit of batch) {
-        const row = current.get(hit.id)
-        if (row?.rev === hit.rev) result.push(row)
+      const current = new Map(collect(visible, refs, 'source').map(({rule}) => [revisionKey(rule), rule]))
+      for (const [index, hit] of batch.entries()) {
+        const row = current.get(revisionKey(hit))
+        if (!row) continue
+        result.push(row)
+        if (ranking.length) checked.push({ domain: row.domainId!, rule: row, score: ranking[i + index].score })
         if (review && result.length === review.limit) return result
       }
     }
+    // A withdrawal or lost scope may have changed the leader or its nearest peers
+    // during ranking. Compare only surviving revisions, using their original scores.
+    if (checked.length) recordConditionCandidates(trace, checked)
     return ranked.degraded ? Object.assign(result, { degraded: true }) : result
   }
   async manage(

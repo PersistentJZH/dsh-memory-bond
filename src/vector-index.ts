@@ -5,7 +5,7 @@ export { document } from './search-index.ts'
 import { createHash } from 'node:crypto'
 import { setImmediate as yieldToHost } from 'node:timers/promises'
 import { encoderId, language, modelLanguages, queryLanguages, SentenceEncoder, type Encoder, type ModelLanguage } from './encoder.ts'
-import type { Rule, MemoryStore } from './store.ts'
+import type { Ref, Rule, MemoryStore } from './store.ts'
 
 export { language } from './encoder.ts'
 
@@ -14,6 +14,7 @@ export type SearchCoverage = 'complete' | 'partial' | 'missing' | 'unavailable'
 export interface SearchTrace {
   match: 'exact_id' | 'exact_topic' | 'ambiguous' | 'ranked' | 'empty_scope'
   coverage?: SearchCoverage
+  conditionCandidates?: (Ref & { domain: string })[]
   sqliteMs: number
   queueMs: number
   encoderMs: number

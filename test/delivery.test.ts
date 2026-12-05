@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path'
 import { MemoryStore } from '../src/store.ts'
 import test, { type TestContext } from 'node:test'
 import { manualItem, reviewItem, validateRule } from '../src/policy.ts'
+import { semanticSlot } from '../src/personal.ts'
 import { resolveDomain, resolveDomainCached, type AccessDomain } from '../src/domain.ts'
 import { ProjectMemory, indexName } from '../src/service.ts'
 import { apply } from '../src/index.ts'
@@ -803,6 +804,71 @@ test('empty scopes stop repeated searches for this turn and newly saved facts im
   const project = save(domain(repo).id)
   assert.equal(search.when({ agent }), true)
   assert.equal((await lookup({ query: 'chartreuse', mode: 'keyword' })).rules[0].id, project.id)
+})
+
+test('a generic release lookup shows competing conditions and only a chosen revision delivers its action', async t => {
+  const { profile, repo, domain } = workspace()
+  const anchor = stubHostModules()
+  const events: HostEvent[] = [{ type: 'turn/start', seq: 0, data: { turn: 1 } }]
+  const session: Session = { id: 'viewer', header: { cwd: repo, createdAt: 1 },
+    inheritedEventCount: 0, snapshotEvents: () => events }
+  const agent = { id: session.id, session }
+  const { host, tools, listeners } = buildApplyHost(t, agent, repo, name =>
+    name === 'profileContext' ? { dir: profile, installAnchor: anchor } : undefined)
+  apply(host, { promptLanguage: 'en' })
+  const store = new MemoryStore(profile)
+  t.after(() => store.close())
+  const project = domain(repo).id
+  const paths = ['payments']
+  const save = (action: string, when: string, exceptions: string) => store.commitManual(project, 'author',
+    { storeId: 's', sessionId: 'author', seq: 1, turnId: '1', origin: 'manual' },
+    { action, when, exceptions, paths, usage: 'on_demand', semanticTopic: 'release',
+      slot: semanticSlot('project', 'release', undefined, { when, paths }),
+      user_quote: '', conflicts_with_repo_guidance: false }).entries[0]
+  const stagingAction = 'Publish the release with a purple label'
+  const productionAction = 'Publish the release with a silver label'
+  const staging = save(stagingAction, 'Staging builds', 'Skip retired environments')
+  const production = save(productionAction, 'Production builds', 'Skip retired environments')
+
+  const call = async (name: string, args: object, callId: string) => {
+    const text = await tools.get(name)!.execute(args, { agent, name, arguments: args, callId })
+    const message = { role: 'tool', toolCallId: callId, content: [{ type: 'text', text }] }
+    for (const listener of listeners.get('llm/stream')!) {
+      listener({ sessionId: agent.id, messages: [message] }, () => {})
+    }
+    return JSON.parse(text)
+  }
+  const search = (args: object, callId: string) => call('project_memory_search', args, callId)
+  const query = { query: 'release', mode: 'keyword' }
+  const preview = await search(query, 'generic')
+  const limited = await search({ ...query, limit: 1 }, 'limited')
+  for (const result of [preview, limited]) {
+    assert.equal(result.match, 'ambiguous')
+    assert.match(result.guidance, /project_memory_read/u)
+    assert.ok(result.rules.every((row: object) => !('action' in row)))
+    assert.doesNotMatch(JSON.stringify(result), /purple label|silver label/u)
+  }
+  assert.equal(preview.rules.length, 2)
+  assert.equal(limited.rules.length, 1)
+  assert.equal(limited.totalMatches, 2)
+  const choices = preview.rules as { id: string; rev: number; when: string; exceptions: string; paths: string[] }[]
+  for (const [condition, ref] of [['Staging builds', staging], ['Production builds', production]] as const) {
+    const choice = choices.find(row => row.when === condition)
+    assert.ok(choice)
+    assert.equal(choice.id, ref.id)
+    assert.equal(choice.rev, ref.rev)
+    assert.equal(choice.exceptions, 'Skip retired environments')
+    assert.deepEqual(choice.paths, paths)
+  }
+  assert.ok(store.usageSignals(project).every(row => row.opened === 0))
+  const selected = choices.find(row => row.when === 'Production builds')!
+  const full = await call('project_memory_read', { id: selected.id, rev: selected.rev }, 'read-production')
+  assert.equal(full.action, productionAction)
+  assert.equal(full.when, selected.when)
+  assert.deepEqual(store.usageSignals(project).filter(row => row.opened).map(row => row.id), [production.id])
+  const exact = await search({ query: staging.id + '@' + staging.rev }, 'exact-staging')
+  assert.equal(exact.match, 'exact_id')
+  assert.equal(exact.rules[0].action, stagingAction)
 })
 
 test('search returns new evidence in full and compacts only current-turn rows visible to the model', async t => {

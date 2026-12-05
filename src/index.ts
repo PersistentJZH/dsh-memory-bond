@@ -257,6 +257,23 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
         const rules = await memory.search(agent, args.query as string, args.mode as SearchMode,
           { subject, topic, scope: scope === 'global' ? 'profile' : scope, alternateQuery: args.alternateQuery } as SearchOptions, trace)
         if (memory.assistantGeneration() !== generation || memory.domain(agent)?.id !== d.id) return { rules: [] }
+        if (trace.conditionCandidates?.length) {
+          // Present the competing group before applying the output limit. An unrelated hit
+          // between two qualified alternatives must not hide the condition that distinguishes them.
+          const candidates = new Set(trace.conditionCandidates.map(ref => JSON.stringify([ref.domain, ref.id, ref.rev])))
+          const alternatives = rules.filter(rule => candidates.has(JSON.stringify([rule.domainId, rule.id, rule.rev])))
+          const choices = alternatives.slice(0, limit)
+          trace.match = 'ambiguous'
+          memory.store.audit(d.id, agent.id, 'search', { call, agent: agent.id, outcome: choices.length })
+          return {
+            match: trace.match, coverage: trace.coverage, guidance: prompts[memory.promptLanguage(agent)].conditions,
+            rules: choices.map(rule => ({
+              id: rule.id, rev: rule.rev, scope: rule.domainId === memory.personal.id ? 'global' : 'project',
+              subject: rule.subject, topic: rule.semanticTopic, when: rule.when, exceptions: rule.exceptions, paths: rule.paths,
+            })),
+            ...(alternatives.length > limit && { totalMatches: alternatives.length }),
+          }
+        }
         const rows = rules.slice(0, limit)
         if (trace.match === 'empty_scope' && context) emptySearches.set(agent, context)
         const seen = shownSearchRows(agent, context)
@@ -276,6 +293,8 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
           ...(trace.match === 'empty_scope' && { guidance: prompts[memory.promptLanguage(agent)].empty }),
           ...(noNewEvidence ? { progress: 'no_new_evidence' } : {}) }
       } finally {
+        // Candidate identities are transient and do not belong in the session timing receipt.
+        delete trace.conditionCandidates
         timing.returned = performance.now()
       }
     },

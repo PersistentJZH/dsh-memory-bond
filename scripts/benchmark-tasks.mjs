@@ -69,7 +69,7 @@ async function runWorker(tmp, opts) {
       const turn = active.get(req.sessionId)
       assert.ok(turn && !req.purpose, 'Unexpected background model request')
       turn.requests++
-      assert.ok(turn.requests <= 3, 'Scripted policy was re-entered unexpectedly')
+      assert.ok(turn.requests <= (turn.read ? 4 : 3), 'Scripted policy was re-entered unexpectedly')
       let call
       if (turn.measure) turn.size = requestSize(req)
       else if (turn.requests === 1) {
@@ -84,14 +84,26 @@ async function runWorker(tmp, opts) {
             turn.lookup = true
           }
         }
-      } else if (turn.lookup && turn.requests === 2) {
+      } else if (turn.lookup && (turn.requests === 2 || (turn.read && turn.requests === 3))) {
         const answer = req.messages.findLast(m => m.role === 'tool')
-        assert.ok(answer && !answer.isError, 'DSH search tool failed')
-        const found = await adapter.result(answer.content.filter(b => b.type === 'text').map(b => b.text).join(''),
-          { query: turn.query, arm: turn.arm })
-        turn.action = found.action
-        turn.coverage = found.coverage
-        turn.decision = found.decision
+        assert.ok(answer && !answer.isError && answer.toolCallId === 'call-' + (turn.requests - 1), 'DSH lookup tool failed')
+        const text = answer.content.filter(b => b.type === 'text').map(b => b.text).join('')
+        if (turn.read) {
+          turn.action = await adapter.readResult(text, turn.read)
+        } else {
+          const found = await adapter.result(text, { query: turn.query, arm: turn.arm })
+          turn.action = found.action
+          turn.coverage = found.coverage
+          turn.decision = found.decision
+          if (found.read) {
+            const { id, rev } = found.read
+            assert.ok(!turn.action && typeof id === 'string' && Number.isSafeInteger(rev) && rev >= 1 &&
+              typeof adapter.readResult === 'function', 'Expected one selected revision to read')
+            assert.ok(req.tools.some(t => t.name === 'project_memory_read'), 'Plugin read tool is missing')
+            turn.read = { id, rev }
+            call = { name: 'project_memory_read', args: turn.read }
+          }
+        }
       }
       if (!call && turn.action && !turn.dispatched) {
         if (!allowed.has(turn.action)) throw Error('Adapter returned an action outside the fixture: '+turn.action)
@@ -187,6 +199,7 @@ async function runWorker(tmp, opts) {
           const receipts = existsSync(marker) ? readFileSync(marker,'utf8').trim().split('\n') : []
           const passed = scoreTask(expected, result.action, receipts)
           pair[name] = {passed,action:result.action ?? null,receipts,requests:result.requests,
+            ...(result.read && { read: result.read }),
             ...(result.decision && {decision:result.decision}),
             ...(result.coverage && {coverage:result.coverage}),
             ...(result.observation && {observation:result.observation})}
