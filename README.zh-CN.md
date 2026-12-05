@@ -168,4 +168,6 @@ dsh plugin --profile desktop add --offline "$PWD/$bundle"
 
 发布工作流会创建版本标签和 GitHub Release，用干净的 DSH 配置验证安装，并验证新版能够读取 npm 稳定版留下的记忆、恢复旧版快照。随后工作流把验证过的同一份安装包发布到 npm 并核对其完整性。可选模型包独立维护版本。验证或发布失败时，在原来的 **Actions → Release Memory Bond** 运行中选择 **Re-run failed jobs**。
 
+如果修复的是发布工作流本身，合并修复后，在 `main` 上选择 **Run workflow**，填入原发布运行上传步骤中的产物 ID，即可补发已通过验证的同一份安装包。
+
 [版本记录](./CHANGELOG.md) · [MIT 许可证](./LICENSE) · [模型与运行时许可](./native/embeddings/NOTICE.md)

@@ -168,4 +168,6 @@ Use a conventional commit title when merging a feature or fix into `main`, such 
 
 The release workflow tags the commit and creates a GitHub Release. It tests the package in a clean DSH profile and verifies that it can read memory and restore a snapshot from the current npm stable version. It then publishes the tested tarball and checks its integrity on npm. The optional model packages have independent versions. If verification or publication fails, use **Actions → Release Memory Bond → Re-run failed jobs** on the original run.
 
+If the publishing workflow itself needed a fix, merge the fix, then choose **Run workflow** on `main`. Enter the artifact ID from the original run’s upload step to publish the exact tarball that passed verification.
+
 [Changelog](./CHANGELOG.md) · [MIT license](./LICENSE) · [Model and runtime notices](./native/embeddings/NOTICE.md)
