@@ -161,15 +161,33 @@ function seed(memory: ProjectMemory, domain: string, topic: string, fields: Part
   return memory.store.saveAutomatic(domain, source.sessionId, source, [item]).entries[0]
 }
 
-test('whole-excerpt selection accepts dotted initials and rejects a separate lowercase qualifier', async t => {
-  const preference = 'I prefer U.S. English.'
+test('ambiguous periods cannot authorize an automatic whole-excerpt preference', async t => {
   const f = fixture(t, entries => entries.map(e => ({
     ...row(e, e.turn), kind:'preference', owner:'speaker', usage:'proactive', action:true,
   })))
-  await f.say(preference)
+  await f.say('Ship to the U.S. Only for this order.')
   await f.say('Use bullets. only for this draft.')
   await until(() => f.completed() === 1)
-  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.action,r.user_quote]), [[preference,preference]])
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id), [])
+  const review = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(review.filtered, {invalid_quoted_action:2})
+})
+
+test('review requests a verbatim action for abbreviations and preserves established preferences with all qualifiers', async t => {
+  let instructions = ''
+  const f = fixture(t, (entries, _topics, system) => {
+    instructions = system
+    return entries.map(e => ({...row(e, e.turn), kind:'preference', owner:'speaker', usage:'proactive',
+      action:system.includes('"action":true') ? true : e.text}))
+  })
+  const preferences = ['I prefer U.S. English.', 'I use Markdown for notes, lists, etc. whenever I can.',
+    'I prefer tea with 1 tsp. sugar.']
+  for (const preference of preferences) await f.say(preference)
+  await until(() => f.completed() === 1)
+  assert.match(instructions, /Every action in this batch must be a verbatim string/)
+  assert.doesNotMatch(instructions, /"action":true/)
+  const saved = f.memory.store.list(f.memory.personal.id).map(r => [r.action, r.user_quote])
+  assert.deepEqual(saved.sort(), preferences.map(p => [p,p]).sort())
 })
 
 test('batched review skips the one-time request while retaining a preference from another turn', async t => {

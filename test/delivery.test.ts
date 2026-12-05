@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -515,10 +516,20 @@ test('source-session access gates form and scope evidence before and after the t
   assert.equal(JSON.parse(await read('project_memory_read')).action, quote+'\nViolet')
 })
 
-for (const writerPackage of ['dsh-session', 'dsh-session-store'] as const)
-test(`a verified write through ${writerPackage} counts as a delivery without crediting a lookup`, async t => {
+for (const [writerPackage, legacyModule] of [
+  ['dsh-session', 'writer'], ['dsh-session-store', 'empty'], ['dsh-session-store', 'nested'], ['dsh-session-store', 'non-callable'],
+] as const)
+test(`a verified write through ${writerPackage} (legacy module: ${legacyModule}) counts as a delivery without crediting a lookup`, async t => {
   const { profile, repo } = workspace()
   const anchor = stubHostModules(writerPackage)
+  const packages = join(dirname(anchor), 'node_modules', '@deepseek-ai')
+  if (legacyModule === 'nested') {
+    const dependencies = join(packages, 'dsh-session-store', 'node_modules', '@deepseek-ai')
+    mkdirSync(dependencies, {recursive:true})
+    renameSync(join(packages, 'dsh-session'), join(dependencies, 'dsh-session'))
+  }
+  if (legacyModule === 'non-callable')
+    writeFileSync(join(packages, 'dsh-session', 'index.js'), 'exports.appendPluginRecord = {}')
   const events: HostEvent[] = []
   const session: Session = { id:'writer', header:{cwd:repo, createdAt:1}, inheritedEventCount:0, snapshotEvents:() => events }
   const agent = { id:session.id, session, model:{current:() => ({provider:'test', model:'review'})} }
@@ -531,6 +542,7 @@ test(`a verified write through ${writerPackage} counts as a delivery without cre
   const { host, listeners, tools } = buildApplyHost(t, agent, repo, name =>
     name === 'profileContext' ? {dir:profile, installAnchor:anchor} : name === 'llm' ? llm : undefined)
   apply(host)
+  assert.ok(tools.has('project_memory_propose'))
   const store = new MemoryStore(profile)
   t.after(() => store.close())
   events.push({seq:0, type:'turn/start', data:{turn:1}})

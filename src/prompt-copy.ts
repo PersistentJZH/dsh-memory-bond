@@ -6,7 +6,17 @@ const personalPreference = {
 }
 
 // The background extractor returns new candidates; it does not speak the foreground comparison protocol.
-const reviewShape = '\nEvaluate each claim in each turn independently, in the context of its full utterance. Check every sentence for limits on duration. Only when the entire excerpt is one sentence expressing that durable claim, including its qualifiers, use action:true. The service copies the exact excerpt. Use a verbatim operative substring as action for mixed speech, fact values or form choices. Example: {"items":[{"turn":"1","owner":"speaker","kind":"preference","scope":"global","usage":"proactive","topic":"<attribute>","user_quote":"<exact excerpt>","action":true}]}. Copy turn exactly. Omit unused optional fields. Omit one-time requests and keep eligible claims from the same or other turns. Return an empty items array only if the entire batch contains no eligible claims.'
+const reviewShape = '\nEvaluate each claim in each turn independently, in the context of its full utterance. Check every sentence for limits on duration. Copy turn exactly. Omit unused optional fields. Omit one-time requests and keep eligible claims from the same or other turns. Return an empty items array only if the entire batch contains no eligible claims.'
+
+export function turnReviewPrompt(language: PromptLanguage, requireVerbatim: boolean) {
+  const copy = prompts[language]
+  const format = requireVerbatim
+    ? 'Every action in this batch must be a verbatim string from user_quote. Include its qualifiers even when this requires copying the whole quote.'
+    : 'If the entire excerpt is a single standing preference or rule with all its qualifiers, use action:true to copy that excerpt. Use a verbatim string for mixed speech, fact values and form choices.'
+  const action = requireVerbatim ? '"<exact operative text>"' : 'true'
+  return copy.retention + '\n' + copy.review + '\n' + format +
+    ` Example: {"items":[{"turn":"1","owner":"speaker","kind":"preference","scope":"global","usage":"proactive","topic":"<attribute>","user_quote":"<exact excerpt>","action":${action}}]}.`
+}
 
 const comparisonInstructions = `Read the FULL user source and optional form question first. Independently identify its owner, exact attribute (topic), kind, negation, duration and conditions. The proposal is an unverified suggestion. A fact describes something as true. ${personalPreference.en} A rule prescribes a standing procedure or constraint. A descriptive attribute and a request for future behavior are independent even when they concern the same person or object; for example a document's current language and the language requested for future documents.
 Then compare with each offered candidate. Only replace or restate if owner, kind, exact attribute and applicable conditions match. For a match, copy the candidate's canonical topic verbatim. For an independent assertion, create with a short, specific topic in the user's language. Related subjects, matching words and retrieval ranking do not establish attribute identity. If an explicitly requested target belongs to a different kind or attribute, skip with kind_mismatch or topic_mismatch.

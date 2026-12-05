@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { prompts } from './prompt-copy.ts'
+import { turnReviewPrompt } from './prompt-copy.ts'
 import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
 import { digest, type AccessDomain } from './domain.ts'
 import { foregroundEvidence, foregroundTurnKey } from './foreground-attempts.ts'
@@ -72,12 +72,11 @@ function eligible(memory: ProjectMemory, root: Agent, domain: AccessDomain, turn
   })
 }
 
-// ICU can break after a dotted initialism and suppress a break before a lowercase word.
-// Normalize only the segmentation probe; the original quote is verified and stored verbatim.
-function singleSentenceQuote(quote: string) {
-  const probe = quote.replace(/\b(?:[A-Za-z]\.){2,}(?=[ \t]+\p{L})/gu, initials => initials.replaceAll('.', ''))
-  if (/\.[\p{Pe}\p{Pf}"']*\s+\p{Ll}/u.test(probe)) return false
-  return sentences.segment(probe).containing(0)?.segment === probe
+// A period before more text may end either an abbreviation or the sentence.
+// In that case ask the reviewer to quote the operative text, including its qualifiers.
+function requiresVerbatimAction(text: string) {
+  const quote = text.trim()
+  return /\.[\p{Pe}\p{Pf}"']*\s+\S/u.test(quote) || sentences.segment(quote).containing(0)?.segment !== quote
 }
 
 function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }: Awaited<ReturnType<typeof relevantTopics>>) {
@@ -98,7 +97,7 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
       // Never reinterpret a paraphrased action, a fact value or a submitted form choice this way.
       if (fields.action === true) {
         if ((fields.kind !== 'preference' && fields.kind !== 'rule') || selectedOption != null ||
-          typeof fields.user_quote !== 'string' || !singleSentenceQuote(fields.user_quote) ||
+          typeof fields.user_quote !== 'string' || requiresVerbatimAction(fields.user_quote) ||
           !excerpts.some(e => e.turn === turn && e.text.trim() === fields.user_quote))
           return reject('invalid_quoted_action')
         fields.action = fields.user_quote
@@ -281,9 +280,9 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
     const projected = input.map(({submittedOptions, ...entry}) => ({
       ...entry, ...(submittedOptions && {submittedOptions: submittedOptions.map(({question,label}) => ({question,label}))}),
     }))
-    const copy = prompts[memory.promptLanguage(root)]
+    const system = turnReviewPrompt(memory.promptLanguage(root), input.some(entry => requiresVerbatimAction(entry.text)))
     const { rows, modelCandidates, filtered } = parseCandidates(await reviewText(prepared ?? llm, sdk, {
-      ...job.route, maxTokens: 1200, ...prepared?.config, system: copy.retention + '\n' + copy.review, signal,
+      ...job.route, maxTokens: 1200, ...prepared?.config, system, signal,
       messages: [sdk.createUserMessage({ content: [{ type: 'text', text: JSON.stringify({ existingTopics: topics, excerpts: projected }) }],
         source: { kind: 'project-memory-review' } })],
     }), input, offered)

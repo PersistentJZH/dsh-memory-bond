@@ -92,12 +92,15 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
   } catch {
     return unavailable('@deepseek-ai/dsh-llm at profileContext.installAnchor')
   }
-  try {
-    // The session store owns this writer in hosts that split storage from session types.
-    const sessions = hostRequire('@deepseek-ai/dsh-session')
-    appendPluginRecord = sessions.appendPluginRecord ?? hostRequire('@deepseek-ai/dsh-session-store').appendPluginRecord
-  } catch {
-    // A host lacking both exports cannot persist plugin records.
+  // Each host layout can expose the writer without making the other package loadable.
+  for (const name of ['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-store']) {
+    try {
+      const writer = hostRequire(name)?.appendPluginRecord
+      if (typeof writer === 'function') {
+        appendPluginRecord = writer
+        break
+      }
+    } catch { /* Try the next package at the same host anchor. */ }
   }
   if (typeof appendPluginRecord !== 'function')
     return unavailable('@deepseek-ai/dsh-session or @deepseek-ai/dsh-session-store.appendPluginRecord')
