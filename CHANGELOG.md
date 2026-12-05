@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.1.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.0.0...v1.1.0) (2026-12-05)
+## 1.1.0 (2026-12-05)
 
 
 ### Features
