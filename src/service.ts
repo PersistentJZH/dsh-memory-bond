@@ -7,7 +7,7 @@ import { candidateRows, parseCandidate, planSemantic, semanticDraft, targetMisma
 import { isDeepStrictEqual } from 'node:util'
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
+import { isHandoffMessage, refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
 import { resolveDomainCached, type AccessDomain } from './domain.ts'
 import {
   MemoryStore,
@@ -367,7 +367,23 @@ export class ProjectMemory {
     const writes = proposalReceipts(events.slice(start + 1, answerSeq), turn, domain.id, store,
       cwd => (resolveDomainCached(this.profile, cwd, this.config.nonGitRoots) ?? this.personal).id === domain.id,
       knownWriteReason)
-    return { ...(writes && { writes }), requests: this.store.turnReceipts(scopes.map(scope => scope.id), session.id,
+    // Preparing a composer draft is not delivery. Match the block in this answer's actual user input.
+    let handoff
+    for (let i = start + 1; i < answerSeq; i++) {
+      const e = events[i]
+      if (e.type !== 'user/message' || e.data.source?.kind !== 'user') continue
+      const input = messageText(e.data)
+      if (!isHandoffMessage(input)) continue
+      const used = this.store.handoffs.received(domain.id, session.id, store, e.seq, input)
+      if (used && this.ctx.get('remoteAccess')?.allows({kind: 'session', id: used.source}) !== false) {
+        const agreements = used.agreements.map(ref => {
+          const rule = this.current(domain, ref.id, ref.rev)
+          return { ...ref, topic: rule && !rule.sensitive ? rule.semanticTopic : undefined }
+        })
+        handoff = { id: used.id, goal: used.goal, agreements }
+      }
+    }
+    return { ...(handoff && { handoff }), ...(writes && { writes }), requests: this.store.turnReceipts(scopes.map(scope => scope.id), session.id,
       store, String(turn), step, (domainId, ref) => {
         const key = JSON.stringify([domainId, ref.id, ref.rev])
         if (!labels.has(key)) {

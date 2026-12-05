@@ -14,6 +14,7 @@ import { registerTurnReview } from './turn-review.ts'
 import { registerConsolidation } from './consolidation.ts'
 import { registerCommands, parseRef } from './commands.ts'
 import { registerUI } from './ui.ts'
+import { handoffDispatcher } from './handoff.ts'
 import { StoreError } from './store.ts'
 import { registerConditionalTool } from './host.ts'
 import type { Agent, Execution, Host, HostEvent, PluginConfig, RecordEvent, Session } from './host.ts'
@@ -362,6 +363,6 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
   readTool('project_memory_read', toolCopy.read)
   readTool('project_memory_source', toolCopy.source)
   ctx.inject(['commands'], (c) => registerCommands(c, memory, hostIssues))
-  registerUI(ctx, memory)
+  registerUI(ctx, memory, handoffDispatcher(memory, reviewSdk))
   ctx.provide('projectMemoryReady', true)
 }

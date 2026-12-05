@@ -12,7 +12,11 @@ const credentialLabel = /的密码|密码(?!学(?=$|[\s。！？，、；（）�
 export function containsCredential(text: string): boolean {
   return credentialValue.test(text) || credentialLabel.test(text)
 }
+export function isHandoffMessage(text: string): boolean {
+  return text.startsWith('# Task handoff\n\nGoal: ') || text.startsWith('# 任务交接\n\n目标：')
+}
 export function skipsAutomaticMemory(text: string): boolean {
+  if (isHandoffMessage(text)) return true
   return text.length > 32000 || noStore.test(text) || secret.test(text) || containsCredential(text) || /(?:^|\s)--(?:token|authorization|auth|credential)\s+\S/iu.test(text)
 }
 

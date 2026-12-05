@@ -72,6 +72,12 @@ Suppose you tell your assistant, “For this project, lead release notes with us
 
 ![A release-note convention is saved with its revision and source in SQLite. A later chat can receive the rule, look up details or check the original quote.](./docs/images/bond-memory-principle-en.svg)
 
+## Hand off an unfinished task
+
+Open **… → Hand off current task** in a project session. Review the goal, attempts, blocker and next step. Select a command and its recorded output, and optionally attach a project agreement delivered in an earlier turn. Saving keeps the card in this project's local profile. **Copy handoff card** gives you Markdown you can paste into a message or another chat.
+
+Choose **Continue in a new session**, or **Continue a saved task** in an empty session in the same project. Compare the branch and commit, load the card into the composer, then send it. The receiving turn's memory receipt identifies an intact card submitted this way. **Complete and archive** removes it from the active list.
+
 ## Manage memories
 
 In **Settings → Memory**, you can edit or withdraw entries and review suggestions. Turning off **Enable memory** pauses saving and recall. Your existing entries remain available to manage. Optional **Cross-session review** checks for duplicates in idle project chats. If enabled, it sends at most one pair of summaries per project per hour for comparison. You choose which entries to keep.

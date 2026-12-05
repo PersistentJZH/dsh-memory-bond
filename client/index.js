@@ -1,5 +1,5 @@
 // The host loads a single browser script. The build supplies both locale dictionaries.
-export function loadMemoryClient(dictionaries) {
+export function loadMemoryClient(dictionaries, registerHandoffs) {
   window.__ModuleLoader__.load({
     id: 'dsh-memory-bond',
     factory(require) {
@@ -515,8 +515,8 @@ export function loadMemoryClient(dictionaries) {
       useEffect(() => {
         const abort = new AbortController()
         ctl.call('turn-receipts', { answerSeq }, abort.signal)
-          .then(({ requests, writes }) => {
-            if (!abort.signal.aborted) setReply({ ctl, answerSeq, view, requests, writes })
+          .then(({ requests, writes, handoff }) => {
+            if (!abort.signal.aborted) setReply({ ctl, answerSeq, view, requests, writes, handoff })
           })
           .catch(error => {
             if (!abort.signal.aborted) setReply({ ctl, answerSeq, view, error })
@@ -530,6 +530,9 @@ export function loadMemoryClient(dictionaries) {
           h('button', { type: 'button', onClick: () => setReload(i => i + 1) }, t('reload')))
       const writes = reply.writes
       return h(React.Fragment, null,
+        reply.handoff && h('section', { 'data-handoff-received': reply.handoff.id },
+          h('strong', null, t('handoff.received')), h('div', null, reply.handoff.goal),
+          reply.handoff.agreements.map(ref => h('div', {key:ref.id}, ref.topic || ref.id, ' · ', t('turnReceipts.version', {rev:ref.rev})))),
         writes && h('section', { 'data-memory-write-attempts': writes.attempts },
           h('strong', null, t('turnReceipts.attempts', { count: writes.attempts })),
           writes.measured > 0 && h('div', null, t('turnReceipts.comparisons', {
@@ -3154,6 +3157,8 @@ export function loadMemoryClient(dictionaries) {
       return ctl
     }
     const inject = sessionId => ({ ctl: controllerFor(sessionId), sessionId })
+    ctx.inject(['contextMenus', 'conversation'], host =>
+      registerHandoffs(host, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks))
     for (const [name, id, component] of [
       ['conversation.chat.turnTail', 'dsh-memory-bond/review', Tail],
       ['conversation.session.header.utilities', 'dsh-memory-bond/inbox', Inbox],

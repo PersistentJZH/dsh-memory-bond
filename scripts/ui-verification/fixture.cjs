@@ -53,6 +53,16 @@ exports.apply = (ctx, config) => {
     async listModels(provider) { return [await this.resolveModel(provider, 'fixture')] }
     async resolveModel(provider, id) { return { provider, id, name: id } }
     async *stream(req) {
+      if (req.messages[0]?.source?.kind === 'project-memory-handoff') {
+        const evidence = JSON.parse(req.messages[0].content[0].text)
+        const notes = { goal:'Review the export check', attempts:'', blocker:'', next:'Inspect both test cases.' }
+        if (evidence.checks.some(c => c.command === spec.receiptCommand) &&
+            evidence.excerpts.some(e => e.text === spec.receiptHint)) notes.goal = 'Verified across two turns'
+        yield { type:'block-start', blockType:'text', index:0 }
+        yield { type:'block-end', index:0, block:{type:'text', text:JSON.stringify(notes)} }
+        yield { type:'finish', reason:{kind:'stop'} }
+        return
+      }
       if (reviewKind(req)) {
         const cases = new Map([
           ...(spec.settingsDemo ?? []).map(({quote, scope, action}) => [quote, {owner:scope === 'global' ? 'speaker' : 'project', action}]),
@@ -143,6 +153,9 @@ exports.apply = (ctx, config) => {
           }
         }
         let text = 'UI fixture completed.'
+        if (/^# (Task handoff|任务交接)\n/.test(message ?? '') && message.includes(spec.receiptCommand) &&
+            message.includes('Compare temporary directory cleanup.') &&
+            req.messages.filter(m => m.source?.kind === 'user').length === 1) text = 'Resumed from verified handoff.'
         if (releaseNotes && message === releaseNotes.quote) text = releaseNotes.savedReply
         if (releaseNotes && message === releaseNotes.recallPrompt) {
           const sections = req.messages.findLast(m => m.source?.kind === 'runtime-context')?.source.sections ?? []

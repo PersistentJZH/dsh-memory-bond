@@ -14,6 +14,7 @@ import { MemoryStore } from '../../src/store.ts'
 import { resolveDomain } from '../../src/domain.ts'
 import { encryptPortablePackage } from '../../src/portable-package.ts'
 import { settingsExamples } from './settings-demo.mjs'
+import { verifyHandoff } from './handoff.mjs'
 import { verifySnapshotHistoryEdges } from './snapshot-history.mjs'
 
 const mode = process.argv[2] ?? 'web'
@@ -1904,6 +1905,8 @@ try {
   mkdirSync(repo, {recursive:true}); mkdirSync(secondRepo)
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   execFileSync('git', ['init', '-q', '-b', 'main', secondRepo])
+  if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1')
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Fixture', '--allow-empty'])
   if (backupOnly) execFileSync('git', ['init', '-q', '-b', 'main', otherWorkspace])
   if (!settingsDemo) writeFileSync(join(repo, 'AGENTS.md'), [
     'code review 默认填写评审表，允许本机等效替代。',
@@ -1996,7 +1999,16 @@ try {
   try {
     await openExample(page)
     await setHostLanguage(page)
-    if (backupOnly) {
+    if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1') {
+      await verifyHandoff({page, repo, t, screenshot, command:receiptCommand, async seed() {
+        await promptInNewSession(page, receiptSeed, 'UI fixture completed.')
+        const entry = await openSavedEntry(page, 'receiptprobe')
+        const ref = (await entry.getAttribute('data-memory-saved-entry')) + '@1'
+        await promptInNewSession(page, receiptHint, 'Checked the index.')
+        await submitPrompt(page, receiptRun, 'Verified ' + ref)
+      }})
+      console.log('Verified session handoff menu, confirmed card, copy, source, new session, checkout drift, input receipt and archive in ' + mode)
+    } else if (backupOnly) {
       await verifyBackupSettings(page)
       console.log('Verified snapshot history, modal actions, schedules, encrypted export and multi-project import in ' + mode)
     } else if (settingsDemo) {
