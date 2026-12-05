@@ -552,14 +552,23 @@ test('a queued user query runs ahead of the remaining background backlog', async
   } finally { retrieval.close() }
 })
 
-test('a failed background encode is retried without a foreground search or another write', {timeout: 9000}, async (t) => {
+test('a failed background encode is retried without a foreground search or another write', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const store = fixture(t)
   const rule = insert(store,{action:'transient worker failure'})
   let attempts = 0
-  let ready!: () => void
-  const cached = new Promise<void>(r => {ready=r})
+  const deferred = Promise.withResolvers<void>()
+  const defer = store.deferVectorJob.bind(store)
+  t.mock.method(store, 'deferVectorJob', (...args: Parameters<typeof defer>) => {
+    defer(...args)
+    deferred.resolve()
+  })
+  const cached = Promise.withResolvers<void>()
   const cache = store.cacheVector.bind(store)
-  t.mock.method(store,'cacheVector',(...args: Parameters<typeof cache>) => {cache(...args); ready()})
+  t.mock.method(store, 'cacheVector', (...args: Parameters<typeof cache>) => {
+    cache(...args)
+    cached.resolve()
+  })
   const retrieval = new Retrieval(store,{
     async encode(_lang,texts) {
       if (++attempts === 1) throw Error('transient')
@@ -567,14 +576,17 @@ test('a failed background encode is retried without a foreground search or anoth
     },
     close() {},
   })
-  // The application's normal host keeps its own event loop alive. The retry timer is unref'ed.
-  const keepAlive = setTimeout(() => {}, 8500)
   try {
     retrieval.vectors.start()
-    await cached
+    await deferred.promise
+    t.mock.timers.tick(4999)
+    assert.equal(store.nextVectorJob(), undefined)
+    assert.equal(attempts, 1)
+    t.mock.timers.tick(1)
+    await cached.promise
     assert.equal(attempts,2)
     assert.equal((await retrieval.search([row(rule)],'other wording','semantic'))[0].id,rule.id)
-  } finally { clearTimeout(keepAlive); retrieval.close() }
+  } finally { retrieval.close() }
 })
 
 test('restoring a logical backup rebuilds passage embeddings from the restored head', async (t) => {
