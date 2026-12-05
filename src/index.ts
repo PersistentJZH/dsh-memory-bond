@@ -65,7 +65,7 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
   }
   let isAgentLoopRequest: (req: unknown) => boolean
   let reviewSdk: Parameters<typeof registerTurnReview>[1] | undefined
-  let appendPluginRecord: RecordEvent
+  let appendPluginRecord: RecordEvent | undefined
   // installAnchor is the one guarantee that hostRequire() resolves the SAME loaded copy of these
   // host packages the running agent loop/session code uses (module-private state like
   // isAgentLoopRequest's WeakSet only works against that exact instance). Falling back to this
@@ -80,20 +80,27 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
     return unavailable('tools.register and tools.guard')
   if (typeof ctx.systemPrompt.section !== 'function' || typeof ctx.systemPrompt.context !== 'function')
     return unavailable('systemPrompt.section and systemPrompt.context')
+  let hostRequire: NodeJS.Require
   try {
-    const hostRequire = createRequire(profileContext.installAnchor)
+    hostRequire = createRequire(profileContext.installAnchor)
     const llm = hostRequire('@deepseek-ai/dsh-llm')
     if (typeof llm?.isAgentLoopRequest !== 'function') return unavailable('@deepseek-ai/dsh-llm.isAgentLoopRequest')
     isAgentLoopRequest = llm.isAgentLoopRequest
     if (typeof llm.createUserMessage === 'function' && typeof llm.BlockAssembler === 'function' &&
       typeof llm.BlockAssembler.prototype?.push === 'function' && typeof llm.BlockAssembler.prototype?.blocks === 'function')
       reviewSdk = llm
-    const sessions = hostRequire('@deepseek-ai/dsh-session')
-    if (typeof sessions?.appendPluginRecord !== 'function') return unavailable('@deepseek-ai/dsh-session.appendPluginRecord')
-    appendPluginRecord = sessions.appendPluginRecord
   } catch {
-    return unavailable('@deepseek-ai/dsh-llm and @deepseek-ai/dsh-session at profileContext.installAnchor')
+    return unavailable('@deepseek-ai/dsh-llm at profileContext.installAnchor')
   }
+  try {
+    // The session store owns this writer in hosts that split storage from session types.
+    const sessions = hostRequire('@deepseek-ai/dsh-session')
+    appendPluginRecord = sessions.appendPluginRecord ?? hostRequire('@deepseek-ai/dsh-session-store').appendPluginRecord
+  } catch {
+    // A host lacking both exports cannot persist plugin records.
+  }
+  if (typeof appendPluginRecord !== 'function')
+    return unavailable('@deepseek-ai/dsh-session or @deepseek-ai/dsh-session-store.appendPluginRecord')
   const hostIssues = reviewSdk ? [] : ['model_review_sdk_unavailable']
   if (hostIssues.length) ctx.logger.warn('Memory Bond automatic writes and background review need the host model SDK. See /project-memory status.')
   const memory = new ProjectMemory(ctx, profile, { ...config, ...indexLimits(config) }, appendPluginRecord)
