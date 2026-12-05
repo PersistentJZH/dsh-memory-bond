@@ -55,6 +55,63 @@ function open(t: TestContext, profile: string) {
   return store
 }
 
+test('legacy snapshot rows report the UTF-8 size of their own content without a backfill', t => {
+  const folder = scope()
+  const backups = join(folder, 'memory-bond', 'backups')
+  mkdirSync(backups, {recursive:true})
+  const archive = new DatabaseSync(join(backups, 'projects.sqlite'))
+  const rule = JSON.stringify({action:'先备份📦', user_quote:'请保留来源'})
+  try {
+    archive.exec(`CREATE TABLE snapshots(domain TEXT,id TEXT,created INTEGER,PRIMARY KEY(domain,id));
+      CREATE TABLE entries(domain TEXT,backup TEXT,id TEXT,rev INTEGER,rule TEXT,PRIMARY KEY(domain,backup,id))`)
+    const snap = archive.prepare('INSERT INTO snapshots VALUES(?,?,?)')
+    snap.run(d, 'empty', 1)
+    snap.run(d, 'populated', 2)
+    snap.run(other, 'empty', 3)
+    const entry = archive.prepare('INSERT INTO entries VALUES(?,?,?,?,?)')
+    entry.run(d, 'populated', 'memory-1', 1, rule)
+    entry.run(other, 'empty', 'memory-2', 1, rule)
+  } finally { archive.close() }
+  const store = open(t, folder)
+  assert.ok(Buffer.byteLength(rule) > rule.length)
+  assert.deepEqual(store.maintenance.listBackups(d), [
+    {id:'populated', created:2, entries:1, contentBytes:Buffer.byteLength(rule), source:'unknown'},
+    {id:'empty', created:1, entries:0, contentBytes:0, source:'unknown'},
+  ])
+})
+
+test('snapshot sizes track new content, quote redaction and body removal across open stores', t => {
+  const folder = scope()
+  const store = open(t, folder)
+  const reader = open(t, folder)
+  const empty = store.maintenance.backup(d)
+  const secret = seed(store, '签名后再发布 📦', 1)
+  seed(store, '发布检查', 2)
+  const full = store.maintenance.backup(d)
+  function size(id: string) {
+    return reader.maintenance.listBackups(d).find(item => item.id === id)!.contentBytes
+  }
+  const archive = new DatabaseSync(join(folder, 'memory-bond', 'backups', 'projects.sqlite'), {readOnly:true})
+  t.after(() => archive.close())
+  const actualBytes = () => archive.prepare('SELECT rule FROM entries WHERE domain=? AND backup=?').all(d, full.id)
+    .reduce((sum, row) => sum + Buffer.byteLength(String(row.rule)), 0)
+  assert.equal(size(empty.id), 0)
+  const before = size(full.id)
+  assert.equal(before, actualBytes())
+  const beforeVersion = reader.maintenance.backupVersion()
+  store.clearQuote(d, secret.id, secret.rev, recipient)
+  const redacted = size(full.id)
+  assert.equal(redacted, actualBytes())
+  assert.ok(redacted < before)
+  const redactedVersion = reader.maintenance.backupVersion()
+  assert.ok(redactedVersion > beforeVersion)
+  store.clear(d, secret.id, secret.rev, recipient)
+  assert.ok(reader.maintenance.backupVersion() > redactedVersion)
+  assert.equal(size(full.id), actualBytes())
+  assert.ok(size(full.id) > 0 && size(full.id) < redacted)
+  assert.equal(size(empty.id), 0)
+})
+
 test('two connections share cursor, per-day quota and lease. Expired workers and changed source proofs cannot publish', (t) => {
   const folder = scope(),
     a = open(t, folder),

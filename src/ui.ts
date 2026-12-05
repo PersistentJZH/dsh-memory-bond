@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { backupDispatcher, backupMethods } from './backup-ui.ts'
+import { snapshotsChanged } from './backup-schedule.ts'
 import type { Host } from './host.ts'
 import type { ProjectMemory, publicRule } from './service.ts'
 import type { Ref } from './store.ts'
@@ -110,16 +112,24 @@ export function registerUI(ctx: Host, api: MemoryUI) {
       const watch = session && watches.get(session)
       if (watch) notifyWatch(watch)
     }
+    function backupChanged(sessionId: string) {
+      if (sessionId) wake(sessionId)
+      notifyWatch(settings)
+    }
     host.on(changed, wake)
+    host.on(snapshotsChanged, backupChanged)
     host.on('project-memory/consolidation-updated', () => notifyWatch(settings))
     host.on('session/event', (session: { id: string }, event: { type: string }) => {
       if (event.type === 'working-directory/change' || event.type === 'sandbox/mode') wake(session.id)
     })
     const connection = host.connection
+    const backup = backupDispatcher(host, api, target => backupChanged(target.sessionId))
     async function dispatch(method: string, args: Inputs, signal: AbortSignal) {
       if (!args || typeof args !== 'object' || Array.isArray(args)) return failure('invalid_input')
       try {
         const globalAllowed = () => host.get('remoteAccess')?.allows({ kind: 'global' }) !== false
+        if (backupMethods.includes(method))
+          return { ok: true, value: await backup(method, args, signal) }
         // This preference belongs to the browser owner and the profile, including profiles with no sessions.
         if (['get-settings', 'set-memory-enabled', 'set-consolidation'].includes(method)) {
           if (args.sessionId !== undefined || !globalAllowed()) return failure('unavailable')
@@ -144,7 +154,8 @@ export function registerUI(ctx: Host, api: MemoryUI) {
             }
           }
           return { ok: true, value: { memoryEnabled: api.store.memoryEnabled(), consolidation: api.store.consolidation.status(),
-            readOnly, version: settings.version } }
+            readOnly, version: settings.version, snapshotVersion: api.store.maintenance?.backupVersion(),
+            scheduleVersion: api.store.maintenance?.scheduleVersion() } }
         }
         const sessionId = args.sessionId
         if (typeof sessionId !== 'string' || sessionId.length > 256) return failure('unavailable')
@@ -346,7 +357,7 @@ export function registerUI(ctx: Host, api: MemoryUI) {
       }
     }
     // The panel reads, reviews and manages. Saving a new statement by hand is the /project-memory remember command.
-    for (const method of ['get-settings', 'set-memory-enabled', 'set-consolidation',
+    for (const method of [...backupMethods, 'get-settings', 'set-memory-enabled', 'set-consolidation',
       'context', 'view', 'turn-receipts', 'review', 'manage', 'consolidation-suggestions', 'decide-consolidation']) {
       connection.fetch.register({
         path: '/api/' + endpoint + method,

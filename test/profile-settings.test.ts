@@ -71,6 +71,27 @@ function browserFixture(api: object) {
   return { agent, owner, access, post }
 }
 
+test('schedule changes refresh settings independently of snapshot history, including writes by another host', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-plan-catalog-'))
+  const store = new MemoryStore(root)
+  const sibling = new MemoryStore(root)
+  t.after(() => { sibling.close(); store.close(); rmSync(root, {recursive:true,force:true}) })
+  const { post, access } = browserFixture({ store })
+  const target = {projectKey:'profile:personal', root:'', sessionId:''}
+  const rpc = async (method: string, payload: object) => (await (await post(method, payload)).json()).result
+  const initial = (await rpc('get-settings', {})).value
+  const waiting = rpc('get-settings', {version:initial.version})
+  assert.equal((await rpc('backup-schedule-set', {target, frequency:'daily', expected:{frequency:'off'}})).ok, true)
+  const changed = (await waiting).value
+  assert.equal(changed.scheduleVersion, initial.scheduleVersion + 1)
+  assert.equal(changed.snapshotVersion, initial.snapshotVersion)
+  sibling.maintenance.setBackupSchedule(target, 'off')
+  assert.equal((await rpc('get-settings', {})).value.scheduleVersion, changed.scheduleVersion + 1)
+  assert.deepEqual((await rpc('backup-schedule-list', {targets:[target]})).value.schedules, [])
+  access.peer = {id:'external', principal:{kind:'owner'}}
+  assert.equal((await post('backup-schedule-list', {targets:[], includeSaved:true})).status, 403)
+})
+
 test('answer receipts require browser-owner and session access, and allow read-only viewing', async () => {
   const { post, access } = browserFixture({ turnReceipts: (_agent: unknown, seq: number) => ({ requests: [seq] }) })
   const read = async (seq: unknown) => (await (await post('turn-receipts', {sessionId:'root', answerSeq:seq})).json()).result

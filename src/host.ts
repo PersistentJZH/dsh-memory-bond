@@ -69,7 +69,7 @@ interface Command {
   }): Promise<{ kind: 'success' | 'error'; text: string }>
 }
 export interface Host {
-  agents: { get(id: string): Agent | undefined }
+  agents: { get(id: string): Agent | undefined; list?(): Agent[] }
   workingDirectory: { get(session: Session): string; defaultDirectory?: string }
   systemPrompt: { section(value: object): void; context(value: object): void }
   tools: {
