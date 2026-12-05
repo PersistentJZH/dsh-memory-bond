@@ -1,5 +1,4 @@
-// Paired offline check of a first-result policy against condition-only verification.
-// Both arms receive the same public hybrid tool output. Only the scorer sees the expected action.
+// All policies receive the same public hybrid tool output. Only the scorer sees the expected action.
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
@@ -99,13 +98,16 @@ async function verify(query, rules) {
   if (!first) reason = 'no_comparable_condition'
   else if (first[1] < minimum) reason = 'weak_condition'
   else if (next && first[1] - next[1] < requiredLead) reason = 'close_conditions'
+  const selected = reason === 'selected' ? first[0] : undefined
   return {
-    action: reason === 'selected' ? first[0].action : null,
+    action: selected?.action ?? null,
+    ...(selected && !selected.action && { read: { id: selected.id, rev: selected.rev } }),
     decision: {
       reason,
       // Preserve retrieval order and full precision for independent analysis. These are condition
       // cosines, not fused search scores. No expected target or scenario ID enters the decision.
       rankedActions: rules.map(r => r.action),
+      ...(rules.some(r => !r.action) && { rankedRefs: rules.map(({id, rev}) => ({id, rev})) }),
       conditionScores: shortlist.map(r => byRule.get(r) ?? null),
     },
   }
@@ -117,7 +119,7 @@ export default {
   modes: ['hybrid'],
   arms: ['first', 'closeOnly', 'checked'].map(name => ({ name, mode: 'hybrid' })),
   scenarios: [...scenarios, ...heldOut],
-  policy: 'Native DSH Bash under three hybrid policies: first result, check when the first two fusion scores differ by at most 10% of the first, or check every search. Check the first three conditions with local BGE, minimum cosine 0.45 and minimum lead 0.05.',
+  policy: 'Native DSH Bash under three hybrid policies: use the first visible action, check guarded previews and results with at most a 10% top-two fusion gap, or check every search. Check the first three conditions with local BGE, minimum cosine 0.45 and minimum lead 0.05. A verified preview requires one read of its exact revision.',
   async ready(context) {
     const indexing = await bond.ready(context)
     database = new DatabaseSync(join(context.profile, 'memory-bond', 'memory.sqlite'), { readOnly: true })
@@ -133,12 +135,18 @@ export default {
     assert.ok(Array.isArray(data.rules), 'Unexpected hybrid search response')
     if (arm === 'first') return { action: data.rules[0]?.action, coverage: data.coverage }
     if (arm === 'closeOnly') {
-      const gap = await hybridGap(query, data.rules)
-      const check = gap !== null && gap <= maxRelativeGap
+      const guarded = data.match === 'ambiguous' && data.rules.some(rule => !rule.action)
+      const gap = guarded ? null : await hybridGap(query, data.rules)
+      const check = guarded || (gap !== null && gap <= maxRelativeGap)
       const found = check ? await verify(query, data.rules) : { action: data.rules[0]?.action }
-      return { action: found.action, coverage: data.coverage,
-        decision: { relativeHybridGap: gap, checked: check, ...(check && { reason: found.decision.reason }) } }
+      return { action: found.action, ...(found.read && { read: found.read }), coverage: data.coverage,
+        decision: { relativeHybridGap: gap, checked: check, ...(guarded && { guarded }),
+          ...(check && { reason: found.decision.reason }) } }
     }
     return { ...await verify(query, data.rules), coverage: data.coverage }
+  },
+  readResult(text, selected) {
+    const row = JSON.parse(text)
+    if (row.id === selected.id && row.rev === selected.rev && typeof row.action === 'string') return row.action
   },
 }

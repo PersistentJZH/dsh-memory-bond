@@ -42,7 +42,7 @@ npm run benchmark:tasks -- --output test/results/tasks.json
 
 ## 比较动作选择策略
 
-保持混合检索结果相同，`scripts/benchmark-conditions.mjs` 提供三种实验策略。第一种直接采用首项，第二种仅在前两项融合分数的相对差距不超过 10% 时核对适用条件，第三种每次搜索都核对。核对使用前三项中的同语言条件，以本地向量衡量与提问的相似度。最高分至少为 0.45，存在次高分时还需领先至少 0.05，否则暂缓执行。报告的 `first`、`closeOnly`、`checked` 分别对应这三组。
+保持混合检索结果相同，`scripts/benchmark-conditions.mjs` 提供三种实验策略。第一种采用首项可见的动作，遇到条件预览时跳过。第二种在工具返回条件预览或前两项融合分数的相对差距不超过 10% 时核对适用条件。第三种每次搜索都核对。后两种策略从预览中选定候选后，会调用 `project_memory_read` 读取该版本，再执行动作。核对使用前三项中的同语言条件，以本地向量衡量与提问的相似度。最高分至少为 0.45，存在次高分时还需领先至少 0.05，否则暂缓执行。报告的 `first`、`closeOnly`、`checked` 分别对应这三组。
 
 ```sh
 npm run benchmark:tasks -- --adapter scripts/benchmark-conditions.mjs --output test/results/conditions.json

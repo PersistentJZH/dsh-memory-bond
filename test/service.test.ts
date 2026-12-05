@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { latestTurn, ProjectMemory } from '../src/service.ts'
+import { newSearchTrace } from '../src/retrieval.ts'
 import { projectAgreement } from '../src/scope-narrowing.ts'
 import { manualItem, resolveDomain } from '../src/policy.ts'
 import { reviewRepositoryGuidance } from '../src/guidance.ts'
@@ -463,6 +464,31 @@ test('exact ID search reads only that head and rechecks it after ranking', async
   const result = memory.search(agent, query)
   memory.store.revoke(d.id, ref.id, ref.rev)
   assert.deepEqual(await result, [])
+})
+
+test('withdrawing a ranked result recomputes condition candidates from surviving scores without another search', async t => {
+  const { memory, agent, d, source, item } = fixture(t)
+  const hits = [100, 82, 77, 70].map((score, seq) => {
+    const [ref] = memory.store.commitManual(d.id, agent.id, { ...source, seq },
+      { ...item, action: 'build ' + seq, when: 'stage ' + seq }).entries
+    return { domain: d.id, ...ref, score }
+  })
+  const lexical = t.mock.method(memory.retrieval, 'keywordHits', () => hits)
+  const trace = newSearchTrace()
+  const search = () => memory.search(agent, 'build', 'keyword', { scope: 'project' }, trace)
+  await search()
+  assert.equal(trace.conditionCandidates, undefined)
+
+  const changedLeader = search()
+  memory.store.revoke(d.id, hits[0].id, hits[0].rev)
+  assert.deepEqual((await changedLeader).map(rule => rule.id), hits.slice(1).map(hit => hit.id))
+  assert.deepEqual(trace.conditionCandidates, hits.slice(1, 3).map(({ domain, id, rev }) => ({ domain, id, rev })))
+
+  const lostPeer = search()
+  memory.store.revoke(d.id, hits[2].id, hits[2].rev)
+  await lostPeer
+  assert.equal(trace.conditionCandidates, undefined)
+  assert.equal(lexical.mock.callCount(), 3)
 })
 
 test('structured recall reads normalized identity hits, rechecks ambiguity, and never confuses an alias with the canonical write target', async t => {

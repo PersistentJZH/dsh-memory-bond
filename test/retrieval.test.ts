@@ -169,6 +169,54 @@ test('tied keyword scores sort by rule id', async (t) => {
   )
 })
 
+test('ranked condition checks retain all close alternatives and positive hits with the same subject and topic', async t => {
+  const store = fixture(t)
+  const retrieval = new Retrieval(store, { encode: async () => [], close() {} })
+  const base = { subject: 'Build', semanticTopic: 'release', paths: ['Src', 'docs'] }
+  const lead = insert(store, { ...base, action: 'make Release' })
+  const reordered = insert(store, { ...base, action: 'make docs', paths: ['docs', 'Src'] })
+  const sameAction = insert(store, { ...base, action: lead.action, exceptions: 'during a freeze' })
+  const otherTeam = insert(store, { ...base, subject: 'Finance', action: 'send a report', when: 'after review' })
+  const near = insert(store, { action: 'make verify', when: 'before signing' })
+  const boundary = insert(store, { ...base, semanticTopic: 'packaging', action: 'make release', paths: ['src', 'docs'] })
+  const distant = insert(store, { action: 'send an update', when: 'during a freeze' })
+  const sameTopic = insert(store, { ...base, subject: 'ＢＵＩＬＤ', semanticTopic: ' Release ', action: 'make stage', exceptions: 'during a freeze' })
+  const unmatched = insert(store, { ...base, action: 'make staging', exceptions: 'at night' })
+  const scores = [100, 99, 98, 97, 95, 90, 89, 10, 0]
+  const rules = [lead, reordered, sameAction, otherTeam, near, boundary, distant, sameTopic, unmatched]
+  const hits = rules.map(({ id, rev }, i) => ({ id, rev, domain, score: scores[i] }))
+  const trace = newSearchTrace()
+  const result = await retrieval.search(rules.map(row), 'release', 'keyword', {}, trace, hits)
+  assert.deepEqual(result, rules.slice(0, -1))
+  assert.equal(trace.match, 'ranked')
+  assert.deepEqual(trace.conditionCandidates, [lead, reordered, sameAction, near, boundary, sameTopic].map(({ id, rev }) => ({ domain, id, rev })))
+
+  const mixed = [lead, reordered, sameAction]
+  await retrieval.search(mixed.map(row), 'release', 'keyword', {}, trace, hits)
+  assert.deepEqual(trace.conditionCandidates, mixed.map(({ id, rev }) => ({ domain, id, rev })))
+
+  await retrieval.search([row(lead), row(reordered)], 'release', 'keyword', {}, trace, hits)
+  assert.equal(trace.conditionCandidates, undefined)
+  await retrieval.search([row(lead), row(sameAction)], 'release', 'keyword', {}, trace, hits)
+  assert.equal(trace.conditionCandidates, undefined)
+  await retrieval.search([row(lead), row(distant)], 'release', 'keyword', {}, trace, hits)
+  assert.equal(trace.conditionCandidates, undefined)
+})
+
+test('an exact alias collision can require different actions under different conditions even without a scored match', async t => {
+  const store = fixture(t)
+  const retrieval = new Retrieval(store, { languages: [], encode: async () => [], close() {} })
+  const base = { subject: 'Build', keywords: ['release policy'] }
+  const manual = insert(store, { ...base, action: 'sign manually', semanticTopic: 'signing' })
+  const ci = insert(store, { ...base, action: 'use the pipeline', semanticTopic: 'pipeline', when: 'in CI' })
+  const trace = newSearchTrace()
+  const result = await retrieval.search([row(manual), row(ci)], 'unmatched', undefined,
+    { subject: 'Build', topic: 'release policy' }, trace, [])
+  assert.equal(trace.match, 'ambiguous')
+  assert.equal(result.length, 2)
+  assert.deepEqual(trace.conditionCandidates, result.map(({ id, rev }) => ({ domain, id, rev })))
+})
+
 test('semantic mode includes a document only once its cosine reaches the 0.45 threshold', async (t) => {
   const store = fixture(t)
   const above = insert(store, { action: 'above threshold marker-above' })
@@ -426,6 +474,7 @@ test('model-supplied subject and topic/alias fast path requires a unique exact v
   const ambiguous = newSearchTrace()
   const tied = await retrieval.search([...rows, row(ambiguousRow)], 'what color?', undefined, options, ambiguous)
   assert.equal(ambiguous.match, 'ambiguous')
+  assert.equal(ambiguous.conditionCandidates, undefined)
   assert.deepEqual(tied.map(r => r.id).sort(), [first.id,ambiguousRow.id].sort())
   const explicit = newSearchTrace()
   await retrieval.search(rows, 'what color?', 'keyword', options, explicit)
@@ -503,14 +552,23 @@ test('a queued user query runs ahead of the remaining background backlog', async
   } finally { retrieval.close() }
 })
 
-test('a failed background encode is retried without a foreground search or another write', {timeout: 9000}, async (t) => {
+test('a failed background encode is retried without a foreground search or another write', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
   const store = fixture(t)
   const rule = insert(store,{action:'transient worker failure'})
   let attempts = 0
-  let ready!: () => void
-  const cached = new Promise<void>(r => {ready=r})
+  const deferred = Promise.withResolvers<void>()
+  const defer = store.deferVectorJob.bind(store)
+  t.mock.method(store, 'deferVectorJob', (...args: Parameters<typeof defer>) => {
+    defer(...args)
+    deferred.resolve()
+  })
+  const cached = Promise.withResolvers<void>()
   const cache = store.cacheVector.bind(store)
-  t.mock.method(store,'cacheVector',(...args: Parameters<typeof cache>) => {cache(...args); ready()})
+  t.mock.method(store, 'cacheVector', (...args: Parameters<typeof cache>) => {
+    cache(...args)
+    cached.resolve()
+  })
   const retrieval = new Retrieval(store,{
     async encode(_lang,texts) {
       if (++attempts === 1) throw Error('transient')
@@ -518,14 +576,17 @@ test('a failed background encode is retried without a foreground search or anoth
     },
     close() {},
   })
-  // The application's normal host keeps its own event loop alive. The retry timer is unref'ed.
-  const keepAlive = setTimeout(() => {}, 8500)
   try {
     retrieval.vectors.start()
-    await cached
+    await deferred.promise
+    t.mock.timers.tick(4999)
+    assert.equal(store.nextVectorJob(), undefined)
+    assert.equal(attempts, 1)
+    t.mock.timers.tick(1)
+    await cached.promise
     assert.equal(attempts,2)
     assert.equal((await retrieval.search([row(rule)],'other wording','semantic'))[0].id,rule.id)
-  } finally { clearTimeout(keepAlive); retrieval.close() }
+  } finally { retrieval.close() }
 })
 
 test('restoring a logical backup rebuilds passage embeddings from the restored head', async (t) => {

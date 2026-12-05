@@ -25,6 +25,51 @@ export function matchingTopics(rows: SearchRow[], options: SearchOptions) {
     [rule.semanticTopic, ...(rule.keywords ?? [])].some(key => key && normalizeLabel(key) === topic))
 }
 
+export type RankedRow = SearchRow & { score: number }
+
+function nearOrSameTopic(ranked: RankedRow[]): SearchRow[] {
+  if (ranked.length < 2) return ranked
+  const lead = ranked[0]
+  const subject = normalizeLabel(lead.rule.subject ?? '')
+  const topic = normalizeLabel(lead.rule.semanticTopic ?? '')
+  const closeScore = lead.score * 0.9
+  const candidates = [lead]
+  for (let i = 1; i < ranked.length; i++) {
+    const candidate = ranked[i]
+    if (candidate.score < closeScore && (!subject || !topic)) break
+    const otherSubject = normalizeLabel(candidate.rule.subject ?? '')
+    if (subject && otherSubject && subject !== otherSubject) continue
+    // A shared explicit identity can connect alternatives even if only one wording scored highly.
+    if (candidate.score >= closeScore ||
+        (subject === otherSubject && topic === normalizeLabel(candidate.rule.semanticTopic ?? ''))) candidates.push(candidate)
+  }
+  return candidates
+}
+
+// The caller has narrowed these rows to competing scores or an explicit topic/alias.
+export function structuredConditionCandidates(rows: SearchRow[]): SearchTrace['conditionCandidates'] {
+  if (rows.length < 2) return
+  const lead = rows[0].rule
+  const pathKey = (paths: string[]) => JSON.stringify([...new Set(paths)].sort())
+  const leadPaths = pathKey(lead.paths)
+  let differentAction = false
+  let differentConditions = false
+  for (let i = 1; i < rows.length; i++) {
+    const { rule } = rows[i]
+    differentAction ||= rule.action.trim() !== lead.action.trim()
+    differentConditions ||= rule.when.trim() !== lead.when.trim() || rule.exceptions.trim() !== lead.exceptions.trim() ||
+      pathKey(rule.paths) !== leadPaths
+    // Different peers may supply each distinction. Keep the entire comparison group
+    // so a caller can still choose a general rule or a same-action alternative.
+    if (differentAction && differentConditions) return rows.map(({ domain, rule }) => ({ domain, id: rule.id, rev: rule.rev }))
+  }
+}
+
+export function recordConditionCandidates(trace: SearchTrace, ranked: RankedRow[]) {
+  const candidates = structuredConditionCandidates(trace.match === 'ambiguous' ? ranked : nearOrSameTopic(ranked))
+  if (candidates) trace.conditionCandidates = candidates
+}
+
 export class Retrieval {
   private readonly store: MemoryStore
   readonly vectors: VectorIndex
@@ -62,7 +107,9 @@ export class Retrieval {
   async search(
     rows: SearchRow[], query: string, mode?: SearchMode,
     options: SearchOptions = {}, trace: SearchTrace = newSearchTrace(), keywordHits?: KeywordHit[],
+    afterRanking?: (rows: RankedRow[]) => void,
   ): Promise<Rule[] & { degraded?: boolean }> {
+    delete trace.conditionCandidates
     const q = normalizeLabel(query)
     const subject = normalizeLabel(options.subject ?? '')
     const topic = normalizeLabel(options.topic ?? '')
@@ -122,12 +169,12 @@ export class Retrieval {
       const cos = semantic.get(d.rule.id) ?? 0
       const semanticScore = cos >= 0.45 ? cos : 0
       const score = mode === 'semantic' ? semanticScore : keywordScore + 0.9 * semanticScore
-      return { rule: d.rule, score }
-    })
-    const result = ranked
-      .filter(d => d.score > 0 || trace.match === 'ambiguous')
+      return { domain: d.domain, rule: d.rule, score }
+    }).filter(d => d.score > 0 || trace.match === 'ambiguous')
       .sort((a, b) => b.score - a.score || a.rule.id.localeCompare(b.rule.id))
-      .map(d => d.rule)
+    if (afterRanking) afterRanking(ranked)
+    else recordConditionCandidates(trace, ranked)
+    const result = ranked.map(d => d.rule)
     return trace.coverage && trace.coverage !== 'complete' ? Object.assign(result, { degraded: true }) : result
   }
 }
