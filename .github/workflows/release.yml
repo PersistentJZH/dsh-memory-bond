@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      retry_artifact_id:
+        description: 'To retry a publish, enter the verified artifact ID from the original release run'
+        required: false
+        type: string
 
 permissions: {}
 
@@ -16,16 +21,46 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
       pull-requests: write
       issues: write # Release Please manages release labels.
     outputs:
       created: ${{ steps.release.outputs.release_created }}
-      tag: ${{ steps.release.outputs.tag_name }}
+      tag: ${{ steps.retry.outputs.tag || steps.release.outputs.tag_name }}
       sha: ${{ steps.release.outputs.sha }}
+      retry_artifact: ${{ steps.retry.outputs.artifact }}
+      source_run: ${{ steps.retry.outputs.run }}
     steps:
       - id: release
+        if: ${{ !inputs.retry_artifact_id }}
         uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+      - name: Identify the verified artifact from the original release
+        id: retry
+        if: inputs.retry_artifact_id != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.retry_artifact_id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || { echo "Expected a numeric artifact ID." >&2; exit 1; }
+          api="repos/$GITHUB_REPOSITORY"
+          artifact=$(gh api "$api/actions/artifacts/$ARTIFACT_ID")
+          name=$(jq -er 'select(.expired == false) | .name' <<< "$artifact")
+          [[ "$name" =~ ^memory-bond-(v[0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)$ ]] || { echo "Unexpected release artifact: $name" >&2; exit 1; }
+          tag=${BASH_REMATCH[1]}
+          attempt=${BASH_REMATCH[2]}
+          run=$(jq -er '.workflow_run.id' <<< "$artifact")
+          sha=$(gh api "$api/commits/$tag" --jq .sha)
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
+            jq -e '.isDraft == false and .isPrerelease == false'
+          gh api "$api/actions/runs/$run/attempts/$attempt" |
+            jq -e --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha == $sha and .head_repository.full_name == $repo and .head_branch == "main"
+              and .event == "push" and .path == ".github/workflows/release.yml" and .status == "completed"'
+          gh api "$api/actions/runs/$run/attempts/$attempt/jobs" |
+            jq -e 'any(.jobs[]; .name == "verify" and .conclusion == "success")'
+          printf 'tag=%s\nrun=%s\nartifact=%s\n' "$tag" "$run" "$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
 
   verify:
     needs: release
@@ -72,8 +107,12 @@ jobs:
 
   publish:
     needs: [release, verify]
+    if: >-
+      !cancelled() && needs.release.result == 'success' &&
+      (needs.verify.result == 'success' || needs.release.outputs.retry_artifact != '')
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
@@ -84,7 +123,9 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          artifact-ids: ${{ needs.release.outputs.retry_artifact || needs.verify.outputs.artifact }}
+          run-id: ${{ needs.release.outputs.source_run || github.run_id }}
+          github-token: ${{ github.token }}
           merge-multiple: true
           path: bundle
       - name: Publish the verified tarball and check the registry
@@ -92,7 +133,7 @@ jobs:
           RELEASE_TAG: ${{ needs.release.outputs.tag }}
         run: |
           version="${RELEASE_TAG#v}"
-          archive="bundle/dsh-memory-bond-$version.tgz"
+          archive="./bundle/dsh-memory-bond-$version.tgz"
           integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
           # A retry after a successful upload must resolve to the exact tested bytes.
           published=$(npm view dsh-memory-bond versions --json)
