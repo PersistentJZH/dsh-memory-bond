@@ -33,7 +33,7 @@ import {
   validateRule,
 } from './policy.ts'
 import { bindSource, boundSourceDomain, loadedGuidance, sources, sourceStore } from './sources.ts'
-import { questionForm, selectedAction, standingRequest, type SelectionEvidence } from './question-answers.ts'
+import { questionForm, selectedAction, type SelectionEvidence } from './question-answers.ts'
 import { proposalReceipts } from './proposal-receipts.ts'
 import { ToolExperienceEvidence } from './tool-experience.ts'
 import {
@@ -113,6 +113,7 @@ const uiMessages = {
   en: requireUI('../locale/en.json').ui,
   zh: requireUI('../locale/zh.json').ui,
 } as Record<'en' | 'zh', Record<string, string>>
+export const knownWriteReason = (code: string) => Object.hasOwn(uiMessages.en, 'turnReceipts.reason.' + code)
 function containsWords(query: string, fields: (string | undefined)[]) {
   const text = fields.join(' ').normalize('NFKC').toLocaleLowerCase()
   const words = query.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/u)
@@ -365,7 +366,7 @@ export class ProjectMemory {
     const store = this.storeId(session)
     const writes = proposalReceipts(events.slice(start + 1, answerSeq), turn, domain.id, store,
       cwd => (resolveDomainCached(this.profile, cwd, this.config.nonGitRoots) ?? this.personal).id === domain.id,
-      code => Object.hasOwn(uiMessages.en, 'turnReceipts.reason.' + code))
+      knownWriteReason)
     return { ...(writes && { writes }), requests: this.store.turnReceipts(scopes.map(scope => scope.id), session.id,
       store, String(turn), step, (domainId, ref) => {
         const key = JSON.stringify([domainId, ref.id, ref.rev])
@@ -992,7 +993,7 @@ export class ProjectMemory {
         const selection = selections?.[index]
         if (selection) {
           const eligible = root === agent && row.kind !== 'fact' &&
-            row.user_quote.includes(selection.directive) && standingRequest(selection.directive) &&
+            !!selection.directive.trim() && row.user_quote.includes(selection.directive) &&
             selectedAction(selection.directive, selection.option.label) === row.action &&
             events.some(e => e.seq === seq && e.block === prepared.source?.block &&
               e.formSelections?.some(option => isDeepStrictEqual(option, selection.option)))

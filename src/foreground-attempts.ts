@@ -1,6 +1,5 @@
 import { digest } from './domain.ts'
 import type { UserSource } from './policy.ts'
-import { standingRequest } from './question-answers.ts'
 import { foregroundAttemptLimit, type ReviewLedger } from './turn-review-store.ts'
 
 const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' })
@@ -13,11 +12,10 @@ export const foregroundTurnKey = (store: string, session: string, turn: string, 
 // list separators let independent instructions on one line be cited separately.
 export function foregroundEvidence(event: UserSource, turnKey: string, start = 0, end = event.text.length) {
   const ranges: { key: string; start: number; end: number }[] = []
+  const selections = event.formSelections?.map(option => [option.resultSeq, option.questionId, option.label])
   const segments = sentences.segment(event.text)
   let sentence = segments.containing(start)
   while (sentence && sentence.index < end) {
-    const selections = standingRequest(sentence.segment)
-      ? event.formSelections?.map(option => [option.resultSeq, option.questionId, option.label]) : undefined
     for (const clause of sentence.segment.matchAll(/[^,，;；\r\n]+/gu)) {
       const offset = sentence.index + clause.index
       if (offset >= end || offset + clause[0].length <= start || !clause[0].trim()) continue

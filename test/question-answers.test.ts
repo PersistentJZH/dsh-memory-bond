@@ -119,3 +119,17 @@ test('a submitted native refusal vetoes the request without exposing an option a
   assert.ok(blocks.some(b => b.refused && !b.text))
   assert.ok(blocks.every(b => !b.formSelections))
 })
+
+test('a verified option belongs only to the originating user message and never becomes a typed answer', () => {
+  const f = fixture()
+  const label = '按项目分组'
+  const quote = '我的周报向来用刚选的格式。'
+  f.user.data.content = [{type:'text',text:quote}]
+  f.form([{id:'layout',question:'怎么排版？',options:[{label},{label:'按日期分组'}]}], [{id:'layout',selected:[label]}])
+  const later = f.append('user/message', {source:{kind:'user'},content:[{type:'text',text:'我的月报也有固定格式。'}]})
+  for (const event of [f.user,f.result,later]) f.bind(event.seq)
+  const blocks = sources(f.session, domain, 'store', '1')
+  assert.deepEqual(blocks.map(b => [b.seq,b.text,b.formSelections?.map(o => o.label)]), [
+    [f.user.seq,quote,[label]], [later.seq,'我的月报也有固定格式。',undefined],
+  ])
+})

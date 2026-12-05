@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -60,8 +61,8 @@ function reviewedGuidance(domain: AccessDomain, input: Parameters<typeof manualI
   const draft = manualItem(domain, { ...input, user_quote: '' })
   return reviewItem(domain, draft, {}, undefined, [], undefined, undefined, true).guidance
 }
-/** A minimal, fake @deepseek-ai/dsh-llm + @deepseek-ai/dsh-session, resolvable via createRequire(installAnchor). */
-function stubHostModules(): string {
+/** Minimal host SDKs resolved via createRequire(installAnchor). */
+function stubHostModules(writerPackage: 'dsh-session' | 'dsh-session-store' = 'dsh-session'): string {
   const dir = tempDirectory('dsh-memory-hostmods-')
 
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'host-stub', version: '0.0.0' }))
@@ -69,7 +70,8 @@ function stubHostModules(): string {
     ['dsh-llm', `exports.isAgentLoopRequest = () => true
       exports.BlockAssembler = class { result = []; push(chunk) { if (chunk.block) this.result.push(chunk.block) } blocks() { return this.result } }
       exports.createUserMessage = value => value`],
-    ['dsh-session', `exports.appendPluginRecord = (session, type, data) => {
+    ['dsh-session', ''],
+    [writerPackage, `exports.appendPluginRecord = (session, type, data) => {
       const events = session.snapshotEvents()
       const seq = events.length
       events.push({ seq, type, data })
@@ -514,9 +516,20 @@ test('source-session access gates form and scope evidence before and after the t
   assert.equal(JSON.parse(await read('project_memory_read')).action, quote+'\nViolet')
 })
 
-test('a complete write receipt in the model request counts as a delivery without crediting a lookup', async t => {
+for (const [writerPackage, legacyModule] of [
+  ['dsh-session', 'writer'], ['dsh-session-store', 'empty'], ['dsh-session-store', 'nested'], ['dsh-session-store', 'non-callable'],
+] as const)
+test(`a verified write through ${writerPackage} (legacy module: ${legacyModule}) counts as a delivery without crediting a lookup`, async t => {
   const { profile, repo } = workspace()
-  const anchor = stubHostModules()
+  const anchor = stubHostModules(writerPackage)
+  const packages = join(dirname(anchor), 'node_modules', '@deepseek-ai')
+  if (legacyModule === 'nested') {
+    const dependencies = join(packages, 'dsh-session-store', 'node_modules', '@deepseek-ai')
+    mkdirSync(dependencies, {recursive:true})
+    renameSync(join(packages, 'dsh-session'), join(dependencies, 'dsh-session'))
+  }
+  if (legacyModule === 'non-callable')
+    writeFileSync(join(packages, 'dsh-session', 'index.js'), 'exports.appendPluginRecord = {}')
   const events: HostEvent[] = []
   const session: Session = { id:'writer', header:{cwd:repo, createdAt:1}, inheritedEventCount:0, snapshotEvents:() => events }
   const agent = { id:session.id, session, model:{current:() => ({provider:'test', model:'review'})} }
@@ -529,6 +542,7 @@ test('a complete write receipt in the model request counts as a delivery without
   const { host, listeners, tools } = buildApplyHost(t, agent, repo, name =>
     name === 'profileContext' ? {dir:profile, installAnchor:anchor} : name === 'llm' ? llm : undefined)
   apply(host)
+  assert.ok(tools.has('project_memory_propose'))
   const store = new MemoryStore(profile)
   t.after(() => store.close())
   events.push({seq:0, type:'turn/start', data:{turn:1}})

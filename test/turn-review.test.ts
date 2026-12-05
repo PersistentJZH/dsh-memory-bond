@@ -14,9 +14,9 @@ import type { DraftItem, Ref } from '../src/store.ts'
 import { ReviewLedger } from '../src/turn-review-store.ts'
 import { registerTurnReview } from '../src/turn-review.ts'
 
-type Excerpt = { turn: string; text: string; question?: string; submittedOptions?: {question:string; label:string}[] }
+type Excerpt = { turn: string; text: string; actionFormat: 'verbatim' | 'whole_or_verbatim'; question?: string; submittedOptions?: {question:string; label:string}[] }
 type Topic = Ref & { scope: string; topic: string; kind: string; subject?: string }
-type Answer = (input: Excerpt[], topics: Topic[]) => Promise<unknown[]> | unknown[]
+type Answer = (input: Excerpt[], topics: Topic[], system: string) => Promise<unknown[]> | unknown[]
 
 function fixture(t: TestContext, answer: Answer, budget = 10) {
   const dir = mkdtempSync(join(tmpdir(), 'turn-review-'))
@@ -30,13 +30,13 @@ function fixture(t: TestContext, answer: Answer, budget = 10) {
   let readOnly = false
   const calls: Excerpt[][] = []
   const topicCalls: Topic[][] = []
-  const llm = { async *stream(request: { messages: {content: {text: string}[]}[]; provider: string; model: string }) {
+  const llm = { async *stream(request: { messages: {content: {text: string}[]}[]; system: string; provider: string; model: string }) {
     assert.equal(request.provider, route.provider)
     assert.equal(request.model, route.model)
     const { excerpts, existingTopics } = JSON.parse(request.messages[0].content[0].text)
     calls.push(excerpts)
     topicCalls.push(existingTopics)
-    const items = await answer(excerpts, existingTopics)
+    const items = await answer(excerpts, existingTopics, request.system)
     yield { type: 'block-end', index: 0, block: { type: 'text', text: JSON.stringify({ items }) } }
     yield { type: 'finish', reason: { kind: 'stop' } }
   }}
@@ -111,6 +111,46 @@ async function until(ok: () => boolean, timeoutMs = 1000) {
   assert.ok(ok())
 }
 
+test('review separates an empty extraction from filtered candidates without logging their contents', async t => {
+  const f = fixture(t, ([entry]) => entry.turn === '1' ? [] : [
+    row(entry, 'paper choice'), { ...row(entry, 'fictional'), user_quote:'unspoken' },
+    { ...row(entry, 'bad turn'), turn:4 }, { ...row(entry, 'bad owner'), owner:'invented' },
+  ])
+  await f.say('Just a thought.')
+  await until(() => f.completed() === 1)
+  await f.say('I choose plain paper.')
+  await until(() => f.completed() === 2)
+  const reviews = f.agent.session.snapshotEvents().filter(e => e.type === 'plugin:project-memory/turn-review').map(e => e.data)
+  assert.equal(reviews[0].modelCandidates, 0)
+  assert.deepEqual(reviews[0].filtered, {})
+  assert.equal(reviews[1].modelCandidates, 4)
+  assert.deepEqual(reviews[1].filtered, { invalid_source:1, invalid_turn:1, invalid_model_result:1 })
+  assert.equal(reviews[1].proposed, 1)
+  assert.equal(reviews[1].saved, 1)
+  assert.deepEqual(reviews[1].writeFailures, {})
+  assert.doesNotMatch(JSON.stringify(reviews), /plain paper|unspoken|fictional|invented/)
+})
+
+test('an explicit whole-excerpt preference keeps its qualifiers and cannot bind a narrower quote or a fact', async t => {
+  const text = 'I travel light on foot, except when camping.'
+  const f = fixture(t, ([entry]) => {
+    const base = { ...row(entry, 'packing'), kind:'preference', owner:'speaker', usage:'proactive', action:true }
+    return [base, { ...base, topic:'partial', user_quote:'I travel light' },
+      { ...base, topic:'unverified selection', selectedOption:0 }, { ...base, topic:'as fact', kind:'fact' }]
+  })
+  await f.say(text)
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.action, r.user_quote]), [[text, text]])
+  const review = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(review.filtered, { invalid_quoted_action:3 })
+  assert.equal(review.saved, 1)
+  await f.say('Change the layout. Only for the current draft.')
+  await until(() => f.completed() === 2)
+  const next = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.equal(next.saved, 0)
+  assert.equal(next.filtered.invalid_quoted_action, 4)
+})
+
 function seed(memory: ProjectMemory, domain: string, topic: string, fields: Partial<DraftItem> = {}) {
   const source = { storeId: 'previous-store', sessionId: 'previous-session', turnId: '1', seq: 1, time: 1 }
   const item: DraftItem = {
@@ -120,6 +160,86 @@ function seed(memory: ProjectMemory, domain: string, topic: string, fields: Part
   }
   return memory.store.saveAutomatic(domain, source.sessionId, source, [item]).entries[0]
 }
+
+test('ambiguous periods cannot authorize an automatic whole-excerpt preference', async t => {
+  const f = fixture(t, entries => entries.map(e => ({
+    ...row(e, e.turn), kind:'preference', owner:'speaker', usage:'proactive', action:true,
+  })))
+  await f.say('Ship to the U.S. Only for this order.')
+  await f.say('Use bullets. only for this draft.')
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id), [])
+  const review = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(review.filtered, {invalid_quoted_action:2})
+})
+
+test('review requests a verbatim action for abbreviations and preserves established preferences with all qualifiers', async t => {
+  let instructions = ''
+  const f = fixture(t, (entries, _topics, system) => {
+    instructions = system
+    return entries.map(e => ({...row(e, e.turn), kind:'preference', owner:'speaker', usage:'proactive',
+      action:e.actionFormat === 'verbatim' ? e.text : true}))
+  })
+  const preferences = ['I prefer U.S. English.', 'I use Markdown for notes, lists, etc. whenever I can.',
+    'I prefer tea with 1 tsp. sugar.']
+  for (const preference of preferences) await f.say(preference)
+  await until(() => f.completed() === 1)
+  assert.match(instructions, /actionFormat/)
+  assert.deepEqual(f.calls[0].map(e => e.actionFormat), ['verbatim','verbatim','verbatim'])
+  const saved = f.memory.store.list(f.memory.personal.id).map(r => [r.action, r.user_quote])
+  assert.deepEqual(saved.sort(), preferences.map(p => [p,p]).sort())
+})
+
+test('an unrelated multi-sentence excerpt keeps three long preferences in compact form', async t => {
+  const topics = ['出行清单','课程笔记','读书摘记']
+  const columns = Array.from({length:22}, (_, i) => `第${i+1}项的日期、来源和备注`).join('，')
+  const preferences = topics.map(topic => `我习惯在整理${topic}时依次标明${columns}，每一项都要保留原有顺序。`)
+  const f = fixture(t, entries => entries.slice(0, 3).map((e, i) => ({
+    ...row(e, topics[i]), kind:'preference', owner:'speaker', usage:'proactive',
+    action:e.actionFormat === 'verbatim' ? e.text : true,
+  })))
+  for (const text of [...preferences, 'Thanks. All done.']) await f.say(text)
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls.map(entries => entries.map(e => e.actionFormat)), [['whole_or_verbatim','whole_or_verbatim','whole_or_verbatim','verbatim']])
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => r.action).sort(), [...preferences].sort())
+})
+
+for (const copySeparator of [true, false])
+test(`a whole-excerpt preference copied ${copySeparator ? 'with' : 'without'} its separator retains its exact source range`, async t => {
+  const first = 'I prefer short reports. '
+  const second = 'My editor is Vim.'
+  const quote = copySeparator ? first : first.trimEnd()
+  const f = fixture(t, ([entry]) => [
+    {...row(entry, 'report length'), kind:'preference', owner:'speaker', action:true, user_quote:quote},
+    {...row(entry, 'changed spacing'), kind:'preference', owner:'speaker', action:true, user_quote:'I prefer  short reports. '},
+    {...row(entry, 'invented separator'), kind:'preference', owner:'speaker', action:true, user_quote:first+' '},
+  ])
+  await f.start(first + second)
+  const foreground = {scope:'global', kind:'fact', topic:'editor', user_quote:second, action:'Vim'}
+  assert.equal(f.memory.propose(f.agent, {items:[foreground]}).status, 'saved')
+  f.end()
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls[0].map(e => e.text), [first])
+  const rules = f.memory.store.list(f.memory.personal.id)
+  assert.equal(rules.length, 2)
+  const saved = rules.find(r => r.semanticTopic === 'report length')!
+  assert.equal(saved.action, first.trim())
+  assert.equal(saved.user_quote, quote)
+  assert.deepEqual([saved.evidence?.start, saved.evidence?.end], [0, quote.length])
+})
+
+test('batched review skips the one-time request while retaining a preference from another turn', async t => {
+  const f = fixture(t, (entries, _topics, system) => {
+    assert.match(system, /empty items array only if the entire batch/i)
+    assert.deepEqual(entries.map(e => e.text), ['我平时用美式拼写。','这次用表格。'])
+    return [{...row(entries[0], '拼写'), kind:'preference', owner:'speaker', action:true}]
+  })
+  await f.say('我平时用美式拼写。')
+  await f.say('这次用表格。')
+  await until(() => f.completed() === 1)
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => r.action), ['我平时用美式拼写。'])
+})
 
 test('review finds an older topic through a form question and shows its current conclusion without source text', async t => {
   const f = fixture(t, () => [])
@@ -254,10 +374,13 @@ test('a ref found for another excerpt in the same batch cannot authorize a corre
   const propose = t.mock.method(f.memory, 'proposeFromTurn')
   await f.say('更正一下，图纸方向改为横版。')
   await f.say('装订材质采用牛皮纸。')
-  await until(() => f.calls.length === 1)
+  await until(() => f.completed() === 1)
   assert.equal(f.calls[0].length, 2)
   assert.equal(propose.mock.callCount(), 0)
   assert.equal(f.memory.store.read(domain, other.id)!.rev, other.rev)
+  const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(report.filtered, { target_mismatch:1 })
+  assert.deepEqual(report.writeFailures, {})
 })
 
 test('review shows a mentioned condition and cannot use its sibling revision for the correction', async t => {
@@ -374,7 +497,7 @@ test('turn-end extraction saves the most precise birthday from adjacent turns wi
   await f.say('我出生于1999年1月2日')
   const facts = () => f.memory.store.list(f.memory.personal.id)
   await until(() => facts().length === 1)
-  assert.deepEqual(f.calls, [[{turn:'1',text:'我出生于1999年'},{turn:'2',text:'我出生于1999年1月2日'}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'1',text:'我出生于1999年'},{actionFormat:'whole_or_verbatim', turn:'2',text:'我出生于1999年1月2日'}]])
   assert.equal(facts()[0].source.turnId, '2')
   assert.equal(facts()[0].user_quote, '我出生于1999年1月2日')
   assert.equal(facts()[0].channel, 'automatic')
@@ -399,7 +522,7 @@ test('skip sources already handled in the foreground, failed or read-only turns,
   f.end()
   await f.say('我的常驻时区是上海')
   await until(() => f.calls.length > 0)
-  assert.deepEqual(f.calls, [[{turn:'8',text:'我的常驻时区是上海'}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'8',text:'我的常驻时区是上海'}]])
 })
 
 test('the review model can interpret a typed form answer and can only quote the answer', async (t) => {
@@ -417,7 +540,7 @@ test('the review model can interpret a typed form answer and can only quote the 
   f.end()
   const facts = () => f.memory.store.list(f.memory.personal.id)
   await until(() => facts().length === 1)
-  assert.deepEqual(f.calls, [[{ turn: '1', text: '我今年几岁？' }, { turn: '1', text: birthday, question }]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn: '1', text: '我今年几岁？' }, {actionFormat:'whole_or_verbatim', turn: '1', text: birthday, question }]])
   assert.deepEqual(facts().map(item => item.user_quote), [birthday])
   assert.equal(facts()[0].channel, 'automatic')
   assert.deepEqual(f.memory.view(f.agent).proposals, [])
@@ -450,7 +573,7 @@ test('an opt-out in a form cancels queued review and a credential answer stays o
   await f.ask('password', '请输入密码', 'private-fixture-value')
   f.end()
   await until(() => f.calls.length === 1)
-  assert.deepEqual(f.calls, [[{ turn: '3', text: '帮我验证登录' }]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn: '3', text: '帮我验证登录' }]])
 })
 
 test('a later opt out aborts an in-flight extraction even when the provider still returns a result', async (t) => {
@@ -527,7 +650,7 @@ test('turn-end skips exhausted evidence before charging the daily budget', async
   assert.equal(f.calls.length, 0)
   await f.say(fresh)
   await until(() => f.completed() === 1)
-  assert.deepEqual(f.calls, [[{turn:'2', text:fresh}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'2', text:fresh}]])
 })
 
 test('turn-end excludes a newly exhausted sentence during retrieval while keeping an independent sentence', async t => {
@@ -540,7 +663,7 @@ test('turn-end excludes a newly exhausted sentence during retrieval while keepin
   })
   await f.say(stopped + ' ' + fresh)
   await until(() => f.completed() === 1)
-  assert.deepEqual(f.calls, [[{turn:'1', text:fresh}]])
+  assert.deepEqual(f.calls, [[{actionFormat:'whole_or_verbatim', turn:'1', text:fresh}]])
   assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(rule => rule.action), [fresh])
 })
 
@@ -554,18 +677,37 @@ test('turn-end rechecks exhaustion before writing the result of a pending model 
   await until(() => f.completed() === 1)
   assert.equal(f.calls.length, 1)
   assert.deepEqual(f.memory.store.list(f.memory.personal.id), [])
+  const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(report.filtered, {})
+  assert.deepEqual(report.writeFailures, { no_longer_eligible:1 })
 })
 
-test('turn-end keeps a sibling fact without resending a stopped directive or its selected option', async t => {
+test('an exhausted clause stays out of review while a sibling fact ignores the originating form', async t => {
   const directive = 'Always include my name in release notes.'
   const fresh = 'My editor is Vim.'
-  const f = fixture(t, () => [])
+  const f = fixture(t, ([entry]) => [{...row(entry,'editor'), action:'Vim'}])
   await f.start(directive + ' ' + fresh)
   await f.ask('sig', 'Which format?', '', 'Use the selected sign-off.')
   await exhaustForeground(f, directive)
   f.end()
   await until(() => f.completed() === 1)
-  assert.deepEqual(f.calls, [[{turn:'1', text:fresh}]])
+  assert.deepEqual(f.calls[0].map(e => e.text), [fresh])
+  const saved = f.memory.store.list(f.memory.personal.id)
+  assert.deepEqual(saved.map(r => [r.action,r.source.formSelection]), [['Vim',undefined]])
+})
+
+test('exhausting an unrelated clause keeps the verified option available to a surviving preference', async t => {
+  const fact = 'My editor is Vim.'
+  const habit = 'My reports follow the format I picked.'
+  const label = 'Group by project'
+  const f = fixture(t, ([entry]) => [{...row(entry,'report layout'),kind:'preference',owner:'speaker',action:true,selectedOption:0}])
+  await f.start(fact + ' ' + habit)
+  await f.ask('layout','Which layout?','',label)
+  await exhaustForeground(f, fact)
+  f.end()
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls[0].map(e => [e.text,e.submittedOptions]), [[habit,[{question:'Which layout?',label}]]])
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => r.action), [habit+'\n'+label])
 })
 
 test('daily request allowance and claimed turn keys survive restart and are shared by connections', (t) => {
@@ -631,7 +773,7 @@ test('repeated foreground facts exclude just their quote from review in a new tu
   assert.equal(f.memory.propose(f.agent, { items: [item] }).status, 'duplicate')
   f.end()
   await until(() => f.calls.length === 1)
-  assert.deepEqual(f.calls[0], [{ turn: '3', text: '图纸每周二归档。' }])
+  assert.deepEqual(f.calls[0], [{actionFormat:'whole_or_verbatim', turn: '3', text: '图纸每周二归档。' }])
 })
 
 test('the background adjudicator gets whole clauses to distinguish owner, restrictions and one-time requests', async t => {
@@ -696,6 +838,23 @@ test('a truncated foreground turn receives one budgeted review of untouched, con
   assert.equal(f.memory.store.list(f.memory.personal.id).length, 2)
 })
 
+for (const action of [true, 'Always use ISO dates.']) {
+  test(`a standalone ISO-date rule with action ${action} can explicitly exclude an unrelated form option`, async t => {
+    const text = 'Always use ISO dates.'
+    const f = fixture(t, ([entry]) => {
+      assert.deepEqual(entry.submittedOptions, [{question:'Which cover?', label:'Violet'}])
+      return [{...row(entry,'dates'), kind:'rule', owner:'speaker', usage:'proactive', action, selectedOption:null},
+        {...row(entry,'undeclared choice'), kind:'rule', owner:'speaker', action}]
+    })
+    await f.start(text)
+    await f.ask('cover','Which cover?','','Violet')
+    f.end()
+    await until(() => f.completed() === 1)
+    assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.semanticTopic,r.action,r.source.formSelection]),
+      [['dates',text,undefined]])
+  })
+}
+
 test('turn-end binds a submitted format to its original recurring directive after an interrupted foreground turn', async t => {
   const text = 'Always include my name in commit messages.'
   const label = 'Append Signed-off-by: Lin <lin@example.com>'
@@ -728,4 +887,38 @@ test('an omitted or invented choice cannot degrade the standing rule or suppress
   f.end()
   await until(() => f.completed() === 1)
   assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => r.action),['Moss'])
+})
+
+test('turn-end review can bind a habit and discard a one-time use of the same submitted format', async t => {
+  const habit = '我的周报向来用刚选的格式。'
+  const once = '这份周报临时用刚选的格式。'
+  const label = '按项目分组'
+  const f = fixture(t, entries => entries.filter(e => e.text === habit).map(e => ({
+    ...row(e, '周报格式'), kind:'preference', owner:'speaker', usage:'proactive', selectedOption:0,
+  })))
+  for (const text of [habit,once]) {
+    await f.start(text)
+    await f.ask('layout','周报怎么排版？','',label)
+    f.end()
+  }
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls[0].map(e => [e.text,e.submittedOptions]), [habit,once].map(text => [text,[{question:'周报怎么排版？',label}]]))
+  const saved = f.memory.store.list(f.memory.personal.id)
+  assert.deepEqual(saved.map(r => [r.user_quote,r.action,r.source.formSelection?.label]), [[habit,habit+'\n'+label,label]])
+})
+
+test('turn-end rechecks the native choices after the reviewer explicitly excludes a form', async t => {
+  const text = 'My reports follow the house style.'
+  const f = fixture(t, ([entry]) => {
+    const result = f.agent.session.snapshotEvents().findLast(e => e.type === 'tool/result')!
+    result.surfaceOp = {op:'replace',startSeq:result.seq,endSeq:result.seq}
+    return [{...row(entry,'report layout'),kind:'preference',owner:'speaker',action:true,selectedOption:null}]
+  })
+  await f.start(text)
+  await f.ask('cover','Which cover?','','Violet')
+  f.end()
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id), [])
+  const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(report.writeFailures, {no_longer_eligible:1})
 })

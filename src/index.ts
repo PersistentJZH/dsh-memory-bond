@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path'
 import { ProjectMemory, indexName, publicRule } from './service.ts'
 import { indexLimits } from './policy.ts'
 import { prompts } from './prompt-copy.ts'
-import { proposalContract } from './propose-contract.ts'
+import { proposalContract, proposalReply } from './propose-contract.ts'
 import { reviewProposals } from './proposal-review.ts'
 import { registerMaintenance } from './maintenance.ts'
 import { registerBackupSchedules } from './backup-schedule.ts'
@@ -65,7 +65,7 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
   }
   let isAgentLoopRequest: (req: unknown) => boolean
   let reviewSdk: Parameters<typeof registerTurnReview>[1] | undefined
-  let appendPluginRecord: RecordEvent
+  let appendPluginRecord: RecordEvent | undefined
   // installAnchor is the one guarantee that hostRequire() resolves the SAME loaded copy of these
   // host packages the running agent loop/session code uses (module-private state like
   // isAgentLoopRequest's WeakSet only works against that exact instance). Falling back to this
@@ -80,20 +80,30 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
     return unavailable('tools.register and tools.guard')
   if (typeof ctx.systemPrompt.section !== 'function' || typeof ctx.systemPrompt.context !== 'function')
     return unavailable('systemPrompt.section and systemPrompt.context')
+  let hostRequire: NodeJS.Require
   try {
-    const hostRequire = createRequire(profileContext.installAnchor)
+    hostRequire = createRequire(profileContext.installAnchor)
     const llm = hostRequire('@deepseek-ai/dsh-llm')
     if (typeof llm?.isAgentLoopRequest !== 'function') return unavailable('@deepseek-ai/dsh-llm.isAgentLoopRequest')
     isAgentLoopRequest = llm.isAgentLoopRequest
     if (typeof llm.createUserMessage === 'function' && typeof llm.BlockAssembler === 'function' &&
       typeof llm.BlockAssembler.prototype?.push === 'function' && typeof llm.BlockAssembler.prototype?.blocks === 'function')
       reviewSdk = llm
-    const sessions = hostRequire('@deepseek-ai/dsh-session')
-    if (typeof sessions?.appendPluginRecord !== 'function') return unavailable('@deepseek-ai/dsh-session.appendPluginRecord')
-    appendPluginRecord = sessions.appendPluginRecord
   } catch {
-    return unavailable('@deepseek-ai/dsh-llm and @deepseek-ai/dsh-session at profileContext.installAnchor')
+    return unavailable('@deepseek-ai/dsh-llm at profileContext.installAnchor')
   }
+  // Each host layout can expose the writer without making the other package loadable.
+  for (const name of ['@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-store']) {
+    try {
+      const writer = hostRequire(name)?.appendPluginRecord
+      if (typeof writer === 'function') {
+        appendPluginRecord = writer
+        break
+      }
+    } catch { /* Try the next package at the same host anchor. */ }
+  }
+  if (typeof appendPluginRecord !== 'function')
+    return unavailable('@deepseek-ai/dsh-session or @deepseek-ai/dsh-session-store.appendPluginRecord')
   const hostIssues = reviewSdk ? [] : ['model_review_sdk_unavailable']
   if (hostIssues.length) ctx.logger.warn('Memory Bond automatic writes and background review need the host model SDK. See /project-memory status.')
   const memory = new ProjectMemory(ctx, profile, { ...config, ...indexLimits(config) }, appendPluginRecord)
@@ -199,14 +209,16 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
       ...contract,
       output,
       async execute(args: Input, exec: Execution) {
-        if (!exec.agent) return JSON.stringify({ status: 'unavailable' })
+        const reply = (value: unknown) => JSON.stringify(name === 'project_memory_propose' && value && typeof value === 'object'
+          ? proposalReply(value, memory.promptLanguage(exec.agent)) : value)
+        if (!exec.agent) return reply({ status: 'unavailable' })
         try {
           const generation = memory.assistantGeneration()
-          if (generation === undefined) return JSON.stringify({ status: 'memory_disabled' })
+          if (generation === undefined) return reply({ status: 'memory_disabled' })
           const result = await run(args, exec.agent, exec.callId, generation, exec.signal)
-          return JSON.stringify(memory.assistantGeneration() === generation ? result : { status: 'memory_disabled' })
+          return reply(memory.assistantGeneration() === generation ? result : { status: 'memory_disabled' })
         } catch (error) {
-          return JSON.stringify({ status: toolErrorStatus(error) })
+          return reply({ status: toolErrorStatus(error) })
         }
       },
     }, agent => {

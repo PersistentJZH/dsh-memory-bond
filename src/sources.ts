@@ -6,7 +6,7 @@ import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
 import { digest, projectPath, type AccessDomain } from './domain.ts'
 import { type Host, type Session, type RecordEvent } from './host.ts'
 import type { LoadedGuidance, UserSource } from './policy.ts'
-import { questionForm, standingRequest, type SubmittedOption } from './question-answers.ts'
+import { questionForm, type SubmittedOption } from './question-answers.ts'
 
 const BINDING = 'plugin:project-memory/source'
 // At most one warning per process: sourceStore() runs on every captured message and every
@@ -107,7 +107,7 @@ export function sources(
       // Offsets use DSH's text-only message projection. Matching is per contiguous block,
       // so text on opposite sides of an image or another content block cannot become a quote.
       const text = part.text ?? ''
-      const formSelections = standingRequest(text) && choices.get(e.seq)
+      const formSelections = choices.get(e.seq)
       const source = { ...identity, text, block, offset, ...(formSelections && {formSelections}) }
       offset += text.length + 1
       return [source]

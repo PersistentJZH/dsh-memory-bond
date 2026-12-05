@@ -128,12 +128,14 @@ test('failed rewordings of one claim stop spending model calls while another cla
 
   const exhausted = {...original, topic:'identity', user_quote:'name is Ada'}
   const stopped = await f.submit([exhausted])
+  assert.deepEqual(stopped.confirmedIndices, [])
   assert.equal(stopped.results[0].reason, 'retry_limit_reached')
   assert.deepEqual(stopped.reviewRequests, {interpretation:0, repositoryGuidance:0})
   assert.equal(f.calls.length, 3)
   const releaseLabel = {scope:'project', kind:'fact', topic:'release label', user_quote:independent, action:'Cedar'}
   const mixed = await f.submit([exhausted, releaseLabel])
   assert.equal(mixed.status, 'partial')
+  assert.deepEqual(mixed.confirmedIndices, [1])
   assert.equal(mixed.results[0].reason, 'retry_limit_reached')
   assert.equal(mixed.results[1].stored.action, 'Cedar')
   assert.equal(f.calls.length, 4)
@@ -524,6 +526,7 @@ test('one proposed rename can narrow an overbroad claim to its supported value a
     assert.deepEqual(replay.reviewRequests, {interpretation:0, repositoryGuidance:0})
     assert.deepEqual(replay.entries, update.entries)
     assert.deepEqual(replay.results, [{index:0, status:'duplicate', id:original.id, rev:2, stored}])
+    assert.deepEqual(replay.confirmedIndices, [0])
   }
   assert.equal(f.calls.length, 2)
   assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.subject, r.semanticTopic, r.action]), [['self', '姓名', 'zzz']])
@@ -664,6 +667,7 @@ test('a write receipt exposes only a still-visible version, including after comm
       }
     })
     const receipt = await f.submit([{scope:'global', kind:'fact', topic:'name', action:'Oak'}])
+    assert.deepEqual(receipt.confirmedIndices, [])
     if (change !== 'lose access') {
       assert.equal(receipt.results[0].status, 'saved')
       assert.equal(receipt.results[0].stored, null)
@@ -835,19 +839,40 @@ test('a submitted native option completes the originating standing request, with
   assert.equal('quote' in cleared && cleared.quote,'')
 })
 
+for (const quote of ['我的周报向来用刚选的格式。', '我的周报默认用刚选的格式。']) {
+  test(`the reviewer binds the submitted format to the user's stated habit: ${quote}`, async t => {
+    const label = '按项目分组'
+    const f = fixture(t, ([row]) => {
+      assert.deepEqual(row.submittedOptions, [{question:'周报怎么排版？',label}])
+      return [{index:0,decision:'create',owner:'speaker',kind:'preference',topic:'周报格式',directive:true,selectedOption:0}]
+    })
+    await f.say(quote)
+    const form = await f.select('周报怎么排版？', ['按日期分组',label], label)
+    const item = {scope:'global',kind:'preference',topic:'周报格式',usage:'proactive',user_quote:quote,action:quote}
+    const saved = await f.submit([item])
+    assert.equal(saved.status, 'saved')
+    const rule = f.memory.store.read(f.memory.personal.id, saved.entries[0].id)!
+    assert.equal(rule.action, quote + '\n' + label)
+    assert.equal(rule.user_quote, quote)
+    assert.equal(rule.source.formSelection?.resultSeq, form.seq)
+  })
+}
+
 test('a choice cannot authorize retention alone, invent an option, or revive a changed native response', async t => {
   const choice = 'Append Signed-off-by: Lin <lin@example.com>'
   const apply = {scope:'global',kind:'rule',topic:'commit format',usage:'proactive',action:choice}
-  let submitted = false
+  let submitted = true
   let mutate: (() => void) | undefined
   const f = fixture(t, ([row]) => {
     assert.equal(Boolean(row.submittedOptions?.length), submitted)
     mutate?.()
+    if (row.source === 'Prepare this commit.') return [{index:0,decision:'skip',reason:'one_time_request'}]
     return [{index:0,decision:'create',owner:'speaker',topic:row.proposal.topic,kind:'rule',directive:true,selectedOption:0}]
   })
   await f.say('Prepare this commit.')
   await f.select('Which trailer?', [choice], choice)
-  assert.equal((await f.submit([apply])).results[0].reason,'insufficient_evidence')
+  assert.equal((await f.submit([apply])).results[0].reason,'one_time_request')
+  submitted = false
   await f.say('Always include my name in commits.')
   await f.select('Which trailer?', ['Use initials'], choice)
   assert.equal((await f.submit([apply])).results[0].reason,'insufficient_evidence')
