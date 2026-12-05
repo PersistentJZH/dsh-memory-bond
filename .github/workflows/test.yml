@@ -51,6 +51,10 @@ jobs:
           export DSH_EXPECT_VERSION="$(node -p "require(process.env.DSH_INSTALL_DIR + '/package.json').version")"
           npm run verify:install -- "$RUNNER_TEMP"/dsh-memory-bond-*.tgz
 
+      - name: Upgrade memory and restore a snapshot from the stable npm package
+        if: matrix.channel == 'latest'
+        run: node scripts/verify-release-upgrade.mjs "$RUNNER_TEMP"/dsh-memory-bond-*.tgz
+
   report:
     needs: install
     if: failure() && github.event_name == 'schedule' && needs.install.result == 'failure'

@@ -46,7 +46,7 @@ dsh plugin --profile desktop add dsh-memory-bond --registry=https://registry.npm
 2. 选择 **npm 官方源**，在 **包名或地址** 中输入 `dsh-memory-bond`。
 3. 点击 **安装**，然后点击 **立即启用**。如有提示，重启应用。
 
-Memory Bond 1.0.0 适用于 DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`。
+Memory Bond 适用于 DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`。
 
 ## 功能
 
@@ -158,8 +158,14 @@ npm test
 运行 `npm ci` 后，退出 DeepSeek Harness，打包本地源码并安装到相应配置，完成后重新打开应用。
 
 ```sh
-npm pack
-dsh plugin --profile desktop add --offline "$PWD/dsh-memory-bond-1.0.0.tgz"
+bundle=$(npm pack --silent)
+dsh plugin --profile desktop add --offline "$PWD/$bundle"
 ```
+
+### 发布主插件
+
+功能或修复合入 `main` 时，合并提交标题使用 `feat:` 或 `fix:` 前缀。Release Please 会把改动汇总到一个发布 PR，更新版本号和更新日志。检查更新说明。如果 GitHub 提示，批准运行 CI。准备好发布时合并这个 PR。
+
+发布工作流会创建版本标签和 GitHub Release，用干净的 DSH 配置验证安装，并验证新版能够读取 npm 稳定版留下的记忆、恢复旧版快照。随后工作流把验证过的同一份安装包发布到 npm 并核对其完整性。可选模型包独立维护版本。验证或发布失败时，在原来的 **Actions → Release Memory Bond** 运行中选择 **Re-run failed jobs**。
 
 [版本记录](./CHANGELOG.md) · [MIT 许可证](./LICENSE) · [模型与运行时许可](./native/embeddings/NOTICE.md)
