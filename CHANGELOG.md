@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.0.0...v1.1.0) (2026-12-05)
+
+
+### Features
+
+* add local snapshots, scheduled backups and encrypted cross-device transfers ([#4](https://github.com/PersistentJZH/dsh-memory-bond/issues/4)) ([79e3719](https://github.com/PersistentJZH/dsh-memory-bond/commit/79e371937bcc598b14491b1596310a3554b8180d))
+* check competing memory conditions before recalling an action ([#3](https://github.com/PersistentJZH/dsh-memory-bond/issues/3)) ([79e3719](https://github.com/PersistentJZH/dsh-memory-bond/commit/79e371937bcc598b14491b1596310a3554b8180d))
+
 ## 1.0.0 (2026-12-04)
 
 Install `dsh-memory-bond` from npm using the DSH plugin manager. The core package includes local storage and keyword search. The source checkout also contains optional English and Chinese semantic search models. [npm package](https://www.npmjs.com/package/dsh-memory-bond/v/1.0.0)
