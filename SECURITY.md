@@ -4,6 +4,14 @@
 
 Each DSH profile stores its memory database at `memory-bond/memory.sqlite` and managed backups at `memory-bond/backups/projects.sqlite`. They contain conclusions, applicable conditions, revision history, source references and retained excerpts. Both files are unencrypted. A person or process with access to the profile files can read them. DSH manages the original conversation history separately. Clearing a retained excerpt in Bond affects the plugin’s copies, including its managed backups.
 
+## Memory packages
+
+Memory packages (`.bondbackup`) encrypt the project manifest and payload with AES-256-GCM. Format version 1 derives a key from your passphrase using scrypt with a random 16-byte salt (`N=131072`, `r=8`, `p=1`), a fresh 12-byte nonce for encryption and a 16-byte authentication tag. The reader verifies the tag before parsing any memory content. Importing the package requires the passphrase. The downloaded file and the passphrase can be transferred separately.
+
+Choose global memory and individual projects in the export scope list. Newly exported packages omit retained source quotes. Older packages can contain quotes if the sender included them. Memory conclusions can themselves contain private information. Each target directory must be available to the host and the user can check the mapping before applying it. The Git origin hint is a hash of the normalized host and repository path. Multiple clones can share this hint. The local chat authorization and memory settings continue to control access after import.
+
+Withdrawal and erasure information travels with later exports. Devices that have received that information can reject stale content on a later import. An offline device with only an older memory package can still import the state captured in that file. To remove old copies, delete the exported files from their transfer destinations, including any cloud storage or removable drives where you kept them.
+
 ## Model requests
 
 Keyword search and optional embedding inference run locally. The configured DSH model provider receives the content of its requests. This can include applicable standing agreements, search or read results, and quotes requested through the source tool. A sensitive entry stays out of the standing index and task pointers. An explicit lookup can still bring its value into a request.

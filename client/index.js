@@ -582,6 +582,27 @@ export function loadMemoryClient(dictionaries) {
     function memoryIcon(name) {
       return h('span', { className: 'dpm-icon dpm-icon-' + name, 'aria-hidden': true })
     }
+    const backupPaths = {
+      history: 'M3.5 10a8.5 8.5 0 1 1 .6 6 M3 4v6h6 M12 7v5l3 2',
+      calendar: 'M5 5h14a1 1 0 0 1 1 1v14H4V6a1 1 0 0 1 1-1z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M8 17h6',
+      folder: 'M3 7a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+      user: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 20a8 7 0 0 1 16 0',
+      lock: 'M7 10V7a5 5 0 0 1 10 0v3 M5 10h14v11H5z M12 14v3',
+      download: 'M12 3v12m-5-5 5 5 5-5 M4 16v4h16v-4',
+      upload: 'M12 16V4m-5 5 5-5 5 5 M4 16v4h16v-4',
+      file: 'M5 3h9l5 5v13H5z M14 3v6h5 M8 14h8 M8 17h5',
+      check: 'm4 12 5 5L20 6', close: 'm6 6 12 12 M18 6 6 18', chevron: 'm9 5 7 7-7 7', back: 'm10 5-7 7 7 7 M4 12h16',
+      eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
+      'eye-off': 'm3 3 18 18 M9 5.5c6-2 11 4 13 6.5a22 22 0 0 1-4 4 M6 7a20 20 0 0 0-4 5s4 7 10 7c1 0 2-.2 3-.5',
+      refresh: 'M4 9a8 8 0 0 1 14-3l2 3 M20 4v5h-5 M20 15a8 8 0 0 1-14 3l-2-3 M4 20v-5h5',
+      trash: 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+      alert: 'M12 3 1.8 20h20.4z M12 9v4 M12 16v.5',
+    }
+    function backupIcon(name, size = 18) {
+      return h('svg', { width:size, height:size, viewBox:'0 0 24 24', fill:'none', stroke:'currentColor',
+        strokeWidth:1.65, strokeLinecap:'round', strokeLinejoin:'round', 'aria-hidden':true, focusable:false },
+        h('path', {d:backupPaths[name]}))
+    }
     const managerCss = `
       .dpm-settings {
         --dpm-ink: var(--dsw-alias-label-primary, CanvasText);
@@ -592,7 +613,6 @@ export function loadMemoryClient(dictionaries) {
         --dpm-surface: var(--dsw-alias-bg-layer-2, Canvas);
         --dpm-primary: var(--dsw-alias-brand-primary, CanvasText);
         --dpm-on-primary: var(--dsw-alias-label-primary-inverted, Canvas);
-        --dpm-danger: var(--dsw-alias-state-error-primary, light-dark(#a13635, #ffada7));
         --dpm-divider: var(--dsh-hairline-width, 1px) solid var(--dpm-line);
         --dpm-radius: var(--dsw-radius-md, 12px);
         --dpm-radius-sm: var(--dsw-radius-sm, 8px);
@@ -621,7 +641,7 @@ export function loadMemoryClient(dictionaries) {
       .dpm-manager :is(.dpm-primary,[data-memory-card] button[value=accept]) {
         background:var(--dpm-primary);color:var(--dpm-on-primary);
       }
-      .dpm-manager .dpm-danger, .dpm-manager [role=alert] {color:var(--dpm-danger)}
+      .dpm-manager .dpm-danger, .dpm-manager [role=alert] {color:var(--dpm-ink)}
       .dpm-manager [role=alert] {font-size:13px}
       .dpm-manager select, .dpm-manager textarea, .dpm-manager [data-memory-card] input:not([type=checkbox]) {
         min-width:0;max-width:100%;padding:6px 10px;border:var(--dpm-divider);border-radius:var(--dpm-radius-sm);
@@ -640,6 +660,80 @@ export function loadMemoryClient(dictionaries) {
       .dpm-comparison {display:grid;gap:8px;padding-block:10px}
       .dpm-comparison label {display:flex;align-items:baseline;gap:8px;cursor:pointer}
       .dpm-comparison input {flex:none}
+      .dpm-backup {
+        --mb-muted:var(--dsw-alias-label-secondary,var(--dpm-muted));
+        --mb-focus:color-mix(in srgb,var(--dpm-ink) 60%,var(--dpm-surface));
+        min-width:0;color:var(--dpm-ink);padding-block:4px 16px;
+      }
+      .dpm-backup svg {flex:none}
+      .dpm-backup .mb-iconbox {display:inline-grid;place-items:center;flex:none;width:24px;color:var(--mb-muted)}
+      .dpm-backup [hidden] {display:none!important}
+      .mb-workspace {min-width:0;border:var(--dpm-divider);border-radius:var(--dpm-radius);background:var(--dpm-surface)}
+      .mb-modes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding-inline:10px;border-bottom:var(--dpm-divider)}
+      .dpm-backup .mb-mode {display:flex;align-items:center;justify-content:center;gap:7px;position:relative;
+        min-width:0;min-height:43px;padding:7px 6px;border:0;border-radius:0;box-shadow:none;background:transparent;
+        color:var(--mb-muted);line-height:17px;text-align:center;text-wrap:balance}
+      .dpm-backup .mb-mode:enabled:hover {background:transparent;color:var(--dpm-ink)}
+      .dpm-backup .mb-mode[aria-selected=true] {color:var(--dpm-ink);font-weight:600}
+      .dpm-backup .mb-mode[aria-selected=true]::after {content:"";position:absolute;inset:auto 8px -1px;
+        height:2px;border-radius:2px;background:currentColor}
+      .dpm-backup .mb-mode:focus-visible {outline-offset:-4px;border-radius:var(--dpm-radius-sm)}
+      .mb-workspace > [role=tabpanel] {min-width:0;padding:16px}
+      .mb-workspace > [role=alert] {margin:12px 16px}
+      .mb-section {min-width:0;display:grid;gap:12px}
+      .mb-caption,.mb-hint {font-size:12px;line-height:1.5;color:var(--mb-muted)}
+      .mb-title {font-size:14px;line-height:22px;font-weight:600}
+      .mb-field {display:grid;gap:6px;min-width:0}
+      .mb-toolbar,.mb-footer {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .mb-footer {justify-content:space-between;border-top:var(--dpm-divider);padding-top:13px}
+      .dpm-backup .mb-button {background:var(--dpm-surface);border:var(--dpm-divider)}
+      .dpm-backup .mb-primary,.dpm-backup .mb-destructive {background:var(--dpm-primary);color:var(--dpm-on-primary);border-color:transparent}
+      .dpm-backup :is(.mb-primary,.mb-destructive):enabled:hover {background:var(--dpm-primary);opacity:.88}
+      .dpm-backup [role=alert] {border-inline-start:2px solid currentColor;padding-inline-start:9px;color:var(--dpm-ink)}
+      .dpm-backup :is(input,select,button,summary):focus-visible {outline:1.5px solid var(--mb-focus);outline-offset:2px}
+      .dpm-backup :is(select,button,summary):focus:not(:focus-visible) {outline:none}
+      .dpm-backup[data-pointer] :is(select,button,summary):focus {outline:none}
+      .dpm-backup input[aria-invalid=true] {box-shadow:inset 0 0 0 1px var(--dpm-ink)}
+      .mb-status {display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;color:var(--mb-muted)}
+      .mb-status[data-tone=warning]{font-weight:600;color:var(--dpm-ink)}
+      .dpm-backup .mb-dialog {position:fixed;inset:0;margin:auto;width:min(390px,calc(100vw - 32px));max-height:calc(100dvh - 40px);
+        padding:20px;border:var(--dpm-divider);border-radius:var(--dpm-radius);background:var(--dpm-surface);
+        color:var(--dpm-ink);font:inherit;overflow:auto}
+      .mb-dialog::backdrop {background:rgb(0 0 0 / .30)}
+      .mb-dialog h3 {margin:0 0 12px;font-size:16px;line-height:24px;font-weight:600}
+      .mb-dialog p + .mb-snapshot-facts {margin-top:12px}
+      .mb-dialog-actions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding-top:16px}
+      .mb-schedule-fields {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+      .mb-schedule-fields .mb-field {font-size:13px;font-weight:500}
+      .mb-schedule-fields .dpm-picker select {width:100%}
+      .mb-schedule-cron {display:grid;gap:5px;min-width:0}
+      .mb-schedule-cron input,.mb-schedule-cron code {font-family:ui-monospace,monospace}
+      .mb-schedule-cron .mb-field input {width:100%;font-variant-numeric:tabular-nums}
+      .mb-schedule-preview {border-top:var(--dpm-divider);padding-top:10px;overflow-wrap:anywhere}
+      .mb-schedule-preview time {display:block;font-weight:500;font-variant-numeric:tabular-nums}
+      .mb-plans {padding-bottom:14px;border-bottom:var(--dpm-divider)}
+      .mb-plans-head,.mb-plan-list li,.mb-plan-actions,.mb-plan-summary {display:flex;align-items:center;gap:8px}
+      .mb-plans-head,.mb-plan-list li {justify-content:space-between}
+      .mb-plan-list li {min-width:0;padding:9px 0}
+      .mb-plan-list li+li {border-top:var(--dpm-divider)}
+      .mb-plan-list li:first-child {padding-top:0}
+      .mb-plan-list li:last-child {padding-bottom:0}
+      .mb-plan-info {min-width:0;overflow-wrap:anywhere}
+      .mb-plan-summary {flex-wrap:wrap;gap:4px 6px}
+      .mb-plan-name,.mb-plan-summary code {max-width:100%;overflow-wrap:anywhere;font-size:13px}
+      .mb-plan-summary code {font:12px ui-monospace,monospace}
+      .mb-plan-actions {flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:100%;gap:2px}
+      .dpm-backup .mb-plan-actions button {color:var(--mb-muted);background:transparent;border:0}
+      .dpm-backup .mb-plan-actions button[aria-current=true] {background:var(--dpm-soft);color:var(--dpm-ink)}
+      .mb-plan-next {font-variant-numeric:tabular-nums}
+      @container(max-width:390px){.mb-plan-list li {flex-wrap:wrap;gap:4px}.mb-plan-actions{margin-inline-start:auto}}
+      .dpm-backup fieldset {border:0;padding:0;margin:0;min-width:0}
+      .dpm-backup label,.dpm-backup code,.dpm-backup strong {overflow-wrap:anywhere;min-width:0}
+      .dpm-backup :is(input[type=password],input[type=text],input[type=number]){min-width:0;max-width:100%;border:var(--dpm-divider);
+        border-radius:var(--dpm-radius-sm);padding:7px 10px;background:var(--dpm-surface);color:var(--dpm-ink)}
+      @container(max-width:500px){.mb-workspace > [role=tabpanel]{padding:12px}.mb-modes{padding-inline:4px}}
+      @container(max-width:360px){.dpm-backup .mb-mode{flex-direction:column;gap:3px;padding:7px 3px;font-size:12px}
+        .mb-workspace > [role=tabpanel]{padding:10px}}
       .dpm-pane {padding-top:24px}
       .dpm-records-card {min-width:0}
       .dpm-records-toolbar {
@@ -696,13 +790,32 @@ export function loadMemoryClient(dictionaries) {
         .dpm-scope-select optgroup option {column-gap:calc(var(--check-gap) + 16px)}
         .dpm-scope-select option:checked {background:var(--dpm-soft);font-weight:600}
         .dpm-scope-select option:is(:hover,:focus-visible) {background:var(--dpm-hover)}
+        .mb-scope-select::picker(select) {position-area:block-end span-inline-start;justify-self:end;
+          box-shadow:0 2px 6px rgb(0 0 0 / .08);border-radius:var(--dpm-radius-sm)}
+        .mb-scope-select option:checked {font-weight:500}
       }
-      .dpm-preferences, .dpm-records-card {
+      .dpm-settings-group[data-page=memory], .dpm-records-card {
         border:var(--dpm-divider);border-radius:var(--dpm-radius);background:var(--dpm-surface);
       }
-      .dpm-preferences .dpm-setting-row {align-items:flex-start;padding:12px 16px}
-      .dpm-preferences .dpm-setting-row:first-child {border-radius:var(--dpm-radius) var(--dpm-radius) 0 0}
-      .dpm-preferences .dpm-setting-row:last-of-type {border:0;border-radius:0 0 var(--dpm-radius) var(--dpm-radius)}
+      .dpm-settings-head {display:flex;align-items:center;gap:8px;min-width:0;min-height:34px;margin-bottom:12px}
+      .dpm-settings-head h2 {font-size:15px;font-weight:600;line-height:22px}
+      .dpm-settings-head h2:focus {outline:none}
+      .dpm-settings-head button {
+        margin-inline-start:-6px;padding:4px 6px;background:transparent;color:var(--dsw-alias-label-secondary,var(--dpm-ink));font-weight:400
+      }
+      .dpm-settings-head button:focus-visible {outline:2px solid var(--dpm-ink);outline-offset:1px}
+      .dpm-settings-head button:hover {color:var(--dpm-ink)}
+      .dpm-settings-head svg {flex:none}
+      .dpm-settings-head > svg {color:var(--dpm-muted)}
+      .dpm-preferences .dpm-setting-row {align-items:flex-start;padding:12px 16px;border:0}
+      .dpm-preferences > .dpm-setting-row + .dpm-setting-row {border-top:var(--dpm-divider)}
+      .dpm-preferences button.dpm-setting-row {
+        display:flex;width:100%;align-items:center;justify-content:space-between;gap:16px;
+        text-align:start;background:transparent;border-radius:0 0 var(--dpm-radius) var(--dpm-radius)
+      }
+      .dpm-preferences button.dpm-setting-row:focus-visible {outline-color:var(--dpm-ink);outline-offset:-2px}
+      .dpm-preferences button.dpm-setting-row > svg {flex:none;color:var(--dsw-alias-label-secondary,var(--dpm-ink))}
+      .dpm-preferences .dpm-setting-state {padding:12px 16px}
       .dpm-preferences .dpm-setting-title {font-weight:600}
       .dpm-preferences .dpm-setting-desc {margin-top:2px;color:var(--dsw-alias-label-secondary,var(--dpm-muted))}
       .dpm-preferences .dpm-setting-row:has(.dpm-switch:disabled) .dpm-setting-title {color:var(--dpm-muted)}
@@ -824,7 +937,7 @@ export function loadMemoryClient(dictionaries) {
       .dpm-source-origin {display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 5px;color:var(--dpm-muted);font-size:12px}
       .dpm-manager .dpm-source-link {
         min-height:24px;padding:0;border-radius:3px;background:transparent;
-        color:var(--dsw-alias-link,LinkText);font-size:13px;font-weight:500;
+        color:var(--dpm-ink);font-size:13px;font-weight:500;
         text-decoration:underline;text-underline-offset:3px;
       }
       .dpm-source-link:hover {text-decoration-thickness:2px}
@@ -854,7 +967,7 @@ export function loadMemoryClient(dictionaries) {
         margin-block:12px;padding:10px;border:var(--dpm-divider);border-radius:var(--dpm-radius-sm);background:var(--dpm-soft)}
       .dpm-row-confirm p {flex:1 1 14rem}
       .dpm-row-confirm .dpm-actions {margin-inline-start:auto}
-      .dpm-row-confirm .dpm-danger {background:color-mix(in srgb,var(--dpm-danger) 9%,var(--dpm-surface))}
+      .dpm-row-confirm .dpm-danger {font-weight:600}
       .dpm-actions {display:flex;flex-wrap:wrap;align-items:center;gap:4px}
       .dpm-manager .dpm-tool {
         min-height:30px;padding:4px 6px;background:transparent;color:var(--dsw-alias-label-secondary, var(--dpm-muted));
@@ -878,7 +991,6 @@ export function loadMemoryClient(dictionaries) {
       }
       .dpm-row-menu button:focus-visible {outline-offset:-2px;background:var(--dpm-soft)}
       .dpm-row-menu hr {margin:3px 4px;border:0;border-block-start:var(--dpm-divider)}
-      .dpm-row-menu button[data-destructive] {color:var(--dpm-danger)}
       .dpm-extra, .dpm-editor {
         margin-top:10px;padding:12px;border-radius:var(--dpm-radius-sm);background:var(--dpm-soft);font-size:13px;
       }
@@ -890,6 +1002,7 @@ export function loadMemoryClient(dictionaries) {
       .dpm-manager fieldset {min-inline-size:0}
       .dpm-manager [data-memory-card] {display:grid;gap:8px;font-size:13px;line-height:20px;overflow-wrap:anywhere}
       .dpm-review-item, .dpm-review-fields {display:grid;gap:4px;min-width:0}
+      .dpm-manager [data-memory-card], .dpm-review-item {grid-template-columns:minmax(0,1fr)}
       .dpm-review-item + .dpm-review-item {border-block-start:var(--dpm-divider);padding-top:10px}
       .dpm-review-title {font-size:15px;font-weight:500;line-height:22px;white-space:pre-wrap}
       .dpm-review-title code {font:.9em ui-monospace,monospace;padding:1px 3px;border-radius:3px;background:var(--dpm-soft)}
@@ -1481,8 +1594,8 @@ export function loadMemoryClient(dictionaries) {
     }
     const shortcutKey = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
       ? '⌘K' : 'Ctrl K'
-    function SettingRow({ as = 'div', title, description, descriptionId, note, saving, children }) {
-      return h(as, { className: 'dpm-setting-row' },
+    function SettingRow({ as = 'div', rowRef, title, description, descriptionId, note, saving, children, ...props }) {
+      return h(as, { ...props, ref:rowRef, className: 'dpm-setting-row' },
         h('span', { className: 'dpm-setting-copy' },
           h('span', { className: 'dpm-setting-title' }, title,
             saving && h('small', { className: 'dpm-setting-saving' }, t('settings.saving'))),
@@ -1503,7 +1616,7 @@ export function loadMemoryClient(dictionaries) {
       duplicate: 'consolidation.duplicate', distinct: 'consolidation.distinct',
       stale: 'consolidation.stale', failed: 'consolidation.failed',
     }
-    function ProfileSwitches({ ctl }) {
+    function ProfilePreferences({ ctl, children }) {
       const settings = useSyncExternalStore(ctl.subscribe, ctl.getSnapshot)
       const state = settings.consolidation
       const [pending, setPending] = useState(null)
@@ -1528,9 +1641,10 @@ export function loadMemoryClient(dictionaries) {
           setPending(null)
         }
       }
-      if (!settings.ready) return settings.error
-        ? h('p', { role: 'alert' }, settings.error)
-        : h('p', { className: 'dpm-muted', role: 'status' }, t('settings.loading'))
+      const groupProps = { className:'dpm-preferences', role:'group', 'aria-label':t('settings.group'), 'aria-busy':Boolean(pending) }
+      if (!settings.ready) return h('div', groupProps,
+        h('p', { className:'dpm-setting-state dpm-muted', role:settings.error ? 'alert' : 'status' },
+          settings.error || t('settings.loading')), children)
       const savingMemory = pending?.method === 'set-memory-enabled'
       const savingReview = pending?.method === 'set-consolidation'
       const memoryEnabled = savingMemory ? pending.enabled : settings.memoryEnabled
@@ -1547,13 +1661,14 @@ export function loadMemoryClient(dictionaries) {
       }
       const description = memoryEnabled ? t('consolidation.description')
         : t(reviewEnabled ? 'consolidation.paused' : 'consolidation.enableFirst')
-      return h('div', { className: 'dpm-preferences', role: 'group', 'aria-label': t('settings.group'), 'aria-busy': Boolean(pending) },
+      return h('div', groupProps,
         h(SettingSwitch, { title: t('settings.enable'), description: t(memoryEnabled ? 'settings.description' : 'settings.off'),
           checked: memoryEnabled, disabled: settings.readOnly, busy: Boolean(pending), saving: savingMemory,
           onChange: enabled => change('set-memory-enabled', enabled) }),
         h(SettingSwitch, { title: t('consolidation.title'), description, note, checked: reviewEnabled,
           disabled: settings.readOnly || !memoryEnabled, busy: Boolean(pending), saving: savingReview,
           onChange: enabled => change('set-consolidation', enabled) }),
+        children,
         settings.readOnly && h('p', { className: 'dpm-setting-feedback' }, t('settings.readOnly')),
         error && h('p', { className: 'dpm-setting-feedback', role: 'alert' }, t('settings.saveFailed', {
           setting: t(error.method === 'set-memory-enabled' ? 'settings.enable' : 'consolidation.title'), reason: uiError(error.cause),
@@ -1772,6 +1887,11 @@ export function loadMemoryClient(dictionaries) {
     function folderName(path) {
       return path?.split(/[/\\]/).filter(Boolean).pop() || path
     }
+    function onPickerKeyDown(event) {
+      // Escape should dismiss an open native picker before it reaches the settings dialog.
+      if (event.key === 'Escape' && CSS.supports('selector(select:open)') && event.currentTarget.matches(':open'))
+        event.stopPropagation()
+    }
     // The host checks session visibility before returning a directory. Resolve only
     // while the settings page is mounted, in small batches, and abort on exit.
     function useDirectory(choices, controllerFor, retry) {
@@ -1845,9 +1965,8 @@ export function loadMemoryClient(dictionaries) {
         }
       }
       const roots = [...projects.keys()].sort((a, b) => folderName(a).localeCompare(folderName(b)) || a.localeCompare(b))
-      const nameCounts = new Map()
-      for (const root of roots) nameCounts.set(folderName(root), (nameCounts.get(folderName(root)) || 0) + 1)
-      const projectName = root => nameCounts.get(folderName(root)) > 1 ? root : folderName(root)
+      const names = directoryLabels(roots)
+      const projectName = root => names.get(root) || folderName(root)
       function representative(group) {
         const ctx = group[0].context
         const id = preferredSessions.current.get(ctx.projectKey || ctx.root)
@@ -1865,11 +1984,7 @@ export function loadMemoryClient(dictionaries) {
       const scopePicker = h('span', { className: 'dpm-picker' }, memoryIcon(name),
         h('select', { className: 'dpm-scope-select', 'aria-label': t('scope'), title: selectedRoot || t('scope.' + name),
           value: selectedRoot || (scope === 'all' ? 'all' : ''),
-          onKeyDown: event => {
-            // Give an open native picker the first Escape before the settings dialog.
-            if (event.key === 'Escape' && CSS.supports('selector(select:open)') && event.currentTarget.matches(':open'))
-              event.stopPropagation()
-          },
+          onKeyDown: onPickerKeyDown,
           onChange: event => {
             const value = event.target.value
             if (projects.has(value)) chooseSession(value, representative(projects.get(value)).session.id)
@@ -1882,7 +1997,7 @@ export function loadMemoryClient(dictionaries) {
           (roots.length > 0 || selectedRoot) && h('optgroup', { label: projectHeading, 'aria-label': projectHeading },
             h('legend', { 'aria-hidden': true }, projectHeading),
             selectedRoot && !projects.has(selectedRoot) && h('option', { value: selectedRoot, disabled: true }, selectedRoot),
-            roots.map(root => h('option', { key: root, value: root }, projectName(root))))))
+            roots.map(root => h('option', { key: root, value: root, title: root }, projectName(root))))))
 
       const scopeChanged = scope === 'project' && (selectedRoot !== context?.root || selected.sessionId !== chosen.id
         || selected.projectKey !== context?.projectKey)
@@ -1965,17 +2080,1022 @@ export function loadMemoryClient(dictionaries) {
               onClick: clearSearch }, memoryIcon('close')))),
         content)
     }
+    const personalProject = { sessionId: '', projectKey: 'profile:personal', root: '' }
+    const backupTarget = ({ sessionId, projectKey, root }) => ({ sessionId, projectKey, root })
+    const targetName = target => target.projectKey === personalProject.projectKey ? t('scope.global') : target.root
+    const backupDate = at => new Date(at).toLocaleString(document.documentElement.lang)
+    const backupButton = (key, onClick, disabled, primary = false) => h('button', {
+      type: 'button', disabled, className: primary ? 'dpm-primary' : undefined, onClick,
+    }, t('backup.' + key))
+
+    // A closed or rebound panel must not display the previous project's async results.
+    function useBackupTask() {
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const active = React.useRef(null)
+      useEffect(() => () => { active.current?.abort(); active.current = null }, [])
+      async function run(work, accept) {
+        if (active.current) return
+        const abort = new AbortController()
+        active.current = abort
+        setBusy(true)
+        setError('')
+        try {
+          const data = await work(abort.signal)
+          if (!abort.signal.aborted) accept(data)
+        } catch (cause) {
+          if (!abort.signal.aborted) setError(uiError(cause))
+        } finally {
+          if (active.current === abort) { active.current = null; setBusy(false) }
+        }
+      }
+      return { busy, error, run, resetError: () => setError('') }
+    }
+    function BackupFeedback({ task }) {
+      return task.error ? h('p', { role: 'alert' }, task.error) :
+        task.busy ? h('p', { className: 'dpm-meta', role: 'status' }, t('backup.working')) : null
+    }
+    function SnapshotDialog({ title, children, onCancel, busy, returnFocus }) {
+      const titleId = React.useId()
+      const dialog = React.useRef(null)
+      const fallback = React.useRef(null)
+      const backdropPress = React.useRef(false)
+      fallback.current = returnFocus
+      React.useLayoutEffect(() => {
+        const node = dialog.current
+        const owner = node.ownerDocument
+        const trigger = owner.activeElement
+        node.showModal()
+        node.querySelector('[data-autofocus=true]')?.focus()
+        return () => {
+          node.close()
+          // Deletion removes the row and its trigger in this same React commit.
+          queueMicrotask(() => {
+            if (owner.activeElement !== owner.body && owner.activeElement?.isConnected) return
+            const replacement = typeof fallback.current === 'function' ? fallback.current() : fallback.current?.current
+            const next = trigger?.isConnected && !trigger.disabled && trigger !== owner.body ? trigger : replacement
+            next?.focus()
+          })
+        }
+      }, [])
+      function outside(e) {
+        if (e.target !== e.currentTarget) return false
+        const rect = e.currentTarget.getBoundingClientRect()
+        return e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom
+      }
+      function dialogKey(e) {
+        if (e.key === 'Escape') e.stopPropagation()
+        if (e.key !== 'Tab' || e.defaultPrevented) return
+        const controls = [...dialog.current.querySelectorAll('button:enabled, select:enabled, input:enabled, [tabindex="0"]')]
+          .filter(node => !node.closest('select button') && node.getClientRects().length)
+        const first = controls[0]
+        const last = controls[controls.length - 1]
+        if (!first || (e.shiftKey ? e.target === first : e.target === last)) {
+          e.preventDefault()
+          const next = e.shiftKey ? last : first
+          next?.focus()
+        }
+      }
+      return h('dialog', {className:'mb-dialog', ref:dialog, 'aria-labelledby':titleId,
+        onCancel:e => { e.preventDefault(); e.stopPropagation(); if (!busy) onCancel() },
+        onKeyDown:dialogKey,
+        onPointerDown:e => { backdropPress.current = outside(e) },
+        onClick:e => { if (!busy && backdropPress.current && outside(e)) onCancel() }},
+        h('h3', {id:titleId}, title), children)
+    }
+    function SnapshotSchedules({ settings, targets, initialTarget, visible, scheduleVersion, activePlanId, onViewHistory }) {
+      const [catalog, setCatalog] = useState(null)
+      const [refresh, setRefresh] = useState(0)
+      const [dialog, setDialog] = useState(null)
+      const [notice, setNotice] = useState(null)
+      const task = useBackupTask()
+      const addButton = React.useRef(null)
+      const heading = React.useRef(null)
+      useEffect(() => {
+        if (!visible) return
+        const abort = new AbortController()
+        async function list() {
+          const plans = new Map()
+          const available = new Set()
+          const errors = new Set()
+          let timeZone
+          // The parent remounts on a scope or permission change. A failed batch
+          // must not allow creating plans in scopes whose status is unknown.
+          for (let i = 0; i < targets.length && !abort.signal.aborted; i += 256) {
+            const batch = targets.slice(i, i + 256)
+            try {
+              const result = await settings.call('backup-schedule-list', {
+                targets:batch.map(backupTarget), ...(i === 0 ? {includeSaved:true} : {}),
+              }, abort.signal)
+              const unavailable = new Set(result.unavailable)
+              if (unavailable.size) errors.add(t('backup.schedule.unavailable'))
+              for (const target of batch) if (!unavailable.has(target.projectKey)) available.add(target.projectKey)
+              for (const plan of result.schedules) {
+                // The first batch can rediscover a saved scope using its original session.
+                // A later batch can resolve the same project through a writable one.
+                const earlier = plans.get(plan.projectKey)
+                if (!earlier || !plan.target.readOnly) plans.set(plan.projectKey, plan)
+              }
+              timeZone = result.timeZone
+            } catch (cause) {
+              if (!abort.signal.aborted) errors.add(uiError(cause))
+            }
+          }
+          if (!abort.signal.aborted) setCatalog({plans, available, errors:[...errors], timeZone})
+        }
+        void list()
+        return () => abort.abort()
+      }, [settings, visible, scheduleVersion, refresh])
+      const active = [...(catalog?.plans.values() || [])].sort((a,b) => a.nextAt - b.nextAt)
+      const names = directoryLabels([...new Set([...targets.map(p => p.root), ...active.map(p => p.target.root)])])
+      const scopeName = target => names.get(target.root) || targetName(target)
+      const candidates = targets.filter(target => !target.readOnly && catalog?.available.has(target.projectKey) && !catalog.plans.has(target.projectKey))
+      function open(mode, target) {
+        task.resetError()
+        setNotice(null)
+        setDialog({mode, target, choices:mode === 'create' ? candidates : [target], plan:catalog.plans.get(target.projectKey)})
+      }
+      function change(target, frequency, expression) {
+        const previous = dialog.plan
+        const expected = {frequency:previous?.frequency || 'off'}
+        if (previous?.frequency === 'cron') expected.expression = previous.expression
+        task.run(async signal => {
+          try {
+            return await settings.call('backup-schedule-set', {target:backupTarget(target), expected, frequency,
+              ...(frequency === 'cron' ? {expression} : {})}, signal)
+          } catch (cause) {
+            if (signal.aborted || cause.code !== 'schedule_changed') throw cause
+            setDialog(null)
+            setNotice({error:true, text:uiError(cause)})
+            setRefresh(n => n + 1)
+            return null
+          }
+        }, result => {
+          if (!result) return
+          setCatalog(current => {
+            const plans = new Map(current.plans)
+            if (frequency === 'off') plans.delete(target.projectKey)
+            else plans.set(target.projectKey, {...result, planId:previous?.planId, projectKey:target.projectKey, target})
+            return {...current, plans}
+          })
+          setDialog(null)
+          setNotice({text:t(frequency === 'off' ? 'backup.schedule.deleted' : 'backup.schedule.saved')})
+          setRefresh(n => n + 1)
+        })
+      }
+      const returnFocus = () => addButton.current?.disabled ? heading.current : addButton.current
+      return h('section', {className:'mb-section mb-plans', 'aria-label':t('backup.schedule.title')},
+        h('div', {className:'mb-plans-head'},
+          h('h4', {className:'mb-title', tabIndex:-1, ref:heading}, t('backup.schedule.title')),
+          h('button', {type:'button', ref:addButton, className:'mb-button', disabled:!candidates.length,
+            onClick:() => open('create', candidates.find(p => p.projectKey === initialTarget?.projectKey) || candidates[0])},
+          backupIcon('calendar', 15), t('backup.schedule.create'))),
+        !catalog && h('p', {className:'mb-hint', role:'status'}, t('loading')),
+        catalog?.errors.length > 0 && h('p', {role:'alert'}, catalog.errors.join(' '), ' ',
+          backupButton('refresh', () => setRefresh(n => n + 1))),
+        catalog && !active.length && !catalog.errors.length && h('p', {className:'mb-hint'}, t('backup.schedule.empty')),
+        active.length > 0 && h('ul', {className:'mb-plan-list'}, active.map(plan => {
+          const target = plan.target
+          const key = target.projectKey
+          const date = new Date(plan.nextAt)
+          return h('li', {key, 'data-plan-scope':key},
+            h('div', {className:'mb-plan-info'},
+              h('div', {className:'mb-plan-summary'}, backupIcon(target.root ? 'folder' : 'user', 15),
+                h('strong', {className:'mb-plan-name', title:target.root || undefined}, scopeName(target)),
+                plan.frequency === 'cron' ? h('code', {dir:'ltr', title:plan.expression}, plan.expression) :
+                  h('span', {className:'mb-caption'}, t('backup.schedule.' + plan.frequency)),
+                target.readOnly && h('span', {className:'mb-caption'}, t('scope.readOnly'))),
+              h('div', {className:'mb-hint mb-plan-next'}, t('backup.schedule.next'), ' ',
+                h('time', {dateTime:date.toISOString()}, scheduleDate(date, catalog.timeZone)), ' · ', catalog.timeZone)),
+            h('div', {className:'mb-plan-actions'},
+              h('button', {type:'button', className:'mb-button', disabled:!plan.planId,
+                'aria-current':activePlanId && activePlanId === plan.planId ? 'true' : undefined,
+                onClick:event => onViewHistory(plan, scopeName(target), event.currentTarget)}, t('backup.schedule.history')),
+              ['edit','remove'].map(mode =>
+                h('button', {key:mode, type:'button', className:'mb-button', disabled:target.readOnly,
+                  onClick:() => open(mode, target)}, t('backup.schedule.' + mode)))))
+        })),
+        notice && h('p', {className:'mb-hint', role:notice.error ? 'alert' : 'status'}, notice.text),
+        dialog?.mode === 'remove' ? h(SnapshotDialog, {title:t('backup.schedule.deleteTitle'), busy:task.busy,
+          onCancel:() => setDialog(null), returnFocus},
+          h('p', null, t('backup.schedule.deleteHint', {name:scopeName(dialog.target)})),
+          h(BackupFeedback, {task}),
+          h('div', {className:'mb-dialog-actions'},
+            h('button', {type:'button', className:'mb-button', 'data-autofocus':true, disabled:task.busy,
+              onClick:() => setDialog(null)}, t('backup.cancel')),
+            h('button', {type:'button', className:'mb-button mb-primary', disabled:task.busy,
+              onClick:() => change(dialog.target, 'off')}, t('backup.schedule.remove')))) :
+          dialog && h(SnapshotScheduleDialog, {settings, targets:dialog.choices, initialTarget:dialog.target,
+            plan:dialog.plan, timeZone:catalog.timeZone, task, change, close:() => setDialog(null), returnFocus}))
+    }
+    function scheduleDate(date, timeZone) {
+      // A remote host can have a newer timezone database than the browser.
+      try {
+        return date.toLocaleString(document.documentElement.lang, {timeZone, dateStyle:'medium', timeStyle:'short'})
+      } catch (cause) {
+        if (!(cause instanceof RangeError)) throw cause
+        return date.toISOString()
+      }
+    }
+    function SnapshotScheduleDialog({ settings, targets, initialTarget, plan, timeZone:hostZone, task, change, close, returnFocus }) {
+      const cronId = React.useId()
+      const [scope, setScope] = useState(initialTarget.projectKey)
+      const [frequency, setFrequency] = useState(plan?.frequency || 'daily')
+      const [expression, setExpression] = useState(plan?.expression || '')
+      const [preview, setPreview] = useState(null)
+      const [previewRetry, setPreviewRetry] = useState(0)
+      const target = targets.find(p => p.projectKey === scope)
+      const names = directoryLabels(targets.map(p => p.root))
+      const custom = frequency === 'cron'
+      const cron = custom ? expression : ''
+      const comparable = text => text.trim().replace(/\s+/g, ' ').toUpperCase()
+      const changed = frequency !== plan?.frequency || (custom && comparable(cron) !== comparable(plan.expression))
+      const previewKey = JSON.stringify([scope, frequency, cron])
+      const needsPreview = changed && (!custom || !!cron.trim())
+      const currentPreview = changed ? (preview?.key === previewKey ? preview : null) : plan
+      const canSave = changed && !task.busy && !!currentPreview?.nextAt
+      useEffect(() => {
+        if (!needsPreview) return
+        const abort = new AbortController()
+        const timer = setTimeout(async () => {
+          try {
+            const result = await settings.call('backup-schedule-preview', {
+              target:backupTarget(target), frequency, ...(custom ? {expression:cron} : {}),
+            }, abort.signal)
+            if (!abort.signal.aborted) setPreview({...result, key:previewKey})
+          } catch (cause) {
+            if (!abort.signal.aborted) setPreview({key:previewKey, error:uiError(cause), invalid:cause.code === 'invalid_cron'})
+          }
+        }, custom ? 240 : 0)
+        return () => { clearTimeout(timer); abort.abort() }
+      }, [settings, needsPreview, previewKey, previewRetry])
+      function resetPreview() {
+        setPreview(null)
+        task.resetError()
+      }
+      function picker(label, value, options, onChange, disabled) {
+        return h('label', {className:'mb-field'}, t(label), h('span', {className:'dpm-picker'},
+          h('select', {value, 'aria-label':t(label), onChange:e => onChange(e.target.value), disabled, onKeyDown:onPickerKeyDown},
+            h('button', {type:'button', 'aria-hidden':true}, h('selectedcontent')), options)))
+      }
+      function save(e) {
+        e.preventDefault()
+        if (canSave) change(target, frequency, cron)
+      }
+      const timeZone = currentPreview?.timeZone || hostZone
+      const nextTime = currentPreview?.nextAt ? new Date(currentPreview.nextAt) : null
+      return h(SnapshotDialog, {title:t(plan ? 'backup.schedule.editTitle' : 'backup.schedule.create'), onCancel:close, busy:task.busy, returnFocus}, h('form', {onSubmit:save},
+        h('div', {className:'mb-schedule-fields'},
+          picker('backup.schedule.scope', scope, targets.map(p =>
+            h('option', {key:p.projectKey, value:p.projectKey, title:targetName(p)}, names.get(p.root) || targetName(p))),
+          key => { setScope(key); resetPreview() }, task.busy || !!plan),
+          picker('backup.schedule.frequency', frequency, ['hourly','daily','weekly','cron'].map(f =>
+            h('option', {key:f, value:f}, t('backup.schedule.' + f))), f => { setFrequency(f); resetPreview() }, task.busy),
+          custom && h('div', {className:'mb-schedule-cron'},
+            h('label', {className:'mb-field'}, t('backup.schedule.expression'), h('input', {type:'text', value:expression,
+              dir:'ltr', spellCheck:false, autoCapitalize:'off', autoComplete:'off', placeholder:'* * * * *',
+              disabled:target.readOnly || task.busy, 'aria-invalid':currentPreview?.invalid || undefined,
+              'aria-describedby':cronId + 'hint' + (currentPreview?.invalid ? ' ' + cronId + 'error' : ''),
+              onChange:e => { setExpression(e.target.value); resetPreview() }})),
+            h('div', {className:'mb-hint', id:cronId+'hint'}, t('backup.schedule.fields'),
+              h('div', null, h('code', {dir:'ltr'}, '0 9 * * 1-5'), ' · ', t('backup.schedule.example')))),
+          h('div', {className:'mb-schedule-preview'},
+            h('div', {className:'mb-hint'}, t('backup.schedule.next'), ' · ', t('backup.schedule.zone', {zone:timeZone})),
+            nextTime ? h('time', {role:'status', dateTime:nextTime.toISOString()}, scheduleDate(nextTime, timeZone)) :
+              currentPreview?.error ? h('p', {id:cronId+'error', role:'alert'}, currentPreview.error,
+                !currentPreview.invalid && backupButton('refresh', () => { setPreview(null); setPreviewRetry(n => n + 1) })) :
+                h('p', {className:'mb-hint', role:'status'}, t(custom && !cron.trim() ? 'backup.schedule.enter' : 'loading'))),
+          h('p', {className:'mb-hint'}, t('backup.schedule.hint')),
+          h(BackupFeedback, {task})),
+        h('div', {className:'mb-dialog-actions'},
+          h('button', {type:'button', className:'mb-button', onClick:close, disabled:task.busy}, t('backup.cancel')),
+          h('button', {type:'submit', className:'mb-button mb-primary', disabled:!canSave}, t('backup.schedule.save')))))
+    }
+    const backupLocalCss = `
+      .mb-local,.mb-export {display:grid;gap:16px;min-width:0}
+      .mb-history-title,.mb-project-head,.mb-password-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+      .mb-selected-count {color:var(--mb-muted);font-size:12px;font-variant-numeric:tabular-nums}
+      .dpm-backup .mb-project-head button,.dpm-backup .mb-password-head button {background:transparent;color:var(--mb-muted);padding-inline:5px;font-size:12px}
+      .dpm-backup .mb-project-head button:hover,.dpm-backup .mb-password-head button:hover {background:var(--dpm-soft);color:var(--dpm-ink)}
+      .mb-local,.dpm-backup .mb-history {grid-template-columns:minmax(0,1fr)}
+      .dpm-backup .mb-history {gap:0}
+      .mb-history-title {padding:0 0 12px;border-bottom:var(--dpm-divider)}
+      .mb-history-title>div {display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%}
+      .mb-history-title .mb-history-heading {flex-wrap:nowrap}
+      .mb-history-title .mb-title {flex:none;margin-inline-end:6px;white-space:nowrap}
+      .mb-history-heading .dpm-picker {flex:0 1 auto;max-width:min(12rem,100%)}
+      .mb-history-heading .dpm-picker select {height:30px;padding-inline-start:9px;background:var(--dpm-soft);border-color:transparent;box-shadow:none}
+      .mb-history-title .mb-history-actions {margin-inline-start:auto;gap:8px}
+      .dpm-backup .mb-iconaction,.dpm-backup .mb-history-restore {min-height:30px;background:transparent;border-color:transparent;color:var(--mb-muted)}
+      .dpm-backup .mb-iconaction {min-width:30px;padding:5px}
+      .dpm-backup .mb-history-restore {padding-inline:8px}
+      .dpm-backup :is(.mb-iconaction,.mb-history-restore):enabled:hover {background:var(--dpm-soft);color:var(--dpm-ink)}
+      .dpm-backup .mb-history-item {display:flex;align-items:center;gap:4px 10px;padding:12px 0;border-bottom:var(--dpm-divider)}
+      .mb-history .dpm-backup-list {min-width:0}
+      .mb-history-item .mb-history-details {min-width:0;flex:1}
+      .dpm-backup .mb-history-details>summary {display:flex;align-items:center;gap:7px;max-width:100%;width:fit-content;border-radius:4px;text-align:start;cursor:pointer;list-style:none}
+      .mb-history-details>summary::-webkit-details-marker {display:none}
+      .mb-history-details>summary>svg {color:var(--mb-muted)}
+      .mb-history-details[open]>summary>svg {transform:rotate(90deg)}
+      .mb-history-copy {min-width:0}
+      .mb-history-details time,.mb-project-copy strong {display:block;font-size:13px;font-weight:550}
+      .mb-history-details time {font-variant-numeric:tabular-nums}
+      .mb-history-stamp {display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
+      .mb-history-origin {padding:0 5px;border:var(--dpm-divider);border-radius:4px;color:var(--mb-muted);font-size:11px;line-height:17px;white-space:nowrap}
+      .mb-history-plan {font-size:12px;color:var(--mb-muted);overflow-wrap:anywhere}
+      .mb-history-title .mb-title:has(.mb-history-plan) {flex:0 1 auto;white-space:normal}
+      .mb-history-heading h4:focus-visible {outline:1.5px solid var(--mb-focus);outline-offset:2px;border-radius:3px}
+      .mb-history-notice {position:sticky;top:4px;z-index:1;align-self:start}
+      .mb-history-notice[data-active] {display:flex;align-items:center;gap:8px;margin-block:8px;padding:4px 6px 4px 10px;
+        background:var(--dpm-surface);border:var(--dpm-divider);border-radius:var(--dpm-radius-sm);font-size:13px;color:var(--dpm-ink)}
+      .mb-history-notice>svg {flex:none}
+      .mb-history-notice button {margin-inline-start:auto}
+      .mb-history-meta {display:flex;align-items:baseline;flex-wrap:wrap;gap:0 6px;font-size:12px;line-height:1.5;color:var(--mb-muted)}
+      .mb-history-size {white-space:nowrap;font-variant-numeric:tabular-nums}
+      .mb-history-size::before {content:"·";margin-inline:0 6px}
+      .mb-history-scope {display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%}
+      .mb-history-scope>span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .mb-history-item>.mb-toolbar {gap:1px;flex-wrap:nowrap}
+      .mb-history-more {display:grid;gap:3px;padding:5px 0 0 20px;color:var(--mb-muted);font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+      .mb-history-id code {font-size:inherit}
+      .mb-snapshot-empty {display:flex;align-items:center;justify-content:center;gap:8px;padding:30px 8px;color:var(--mb-muted);font-size:13px}
+      .mb-history-progress,.mb-history-errors,.mb-history-pages {padding:12px 0}
+      .mb-history-pages {text-align:center}
+      .mb-snapshot-facts {display:grid;gap:4px;margin-top:12px;padding:10px 12px;border:var(--dpm-divider);border-radius:var(--dpm-radius-sm);font-size:13px}
+      .mb-snapshot-facts .mb-history-scope {font-weight:500}
+      .mb-snapshot-facts .mb-history-scope>span {white-space:normal;overflow-wrap:anywhere}
+      .mb-snapshot-facts .mb-hint,.mb-dialog-path {overflow-wrap:anywhere}
+      .mb-snapshot-scope {min-width:0}
+      .mb-snapshot-scope>.dpm-picker {width:100%;max-width:100%}
+      .mb-snapshot-scope select {width:100%}
+      @container (max-width:440px) {
+        .mb-history-title {align-items:start;gap:8px}
+        .mb-history-title .mb-history-actions {margin-inline-start:0}
+        .mb-history-item>.mb-toolbar {align-self:start}
+      }
+      .mb-export .mb-section {gap:8px}
+      .mb-export .mb-project-head button,.mb-export .mb-password-head button {border-color:transparent}
+      .mb-project-list {border-block:var(--dpm-divider)}
+      .dpm-backup .mb-project-option {display:flex;align-items:center;gap:9px;padding:9px 8px 9px 4px;min-height:48px;cursor:pointer}
+      .mb-project-option+.mb-project-option {border-top:var(--dpm-divider)}
+      @media (hover:hover){.mb-project-option:hover:has(input:enabled) {background:var(--dpm-soft)}}
+      .mb-project-option[data-checked=true] .mb-iconbox {color:var(--dpm-ink)}
+      .mb-project-option:has(input:disabled) {cursor:default}
+      .mb-project-option[data-disabled=true] {opacity:.65}
+      .mb-project-copy {flex:1;min-width:0;overflow-wrap:anywhere}
+      .mb-project-copy .mb-hint {display:block;line-height:1.4}
+      .mb-export input[type=checkbox] {accent-color:var(--dpm-primary);flex:none;width:15px;height:15px;margin:0}
+      .mb-password-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:10px}
+      .mb-password-grid label {display:grid;gap:5px;font-size:12px;color:var(--mb-muted)}
+      .dpm-backup .mb-password-grid input {width:100%;max-width:none}
+      .mb-export-success {display:grid;gap:2px}
+      @container (max-width:400px) {.mb-password-grid {grid-template-columns:1fr}}
+    `
+    function LocalSnapshots({ settings, targets, currentTarget, visible, snapshotVersion, scheduleVersion }) {
+      const [filter, setFilter] = useState('')
+      const [plan, setPlan] = useState(null)
+      const heading = React.useRef(null)
+      const historyButton = React.useRef(null)
+      const initialTarget = targets.find(target => target.projectKey === filter) || currentTarget
+      function viewHistory(schedule, name, button) {
+        historyButton.current = button
+        setPlan({id:schedule.planId, target:schedule.target, name})
+      }
+      React.useLayoutEffect(() => {
+        if (plan) {
+          heading.current?.focus({preventScroll:true})
+          heading.current?.scrollIntoView({block:'nearest'})
+        } else if (historyButton.current) {
+          const nextFocus = historyButton.current.isConnected ? historyButton.current : heading.current
+          historyButton.current = null
+          nextFocus?.focus()
+        }
+      }, [plan])
+      return h('div', {className:'mb-local'},
+        h('style', null, backupLocalCss),
+        h(SnapshotSchedules, {settings, targets, initialTarget, visible, scheduleVersion, activePlanId:plan?.id, onViewHistory:viewHistory}),
+        h(SnapshotHistory, {key:plan?.id || 'all', settings, targets:plan ? [plan.target] : targets, currentTarget, visible,
+          snapshotVersion, filter:plan ? plan.target.projectKey : filter, setFilter, heading, plan,
+          showAll:() => { setFilter(''); setPlan(null) }}))
+    }
+    function SnapshotHistory({settings, targets, currentTarget, visible, snapshotVersion, filter, setFilter, heading, plan, showAll}) {
+      const task = useBackupTask()
+      const [history, setHistory] = useState([])
+      const [refresh, setRefresh] = useState(0)
+      const [loadedRefresh, setLoadedRefresh] = useState(-1)
+      const loading = loadedRefresh !== refresh
+      const pageSize = 20
+      const [limit, setLimit] = useState(pageSize)
+      const [dialog, setDialog] = useState(null)
+      const [message, setMessage] = useState('')
+      const createButton = React.useRef(null)
+      // The parent remounts this panel when the authorized catalog (including write access) changes.
+      useEffect(() => {
+        if (!visible || task.busy) return
+        const abort = new AbortController()
+        async function load() {
+          const groups = []
+          for (let start = 0; start < targets.length && !abort.signal.aborted; start += 4) {
+            const batch = await Promise.all(targets.slice(start, start + 4).map(async target => {
+              try {
+                const result = await settings.call('backup-list', {target:backupTarget(target), planId:plan?.id}, abort.signal)
+                return { target, snapshots: result.snapshots }
+              } catch (cause) {
+                return { target, snapshots: [], error: uiError(cause) }
+              }
+            }))
+            groups.push(...batch)
+          }
+          if (!abort.signal.aborted) {
+            setHistory(groups)
+            setLoadedRefresh(refresh)
+          }
+        }
+        // Coalesce notifications from one scheduler tick. Background refreshes keep
+        // the current rows and their controls interactive. A mutation aborts a stale read.
+        const timer = loading ? undefined : setTimeout(load, 120)
+        if (loading) void load()
+        return () => { clearTimeout(timer); abort.abort() }
+      }, [settings, visible, refresh, snapshotVersion, task.busy])
+      const names = directoryLabels(targets.map(target => target.root))
+      const filtered = targets.find(target => target.projectKey === filter)
+      const isGlobal = target => target.projectKey === personalProject.projectKey
+      const shortName = target => plan?.name || names.get(target.root) || targetName(target)
+      const scopeLabel = target => isGlobal(target) ? t('backup.history.global') : t('backup.history.project', { name: shortName(target) })
+      function snapshotSize(bytes) {
+        if (!Number.isSafeInteger(bytes) || bytes < 0) return null
+        const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+        let unit = 0, value = bytes
+        while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++ }
+        const lang = document.documentElement.lang || undefined
+        const exact = bytes.toLocaleString(lang)
+        const formatted = value.toLocaleString(lang, {maximumFractionDigits:1}) + ' ' + units[unit]
+        return h('span', {className:'mb-history-size', 'data-bytes':bytes, title:t('backup.history.contentSize', {bytes:exact})}, formatted)
+      }
+      const snapshotScope = target => h('span', { className: 'mb-history-scope', title: target.root || undefined },
+        backupIcon(isGlobal(target) ? 'user' : 'folder', 13), h('span', null, scopeLabel(target)))
+      const rows = React.useMemo(() => history
+        .filter(group => !filter || group.target.projectKey === filter)
+        .flatMap(group => group.snapshots.map(snapshot => ({ target: group.target, snapshot })))
+        .sort((a, b) => b.snapshot.created - a.snapshot.created), [history, filter])
+      const failures = history.filter(group => group.error && (!filter || group.target.projectKey === filter))
+      const writable = targets.filter(target => !target.readOnly)
+      const disabled = loading || task.busy
+      function invoke(op, target, snapshot) {
+        if (disabled || !target || target.readOnly) return
+        setMessage('')
+        task.run(signal => settings.call('backup-' + op, {target:backupTarget(target), planId:plan?.id, ...(snapshot ? {id:snapshot.id} : {})}, signal), result => {
+          setHistory(groups => groups.map(group => group.target.projectKey === target.projectKey
+            ? { target, snapshots: result.snapshots } : group))
+          setDialog(null)
+          setMessage(op === 'restore' ? t('backup.restored', result) : t(op === 'create' ? 'backup.created' : 'backup.deleted'))
+        })
+      }
+      function ask(op, target, snapshot, trigger) {
+        setMessage('')
+        task.resetError()
+        setDialog({ op, target, snapshot, trigger })
+      }
+      function chooseScope(value) {
+        setFilter(value)
+        setLimit(pageSize)
+        setMessage('')
+        task.resetError()
+      }
+      function scopePicker(value, onChange, all, busy = false) {
+        const name = targets.find(target => target.projectKey === value)
+        const options = all ? targets : writable
+        return h('span', { className: 'dpm-picker' }, h('select', { value, disabled: busy,
+          className: 'dpm-scope-select mb-scope-select', 'aria-label': t('backup.scope'),
+          title: name ? targetName(name) : t('backup.history.all'), onKeyDown: onPickerKeyDown,
+          onChange: event => onChange(event.target.value) },
+          h('button', { type: 'button', 'aria-hidden': true }, h('selectedcontent')),
+          all && h('option', { value: '' }, t('backup.history.all')),
+          options.map(target => h('option', { key: target.projectKey, value: target.projectKey, title: targetName(target) }, shortName(target)))))
+      }
+      function showDialog() {
+        if (!dialog || !visible) return null
+        const { op, target, snapshot, trigger } = dialog
+        return h(SnapshotDialog, { title: t('backup.' + op), onCancel: () => setDialog(null), busy: task.busy,
+          returnFocus: () => trigger?.isConnected ? trigger : (createButton.current || heading.current) },
+          op === 'create'
+            ? h('label', { className: 'mb-field mb-snapshot-scope' }, t('backup.scope'),
+              scopePicker(target.projectKey, key => setDialog({ ...dialog, target: writable.find(item => item.projectKey === key) }), false, task.busy),
+              target.root && h('span', { className: 'mb-hint mb-dialog-path' }, target.root))
+            : h(React.Fragment, null, h('p', null, t('backup.confirm.' + op)),
+              h('div', { className: 'mb-snapshot-facts' }, snapshotScope(target),
+                target.root && h('span', { className: 'mb-hint' }, target.root),
+                h('span', { className: 'mb-hint' }, backupDate(snapshot.created), ' · ', t('backup.nEntries', { count: snapshot.entries }), ' ', snapshotSize(snapshot.contentBytes)))),
+          h(BackupFeedback, { task }),
+          h('div', { className: 'mb-dialog-actions' },
+            h('button', { type: 'button', className: 'mb-button', 'data-autofocus': true, disabled: task.busy,
+              onClick: () => setDialog(null) }, t('backup.cancel')),
+            h('button', { type: 'button', className: 'mb-button mb-primary', disabled: disabled || target.readOnly,
+              onClick: () => invoke(op, target, snapshot) }, t('backup.' + op))))
+      }
+      function row({ target, snapshot }) {
+        const { id, created, entries } = snapshot
+        const source = snapshot.source === 'manual' || snapshot.source === 'scheduled' ? snapshot.source : 'unknown'
+        const disableActions = disabled || target.readOnly
+        return h('li', { key: JSON.stringify([target.projectKey, id]), className: 'dpm-backup-row mb-history-item', 'data-scope': target.projectKey },
+          h('details', { className: 'mb-history-details' },
+            h('summary', null, backupIcon('chevron', 13),
+              h('span', { className: 'mb-history-copy' },
+                h('span', {className:'mb-history-stamp'}, h('time', {dateTime:new Date(created).toISOString()}, backupDate(created)),
+                  h('span', {className:'mb-history-origin', 'data-source':source}, t('backup.history.' + source))),
+                h('span', { className: 'mb-history-meta' }, snapshotScope(target), h('span', { 'aria-hidden': true }, '·'),
+                  h('span', null, t('backup.nEntries', { count: entries })), snapshotSize(snapshot.contentBytes)))),
+            h('div', { className: 'mb-history-more' }, target.root && h('span', null, target.root),
+              h('span', { className: 'mb-history-id' }, h('code', null, id)))),
+          h('div', { className: 'mb-toolbar' },
+            h('button', { type: 'button', 'data-action': 'restore', className: 'mb-button mb-history-restore', disabled: disableActions,
+              onClick: event => ask('restore', target, snapshot, event.currentTarget) }, t('backup.restore')),
+            h('button', { type: 'button', 'data-action': 'delete', className: 'mb-button mb-iconaction', 'aria-label': t('backup.delete'),
+              title: t('backup.delete'), disabled: disableActions, onClick: event => ask('delete', target, snapshot, event.currentTarget) }, backupIcon('trash', 15))))
+      }
+      return h(React.Fragment, null,
+        h('section', { className: 'mb-section mb-history', 'aria-label': t('backup.local.history') },
+          h('div', { className: 'mb-history-title' },
+            h('div', { className: 'mb-history-heading' }, h('h4', {className:'mb-title', tabIndex:-1, ref:heading},
+              t('backup.local.history'), plan && h('span', {className:'mb-history-plan'}, ' · ', t('backup.schedule.historyFor', {name:plan.name}))),
+              !plan && scopePicker(filter, chooseScope, true, task.busy),
+              h('button', { type: 'button', className: 'mb-button mb-iconaction', 'aria-label': t('backup.refresh'), title: t('backup.refresh'),
+                disabled, onClick: () => { setMessage(''); task.resetError(); setRefresh(value => value + 1) } }, backupIcon('refresh', 14))),
+            h('div', { className: 'mb-history-actions' },
+              plan ? h('button', {type:'button', className:'mb-button', disabled:task.busy, onClick:showAll},
+                backupIcon('back', 14), t('backup.history.showAll')) : h('button', { ref: createButton, type: 'button', className: 'mb-button mb-primary',
+                disabled: disabled || (filtered ? filtered.readOnly : !writable.length), onClick: event => {
+                  if (filtered) invoke('create', filtered)
+                  else ask('create', writable.find(target => target.projectKey === currentTarget?.projectKey) || writable[0], null, event.currentTarget)
+                } }, t('backup.create')))),
+          h('div', {className:'mb-history-notice', 'data-active':message ? true : undefined},
+            message && backupIcon('check', 16), h('span', {role:'status', 'aria-atomic':true}, message),
+            message && h('button', {type:'button', className:'mb-button mb-iconaction', 'aria-label':t('close'), title:t('close'),
+              onClick:() => { setMessage(''); heading.current?.focus() }}, backupIcon('close', 14))),
+          loading && h('p', { className: 'mb-history-progress mb-hint', role: 'status' }, t('loading')),
+          failures.length > 0 && h('div', { className: 'mb-history-errors', role: 'alert' }, failures.map(({ target, error }) =>
+            h('p', { key: target.projectKey }, t('backup.history.loadFailed', { scope: shortName(target), error })))),
+          rows.length > 0 ? h('ul', { className: 'dpm-backup-list' }, rows.slice(0, limit).map(row)) :
+            !loading && !failures.length && h('p', { className: 'mb-snapshot-empty' }, backupIcon('history', 16),
+              t(plan ? 'backup.schedule.noHistory' : filter ? 'backup.noSnapshots' : 'backup.history.empty')),
+          rows.length > limit && h('div', { className: 'mb-history-pages' }, h('button', { type: 'button', className: 'mb-button',
+            onClick: () => setLimit(previous => previous + pageSize) }, t('records.showMore', { count: Math.min(pageSize, rows.length - limit) })))),
+        dialog ? showDialog() : h(BackupFeedback, { task }))
+    }
+    // Base64 is an RPC transport encoding. The downloaded file stores the original encrypted bytes.
+    function downloadBackup(file) {
+      const decoded = atob(file)
+      const bytes = new Uint8Array(decoded.length)
+      for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i)
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+      const anchor = document.createElement('a')
+      try {
+        anchor.href = url
+        anchor.download = 'memory-bond-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bondbackup'
+        document.body.append(anchor)
+        anchor.click()
+      } finally {
+        anchor.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+      return anchor.download
+    }
+    async function encodeBackup(file) {
+      if (!file.size || file.size > 16 * 1024 * 1024) throw Error('backup_file_size')
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const encoded = []
+      // Whole groups of three bytes allow concatenating the independently encoded chunks.
+      for (let offset = 0; offset < bytes.length; offset += 24576)
+        encoded.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + 24576))))
+      return encoded.join('')
+    }
+    function BackupExport({ settings, targets }) {
+      const [selection, setSelection] = useState([])
+      const [password, setPassword] = useState('')
+      const [repeat, setRepeat] = useState('')
+      const [reveal, setReveal] = useState(false)
+      const [saved, setSaved] = useState('')
+      const [checkedPassword, setCheckedPassword] = useState(false)
+      const [checkedRepeat, setCheckedRepeat] = useState(false)
+      const task = useBackupTask()
+      const passwordId = React.useId()
+      const projects = targets.filter(v => v.projectKey !== personalProject.projectKey)
+      const globalTarget = targets.find(v => v.projectKey === personalProject.projectKey)
+      const scopes = globalTarget ? [globalTarget, ...projects] : projects
+      const writable = scopes.filter(p => !p.readOnly)
+      const allSelected = writable.length > 0 && writable.every(p => selection.includes(p.projectKey))
+      const chosen = targets.filter(v => !v.readOnly && selection.includes(v.projectKey))
+      const validPassword = password.trim().length >= 8 && new TextEncoder().encode(password).length <= 1024
+      const invalidPassword = checkedPassword && !!password && !validPassword
+      const mismatch = checkedRepeat && !!repeat && password !== repeat
+      const canDownload = chosen.length > 0 && validPassword && repeat === password
+      function update(f) { setSaved(''); task.resetError(); f() }
+      function selectScope(key, selected) {
+        update(() => setSelection(previous => selected ? [...new Set([...previous, key])] : previous.filter(k => k !== key)))
+      }
+      function submit(e) {
+        e.preventDefault()
+        if (!canDownload || task.busy) return
+        task.run(signal => settings.call('portable-export', { targets: chosen.map(backupTarget), password }, signal), result => {
+          const name = downloadBackup(result.file)
+          setPassword(''); setRepeat(''); setReveal(false)
+          setCheckedPassword(false); setCheckedRepeat(false); setSaved(name)
+        })
+      }
+      return h('form', { onSubmit: submit, className: 'mb-export' },
+        h('style', null, backupLocalCss),
+        h('section', { className: 'mb-section', 'aria-label': t('backup.exportScopes') },
+          h('div', { className: 'mb-project-head' }, h('h4', { className: 'mb-title' }, t('backup.exportScopes')),
+            writable.length > 1 && h('button', { type: 'button', className: 'mb-button', disabled: task.busy, onClick: () => {
+              update(() => setSelection(allSelected ? [] : writable.map(v => v.projectKey)))
+            } }, t(allSelected ? 'backup.export.clearScopes' : 'backup.export.allScopes'))),
+          h('div', { className: 'mb-project-list' }, scopes.map(target => {
+            const global = target.projectKey === personalProject.projectKey
+            const selected = selection.includes(target.projectKey)
+            return h('label', { key: target.projectKey, className: 'mb-project-option', 'data-checked': selected, 'data-disabled': target.readOnly },
+              h('span', { className: 'mb-iconbox' }, backupIcon(global ? 'user' : 'folder', 17)),
+              h('span', { className: 'mb-project-copy' }, h('strong', null, global ? t('scope.global') : folderName(target.root)),
+                h('span', { className: 'mb-hint' }, global ? t('backup.export.globalHint') : target.root,
+                  target.readOnly && ' · ', target.readOnly && t('scope.readOnly'))),
+              h('input', { type: 'checkbox', 'aria-label': targetName(target), disabled: target.readOnly || task.busy, checked: selected,
+                onChange: e => selectScope(target.projectKey, e.target.checked) }))
+          })),
+          !projects.length && h('p', { className: 'mb-hint' }, t('backup.export.noProjects'))),
+        h('section', { className: 'mb-section', 'aria-label': t('backup.export.encryption') },
+          h('div', { className: 'mb-password-head' }, h('h4', { className: 'mb-title' }, t('backup.export.encryption')),
+            h('button', { type: 'button', className: 'mb-button', disabled: task.busy, 'aria-pressed': reveal,
+              onClick: () => setReveal(v => !v) }, backupIcon(reveal ? 'eye-off' : 'eye', 15), t(reveal ? 'backup.export.hide' : 'backup.export.show'))),
+          h('div', { className: 'mb-password-grid' },
+            h('label', null, t('backup.newPassword'), h('input', { type: reveal ? 'text' : 'password', autoComplete: 'new-password',
+              spellCheck: false, autoCapitalize: 'none', disabled: task.busy, required: true, value: password,
+              'aria-invalid': invalidPassword, 'aria-describedby': invalidPassword ? passwordId + '-policy' : undefined,
+              onBlur: () => setCheckedPassword(true), onChange: e => update(() => setPassword(e.target.value)) })),
+            h('label', null, t('backup.repeatPassword'), h('input', { type: reveal ? 'text' : 'password', autoComplete: 'new-password',
+              spellCheck: false, autoCapitalize: 'none', disabled: task.busy, required: true, value: repeat,
+              'aria-invalid': mismatch, 'aria-describedby': mismatch ? passwordId + '-mismatch' : undefined,
+              onBlur: () => setCheckedRepeat(true), onChange: e => update(() => setRepeat(e.target.value)) }))),
+          invalidPassword && h('p', { id: passwordId + '-policy', className: 'mb-hint' }, t('backup.passwordLength')),
+          mismatch && h('p', { id: passwordId + '-mismatch', role: 'alert' }, t('backup.passwordMismatch'))),
+        h('div', { className: 'mb-footer' }, h('span', { className: 'mb-selected-count', 'aria-live': 'polite' },
+          chosen.length ? t('backup.export.selected', { count: chosen.length }) : t('backup.export.chooseFirst')),
+          h('button', { className: 'mb-button mb-primary', type: 'submit', disabled: task.busy || !canDownload }, backupIcon('download', 16), t('backup.download'))),
+        saved && h('div', { className: 'mb-status', 'data-tone': 'good', role: 'status' }, backupIcon('check', 16),
+          h('div', { className: 'mb-export-success' }, h('span', null, t('backup.downloaded')), h('span', { className: 'mb-hint' }, saved))),
+        h(BackupFeedback, { task }))
+    }
+    function ImportCounts({ counts }) {
+      const keys = ['added','updated','removed','clearedQuotes','conflicts','needsReview','existing','skipped']
+      const visible = keys.filter(key => counts[key])
+      return h('p', { className: 'mb-summary-count' }, (visible.length ? visible : ['added']).map(key =>
+        h('span', { key, 'data-kind': key }, t('backup.count.' + key, { count: counts[key] || 0 }))))
+    }
+    const importStyles = `
+      .mb-import{min-width:0}
+      .mb-import .mb-flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;list-style:none;padding:0;margin:0}
+      .mb-import .mb-flow li{display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.45;color:var(--mb-muted)}
+      .mb-import .mb-flow li[aria-current=step]{color:var(--dpm-primary);font-weight:600}
+      .mb-import .mb-flow li:not(:last-child)::after{content:"";display:block;width:14px;height:1px;background:var(--dpm-line)}
+      .mb-import .mb-drop{display:flex;align-items:center;gap:12px;position:relative;min-width:0;padding:16px;
+        border:1px dashed var(--dpm-line);border-radius:var(--dpm-radius-sm);cursor:pointer}
+      .mb-import .mb-drop[data-selected=true]{border-style:solid}
+      @media (hover:hover){.mb-import .mb-drop:hover:has(input:enabled){background:var(--dpm-soft)}}
+      .mb-import .mb-drop[data-drag=true]{background:var(--dpm-soft);border-color:var(--mb-muted)}
+      .mb-import .mb-drop:has(input:focus-visible){outline:1px solid var(--dpm-ink);outline-offset:2px}
+      .mb-import .mb-drop input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+      .mb-import .mb-drop-main{flex:1;min-width:0;overflow-wrap:anywhere}
+      .mb-import .mb-drop-main strong,.mb-import .mb-drop-main small{display:block}
+      .mb-import .mb-drop-main strong{font-size:13px;font-weight:550}
+      .mb-import .mb-drop-action{color:var(--dpm-ink);font-size:12px;text-decoration:underline;text-underline-offset:3px}
+      .mb-import .mb-fileline{display:flex;gap:7px;align-items:center;flex-wrap:wrap;color:var(--mb-muted);font-size:12px}
+      .mb-import .mb-fileline span{overflow-wrap:anywhere}
+      .mb-import .mb-fileline svg{flex:none}
+      .mb-import .mb-match-list{border-block:var(--dpm-divider)}
+      .mb-import .mb-column-labels,.mb-import .mb-match-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.45fr);column-gap:16px;padding-inline:4px}
+      .mb-import .mb-column-labels{padding-block:6px;font-size:12px;color:var(--mb-muted);border-bottom:var(--dpm-divider)}
+      .mb-import .mb-match-row{align-items:center;row-gap:8px;padding-block:11px}
+      .mb-import .mb-match-row+.mb-match-row{border-top:var(--dpm-divider)}
+      .mb-import .mb-source-name{display:flex;align-items:center;gap:7px;min-width:0;color:var(--dpm-ink);font-size:13px;font-weight:550}
+      .mb-import .mb-source-name svg{flex:none;color:var(--mb-muted)}
+      .mb-import .mb-source-name span,.mb-import .mb-path{overflow-wrap:anywhere;min-width:0}
+      .mb-import .mb-match-destination{display:grid;gap:5px;min-width:0}
+      .mb-import .mb-match-destination select{display:block;width:100%;min-width:0;text-overflow:ellipsis}
+      .mb-import .mb-target-path{display:block;direction:rtl;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .mb-import .mb-meta-row{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}
+      .mb-import .mb-summary-count{font-size:13px;color:var(--dpm-ink);font-variant-numeric:tabular-nums}
+      .mb-import .mb-summary-count span{display:inline-block;white-space:nowrap}
+      .mb-import .mb-summary-count span:not(:last-child)::after{content:"·";padding:0 6px;color:var(--mb-muted)}
+      .mb-import .mb-summary-count span[data-kind=conflicts],.mb-import .mb-summary-count span[data-kind=removed]{font-weight:600}
+      .mb-import .mb-diff{grid-column:1/-1;display:grid;gap:12px;min-width:0;padding-top:5px}
+      .mb-import .mb-diff-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+      .mb-import .mb-version{display:grid;align-content:start;gap:3px;min-width:0;padding-inline-start:9px;border-inline-start:2px solid var(--dpm-line)}
+      .mb-import .mb-version[data-chosen=true]{border-color:var(--mb-muted)}
+      .mb-import .mb-version p{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+      .mb-import .mb-diff-choices{display:flex;gap:2px 14px;flex-wrap:wrap;border:0;padding:0;margin:7px 0 0}
+      .mb-import .mb-diff-choices label{display:inline-flex;align-items:center;gap:5px;min-height:28px;cursor:pointer;font-size:12px}
+      .mb-import .mb-diff-choices input{margin:0;accent-color:var(--dpm-primary)}
+      .mb-import .mb-stage-title{margin:0;color:var(--dpm-ink);font-size:14px;line-height:22px;font-weight:600}
+      .mb-import .mb-stage-title:focus{outline:none}
+      .mb-import .mb-import-password{display:flex;align-items:stretch;gap:6px;max-width:32em}
+      .mb-import .mb-import-password input{flex:1;min-width:0}
+      .mb-import .mb-step-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      @container (max-width:520px){.mb-import .mb-match-row,.mb-import .mb-diff-pair{grid-template-columns:minmax(0,1fr)}.mb-import .mb-column-labels{display:none}}
+      @container (max-width:340px){.mb-import .mb-drop{gap:8px;padding:13px 9px}.mb-import .mb-flow{gap:3px}.mb-import .mb-flow li:not(:last-child)::after{width:6px}}
+    `
+    // Use the same distinguishing path suffix in memory settings and backup pickers.
+    function directoryLabels(roots) {
+      const suffixes = new Map()
+      const counts = new Map()
+      for (const root of roots) {
+        if (!root) continue
+        const segments = root.split(/[/\\]/).filter(Boolean)
+        const parts = segments.map((_, index) => segments.slice(index).join('/')).reverse()
+        for (const part of parts) counts.set(part, (counts.get(part) || 0) + 1)
+        suffixes.set(root, parts)
+      }
+      return new Map(Array.from(suffixes, ([root, parts]) => [root, parts.find(label => counts.get(label) === 1) || root]))
+    }
+    function backupSourceName(project) {
+      return project.projectId === personalProject.projectKey ? t('scope.global') : project.name
+    }
+    function backupPath(path) {
+      return h('span', { className:'mb-target-path mb-hint', title:path }, h('bdi', {dir:'ltr'}, path))
+    }
+    function ConflictChoice({ detail, selection, busy, choose }) {
+      const name = React.useId()
+      return h('li', null,
+        h('div', { className: 'mb-diff-pair' }, ['local', 'incoming'].map(side => h('div', { key:side, className: 'mb-version', 'data-chosen':selection === side },
+          h('strong', { className: 'mb-caption' }, t(side === 'local' ? 'backup.localWording' : 'backup.incomingWording')),
+          h('p', null, detail[side])))),
+        detail.resolvable ? h('fieldset', { className:'mb-diff-choices', disabled:busy, 'aria-label':t('backup.resolve') },
+          [['','backup.skip'],['local','backup.keepLocal'],['incoming','backup.useIncoming']].map(([value,key]) =>
+            h('label', {key}, h('input', { type:'radio', name, checked:selection === value, value, onChange:() => choose(value) }), t(key)))) :
+          h('p', {className:'mb-hint'}, t('backup.cannotMerge')))
+    }
+    function BackupImport({ settings, targets }) {
+      const task = useBackupTask()
+      const [file, setFile] = useState(null)
+      const [password, setPassword] = useState('')
+      const [reveal, setReveal] = useState(false)
+      const [dragging, setDragging] = useState(false)
+      const [fileError, setFileError] = useState('')
+      const [opened, setOpened] = useState(null)
+      const [mapped, setMapped] = useState({})
+      const [explicit, setExplicit] = useState({})
+      const [preview, setPreview] = useState(null)
+      const [finished, setFinished] = useState(null)
+      const [resolutions, setResolutions] = useState({})
+      const [dirty, setDirty] = useState(false)
+      const available = targets.filter(target => !target.readOnly)
+      const byKey = new Map(available.map(v => [v.projectKey, v]))
+      const folderLabels = React.useMemo(() => directoryLabels(targets.map(target => target.root)), [targets])
+      const selected = (opened?.projects || []).filter(p => byKey.has(mapped[p.projectId]))
+      const stage = finished ? 3 : preview ? 2 : opened ? 1 : 0
+      const title = React.useRef(null)
+      const passField = React.useRef(null)
+      const previousStage = React.useRef(stage)
+      useEffect(() => {
+        if (previousStage.current !== stage && title.current?.offsetParent) title.current.focus()
+        previousStage.current = stage
+      }, [stage])
+      useEffect(() => {
+        if (file && passField.current?.offsetParent) passField.current.focus()
+      }, [file])
+      function reset(keepFile = false) {
+        if (!keepFile) setFile(null)
+        setPassword(''); setFileError(''); setReveal(false); setOpened(null); setMapped({}); setExplicit({})
+        setPreview(null); setFinished(null); setDirty(false); setResolutions({}); task.resetError()
+      }
+      function chooseFile(files) {
+        if (!files?.length || task.busy) return
+        setPassword(''); setReveal(false); task.resetError()
+        const f = files[0]
+        if (files.length !== 1 || !f.size || f.size > 16 * 1024 * 1024) {
+          setFile(null); setFileError(t(files.length !== 1 ? 'backup.import.oneFile' : 'backup.import.fileSize')); return
+        }
+        setFileError(''); setFile(f)
+      }
+      function inspect(e) {
+        e.preventDefault()
+        if (!file || !password || !available.length) return
+        task.run(async signal => settings.call('portable-inspect', { password, file: await encodeBackup(file), targets: available.map(backupTarget) }, signal), result => {
+          const defaults = {}, occurrences = new Map()
+          for (const p of result.projects) if (p.candidates.length === 1)
+            occurrences.set(p.candidates[0], (occurrences.get(p.candidates[0]) || 0) + 1)
+          for (const p of result.projects) {
+            const [candidate] = p.candidates
+            if (['bound','suggested'].includes(p.kind) && p.candidates.length === 1 && occurrences.get(candidate) === 1 && byKey.has(candidate))
+              defaults[p.projectId] = candidate
+          }
+          setOpened(result); setMapped(defaults); setPassword(''); setReveal(false)
+        })
+      }
+      function refreshPreview(next = resolutions) {
+        if (!selected.length || task.busy) return
+        const selections = selected.map(p => ({ projectId:p.projectId, target:backupTarget(byKey.get(mapped[p.projectId])),
+          ...(next[p.projectId] && { resolutions:next[p.projectId] }) }))
+        task.run(signal => settings.call('portable-preview', { token:opened.token, selections }, signal), updated => {
+          setPreview(updated); setDirty(false)
+        })
+      }
+      function chooseResolution(projectId, memoryId, decision) {
+        if (task.busy) return
+        const choices = { ...resolutions[projectId] }
+        if (decision) choices[memoryId] = decision
+        else delete choices[memoryId]
+        const next = { ...resolutions, [projectId]:choices }
+        setResolutions(next); setDirty(true); refreshPreview(next)
+      }
+      function back() { setPreview(null); setDirty(false); setResolutions({}); task.resetError() }
+      function assign(p, value) {
+        setMapped(prev => ({ ...prev,[p.projectId]:value }))
+        setExplicit(prev => ({ ...prev,[p.projectId]:true })); task.resetError()
+      }
+      const button = (key, click, icon, primary = false, disabled = false) =>
+        h('button', { type:'button', onClick:click, disabled:disabled || task.busy, className:primary ? 'mb-button mb-primary' : 'mb-button' },
+          icon && backupIcon(icon, 15), t('backup.' + key))
+      const heading = key => h('h4', { className:'mb-stage-title', ref:title, tabIndex:-1 }, t(key))
+      const fileLine = () => h('div', { className:'mb-fileline' }, backupIcon('file', 15),
+        h('span',null,file.name), h('span',null,backupDate(opened.createdAt)))
+      const feedback = h(BackupFeedback, { task })
+      function fileForm() {
+        const size = file && (file.size < 1048576 ? Math.max(1,Math.ceil(file.size/1024)) + ' KiB' : (file.size/1048576).toFixed(1) + ' MiB')
+        return h('form', { className:'mb-section', onSubmit:inspect },
+          heading('backup.import.fileTitle'),
+          h('label', {className:'mb-drop', 'data-selected':Boolean(file), 'data-drag':dragging, onDragOver:e=>{e.preventDefault(); if (!task.busy) setDragging(true)},
+            onDragLeave:e=>{if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(false)},
+            onDrop:e=>{e.preventDefault(); setDragging(false); chooseFile(e.dataTransfer.files)}},
+            h('input', {type:'file', 'aria-label':t('backup.file'), 'aria-invalid':!!fileError,
+              'aria-describedby':fileError ? passId+'-file-error' : undefined, disabled:task.busy, accept:'.bondbackup,application/octet-stream',
+              onChange:e=>{chooseFile(e.target.files); e.target.value=''}}),
+            h('span', {className:'mb-iconbox'},backupIcon(file?'file':'upload',22)),
+            h('span', {className:'mb-drop-main'},h('strong',null,file ? file.name : t('backup.import.drop')),
+              h('small',{className:'mb-hint'},file ? size : t('backup.import.fileHint'))),
+            h('span',{className:'mb-drop-action'}, t(file?'backup.import.changeFile':'backup.import.browse'))),
+          fileError && h('p',{id:passId+'-file-error',role:'alert'},fileError),
+          file && h('div',{className:'mb-field'}, h('label',{htmlFor:passId},t('backup.password')),
+            h('div',{className:'mb-import-password'},h('input',{ref:passField,id:passId,type:reveal?'text':'password',value:password,
+              autoComplete:'off',required:true,disabled:task.busy,onChange:e=>{setPassword(e.target.value);task.resetError()}}),
+            h('button',{type:'button',className:'mb-button',disabled:task.busy,'aria-label':t(reveal?'backup.import.hidePassword':'backup.import.showPassword'),
+              onClick:()=>setReveal(!reveal)},backupIcon(reveal?'eye-off':'eye',16)))),
+          !available.length && h('p',{className:'mb-hint'},t('backup.availableFolders')), feedback,
+          h('div',{className:'mb-footer'},h('button',{type:'submit',className:'mb-button mb-primary',disabled:task.busy || !file || !password || !available.length},
+            backupIcon('lock',15), t('backup.open'))))
+      }
+      const passId = React.useId()
+      function mapProjects() {
+        return h('div',{className:'mb-section'},heading('backup.chooseDestinations'),fileLine(),
+          h('div',{className:'mb-match-list'},h('div',{className:'mb-column-labels','aria-hidden':true},
+            h('span',null,t('backup.import.source')),h('span',null,t('backup.import.destination'))),
+          h('ul',null,opened.projects.map(p=>{
+            const value = mapped[p.projectId] || ''
+            const allowed = p.kind === 'bound' ? p.candidates : p.available
+            const options = available.filter(target => allowed.includes(target.projectKey))
+            const candidate = key => p.candidates.includes(key)
+            options.sort((a,b)=>Number(candidate(b.projectKey))-Number(candidate(a.projectKey)))
+            const statusKey = explicit[p.projectId] ? (value?'backup.import.manual':'backup.skip') :
+              !options.length ? 'backup.import.noMatch' : 'backup.kind.'+p.kind
+            return h('li',{key:p.projectId,className:'mb-match-row'},
+              h('div',null,h('div',{className:'mb-source-name'},backupIcon(p.projectId===personalProject.projectKey?'user':'folder',16),h('span',null,backupSourceName(p))),
+                h('div',{className:'mb-hint'},t('backup.nEntries',{count:p.count}))),
+              h('div',{className:'mb-match-destination'},h('div',{className:'mb-meta-row'},
+                h('span',{className:'mb-status','data-tone':value?'good':!explicit[p.projectId] && p.kind==='ambiguous'?'warning':undefined},t(statusKey))),
+                h('select',{value,title:byKey.get(value)?.root,disabled:task.busy || !options.length,'aria-label':t('backup.destination',{name:backupSourceName(p)}),onChange:e=>assign(p,e.target.value)},
+                  h('option',{value:''},t('backup.skip')),options.map(target=>h('option',{key:target.projectKey,value:target.projectKey,
+                    title:targetName(target),disabled:value!==target.projectKey && Object.values(mapped).includes(target.projectKey)},(folderLabels.get(target.root) || targetName(target)) + (candidate(target.projectKey) && p.kind !== 'bound' ? ' · ' + t('backup.candidate') : '')))),
+                byKey.get(value)?.root && backupPath(byKey.get(value).root)))}))),
+          h('p',{className:'mb-hint'},t('backup.availableFolders')),feedback,
+          h('div',{className:'mb-footer'},h('span',{className:'mb-hint','aria-live':'polite'},t('backup.selected',{count:selected.length,skipped:opened.projects.length-selected.length})),
+            h('div',{className:'mb-step-actions'},button('import.backToFile',()=>reset(true),'back'),button('preview',()=>refreshPreview(),null,true,!selected.length))))
+      }
+      function changeRows(rows, editable) {
+        return h('ul',{className:'mb-match-list dpm-backup-list'},rows.map(item=>{
+          const p=opened.projects.find(p=>p.projectId===item.projectId)
+          return h('li',{key:item.projectId,className:'mb-match-row'},h('div',null,
+            h('div',{className:'mb-source-name'},backupIcon(item.error?'alert':p.projectId===personalProject.projectKey?'user':'folder',16),h('span',null,backupSourceName(p))),
+            byKey.get(mapped[p.projectId]).root && backupPath(byKey.get(mapped[p.projectId]).root)),
+            item.error ? h('p',{role:'alert'},uiError(Error(item.error))) : h(ImportCounts,{counts:item}),
+            editable && item.conflictDetails?.length>0 && h('ul',{className:'mb-diff'},
+              item.conflictDetails.map(detail=>h(ConflictChoice,{key:detail.id,detail,busy:task.busy,
+                selection:resolutions[p.projectId]?.[detail.id] || '',choose:d=>chooseResolution(p.projectId,detail.id,d)}))))
+        }))
+      }
+      function confirmChanges() {
+        function applyPreview() {
+          task.run(async signal => {
+            try {
+              return await settings.call('portable-apply', { token: opened.token, preview: preview.preview }, signal)
+            } catch (cause) {
+              if (!signal.aborted) setDirty(true)
+              throw cause
+            }
+          }, setFinished)
+        }
+        return h('div',{className:'mb-section'},heading('backup.changes'),fileLine(),changeRows(preview.projects,true),feedback,
+          h('div',{className:'mb-footer'},button('back',back,'back'),dirty ?
+            button('refreshPreview',()=>refreshPreview(),'refresh',true) :
+            button('apply',applyPreview,'check',true)),
+          task.error && button('reopen',()=>reset(true),'file'))
+      }
+      function result() {
+        const failures=finished.projects.filter(p=>p.error).length
+        return h('div',{className:'mb-section'},heading('backup.result'),
+          h('div',{className:'mb-meta-row'},backupIcon(failures?'alert':'check',17),h('span',{role:'status'},
+            t(failures?'backup.import.partial':'backup.import.completed',{count:finished.projects.length-failures,total:finished.projects.length}))),
+          changeRows(finished.projects,false),h('div',{className:'mb-footer'},
+            button(failures?'reopen':'another',()=>reset(!!failures),'file')))
+      }
+      return h('div',{className:'mb-section mb-import'},h('style',null,importStyles),
+        h('ol',{className:'mb-flow','aria-label':t('backup.import.progress')},['file','match','review'].map((key,i)=>
+          h('li',{key,'aria-current':i===stage?'step':undefined},
+            i<stage ? backupIcon('check',13) : null,t('backup.import.step.'+key)))),
+        stage===0 ? fileForm() : stage===1 ? mapProjects() : stage===2 ? confirmChanges() : result())
+    }
+    const backupModes = ['local', 'export', 'import']
+    function BackupWorkspace({ settings, choices, controllerFor, headingId }) {
+      const live = useSyncExternalStore(settings.subscribe, settings.getSnapshot)
+      const [mode, setMode] = useState('local')
+      const [visited, setVisited] = useState(['local'])
+      const [retry, setRetry] = useState(0)
+      const directory = useDirectory(choices, controllerFor, retry)
+      const groupId = React.useId()
+      const workspace = React.useRef(null)
+      useEffect(() => {
+        const node = workspace.current
+        // Electron can keep :focus-visible on a select after the user clicks an option.
+        // Listen on the document so tabbing back into the panel restores the keyboard ring.
+        const keyboard = () => node.removeAttribute('data-pointer')
+        node.ownerDocument.addEventListener('keydown', keyboard, true)
+        return () => node.ownerDocument.removeEventListener('keydown', keyboard, true)
+      }, [])
+      const targets = new Map()
+      for (const [sessionId, context] of directory?.contexts || []) {
+        if (!context?.projectKey || !context.root) continue
+        const readOnly = live.readOnly || context.readOnly
+        if (!targets.has(context.projectKey) || targets.get(context.projectKey).readOnly && !readOnly)
+          targets.set(context.projectKey, { sessionId, ...context, readOnly })
+      }
+      const projects = [...targets.values()].sort((a,b) => a.root.localeCompare(b.root))
+      const personal = { ...personalProject, readOnly:live.readOnly }
+      projects.push(personal)
+      const active = choices.find(s => s.retainedBy?.mainView) || choices[0]
+      const activeKey = directory?.contexts.get(active?.id)?.projectKey
+      const currentTarget = targets.get(activeKey) || personal
+      const catalog = JSON.stringify(projects.map(p => [p.sessionId, p.projectKey, p.root, p.readOnly]))
+      function changeMode(key) {
+        setVisited(prev => prev.includes(key) ? prev : [...prev, key])
+        setMode(key)
+      }
+      function tabKey(e, index) {
+        const last = backupModes.length - 1
+        const next = {ArrowLeft:(index + last) % backupModes.length, ArrowRight:(index + 1) % backupModes.length,
+          Home:0, End:last}[e.key]
+        if (next === undefined) return
+        e.preventDefault()
+        const key = backupModes[next]
+        changeMode(key)
+        document.getElementById(groupId + key)?.focus()
+      }
+      function content(key) {
+        if (!live.ready) return h('p', {role:'status'}, live.error || t('loading'))
+        if (!directory) return h('p', {className:'mb-hint', role:'status'}, t('loading'))
+        if (key === 'export') return h(BackupExport, {key:catalog, settings, targets:projects})
+        if (key === 'import') return h(BackupImport, {key:catalog, settings, targets:projects})
+        return h(LocalSnapshots, {key:catalog, settings, targets:projects, currentTarget, visible:mode === 'local', snapshotVersion:live.snapshotVersion, scheduleVersion:live.scheduleVersion})
+      }
+      return h('section', {className:'dpm-backup', ref:workspace, 'aria-labelledby':headingId,
+        onPointerDownCapture:e => e.currentTarget.setAttribute('data-pointer','')},
+        h('div', {className:'mb-workspace'},
+          h('div', {className:'mb-modes', role:'tablist', 'aria-label':t('backup.mode')}, backupModes.map((key,i) =>
+            h('button', {key,type:'button',className:'mb-mode',role:'tab', id:groupId+key, 'aria-controls':groupId+key+'panel',
+              'aria-selected':mode===key, tabIndex:mode===key?0:-1, onKeyDown:e=>tabKey(e,i), onClick:()=>changeMode(key)},
+              backupIcon({local:'history', export:'upload', import:'download'}[key], 15), h('span', null, t('backup.mode.'+key))))),
+          directory?.incomplete && h('p', {role:'alert'}, t('scope.incomplete'), ' ',backupButton('refresh',()=>setRetry(i=>i+1))),
+          backupModes.map(key=>h('div',{key,id:groupId+key+'panel',role:'tabpanel','aria-labelledby':groupId+key,
+            hidden:key!==mode},visited.includes(key) && content(key)))))
+    }
     function MemorySettings({ useSessions, controllerFor, settings, close }) {
       const list = useSessions(state => state)
       const [reviewTarget] = useState(() => requestedReview)
       useEffect(() => { requestedReview = undefined }, [])
       const page = React.useRef(null)
+      const [backupsOpen, openBackups] = useState(false)
+      const launcher = React.useRef(null)
+      const headingId = React.useId()
+      const title = React.useRef(null)
+      const restoreFocus = React.useRef(false)
+      React.useLayoutEffect(() => {
+        if (backupsOpen) title.current?.focus()
+        else if (restoreFocus.current) {
+          restoreFocus.current = false
+          launcher.current?.focus()
+        }
+      }, [backupsOpen])
       useEffect(() => {
         const dialog = page.current.closest('[role="dialog"]')
         function focusSearch(event) {
           if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
           const input = page.current.querySelector('.dpm-search:not(:disabled)')
-          if (!input) return
+          if (!input?.getClientRects().length) return
           event.preventDefault()
           input.focus()
           input.select()
@@ -1988,11 +3108,24 @@ export function loadMemoryClient(dictionaries) {
         .sort((a, b) => b.updatedAt - a.updatedAt)
       return h('div', { className: 'dpm-settings', ref: page },
         h('style', null, managerCss),
-        h('div', { className: 'dpm-manager' }, h(ProfileSwitches, { ctl: settings }),
-          h('section', { className: 'dpm-pane', 'aria-label': t('records') }, choices.length ?
-            h(CloseSettings.Provider, { value: close }, h(ScopeBrowser, { choices, controllerFor, reviewTarget }))
-            : h('p', { className: 'dpm-muted', role: 'status' }, list.phase === 'pending'
-              ? t('sessions.loading') : t('sessions.empty')))))
+        h('div', { className: 'dpm-manager' },
+          h('div', {className:'dpm-settings-group', 'data-page':backupsOpen ? 'backup' : 'memory'},
+            backupsOpen && h('header', {className:'dpm-settings-head'},
+              h('button', {type:'button', 'aria-label':t('backup.shell.back'),
+                onClick:()=>{ restoreFocus.current = true; openBackups(false) }}, t('settings.group')),
+              backupIcon('chevron', 13),
+              h('h2', {id:headingId, ref:title, tabIndex:-1}, t('backup.title'))),
+            h('div', {hidden:backupsOpen}, h(ProfilePreferences, {ctl:settings},
+              h(SettingRow, {key:'backup', as:'button', type:'button', rowRef:launcher,
+                title:t('backup.title'), description:t('backup.shell.intro'), descriptionId:headingId+'-description',
+                'aria-label':t('backup.title'), 'aria-describedby':headingId+'-description',
+                onClick:()=>openBackups(true)}, backupIcon('chevron', 16)))),
+            backupsOpen && h(BackupWorkspace, {settings, choices, controllerFor, headingId})),
+          h('div', {hidden:backupsOpen},
+            h('section', { className: 'dpm-pane', 'aria-label': t('records') }, choices.length ?
+              h(CloseSettings.Provider, { value: close }, h(ScopeBrowser, { choices, controllerFor, reviewTarget }))
+              : h('p', { className: 'dpm-muted', role: 'status' }, list.phase === 'pending'
+                ? t('sessions.loading') : t('sessions.empty'))))))
     }
     function MemorySettingsIcon({ size }) {
       const crossing = React.useId()

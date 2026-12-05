@@ -6,6 +6,7 @@ import { prompts } from './prompt-copy.ts'
 import { proposalContract } from './propose-contract.ts'
 import { reviewProposals } from './proposal-review.ts'
 import { registerMaintenance } from './maintenance.ts'
+import { registerBackupSchedules } from './backup-schedule.ts'
 import { registerKnowledge } from './knowledge.ts'
 import { newSearchTrace, type SearchMode, type SearchOptions, type SearchTrace } from './retrieval.ts'
 import { registerAudit, searchContext, searchRowDigest } from './audit.ts'
@@ -103,7 +104,9 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
   const stopReview = reviewSdk && registerTurnReview(memory, reviewSdk)
   const stopConsolidation = reviewSdk && registerConsolidation(memory, reviewSdk)
   const stopMaintenance = registerMaintenance(ctx, memory)
+  const stopBackupSchedules = registerBackupSchedules(ctx, memory)
   ctx.effect(() => async () => {
+    stopBackupSchedules()
     stopReview?.()
     await stopConsolidation?.()
     await stopMaintenance()

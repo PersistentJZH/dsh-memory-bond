@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { indexRevision, promptRole, SearchIndex } from './search-index.ts'
 import { EpisodeHistory, episodeBodyDays, episodeSchema } from './maintenance-episodes.ts'
 import { MaintenanceState, maintenanceSchema, sourceDetailPaths } from './maintenance-store.ts'
+import { PortableStore, portableSchema } from './portable-store.ts'
 import { ReviewLedger } from './turn-review-store.ts'
 import { ConsolidationStore } from './consolidation-store.ts'
 import { isMemorySlot, isPersonalSlot, isSemanticSlot, semanticSlot, type MemorySlot } from './personal.ts'
@@ -364,6 +365,7 @@ export class MemoryStore {
   private db: DatabaseSync
   readonly directory: string
   private readonly searchIndex: SearchIndex
+  readonly portable: PortableStore
   readonly fileImports: FileImportStore
   readonly turnReviews: ReviewLedger
   readonly consolidation: ConsolidationStore
@@ -437,10 +439,21 @@ export class MemoryStore {
           CREATE INDEX IF NOT EXISTS audit_request ON audit(
           domain,session,json_extract(meta,'$.store'),json_extract(meta,'$.turn'),json_extract(meta,'$.step')
         ) WHERE ${requestEvents}`)
+        this.db.exec(portableSchema)
         this.db.exec(knowledgeHookIndexes)
         this.maintenance.reconcileConsent(version === 0)
         this.searchIndex.ensureTopicLabels()
         this.searchIndex.syncVectorFormat()
+      })
+      this.portable = new PortableStore(this.db, this.maintenance, {
+        tx: work => this.tx(work),
+        list: domain => this.list(domain),
+        revoke: (domain, id, rev, session) => this.revokeCurrent(domain, id, rev, session),
+        clear: (domain, id, rev, session) => this.clearCurrent(domain, id, rev, session),
+        clearQuote: (domain, id, rev, session) => this.clearCurrentQuote(domain, id, rev, session),
+        bump: domain => this.bump(domain),
+        stamp: (...domains) => this.uiChangeStamp(domains),
+        fingerprint: item => hash(fields(item)),
       })
       this.fileImports = new FileImportStore(this.db, {
         expire: domain => this.expire(domain),
@@ -1538,7 +1551,8 @@ export class MemoryStore {
       // Only desktop/web readers need this connection-local clock. Temp triggers share
       // the writer's transaction (including rollback) without growing the profile database.
       this.db.exec('CREATE TEMP TABLE IF NOT EXISTS ui_domain_changes(domain TEXT PRIMARY KEY, seq INTEGER NOT NULL) WITHOUT ROWID')
-      for (const table of ['heads', 'revisions', 'evidence', 'proposals', 'deliveries', 'consolidation_pairs']) {
+      for (const table of ['heads', 'revisions', 'evidence', 'proposals', 'deliveries', 'consolidation_pairs',
+        'memory_domains', 'portable_lineage', 'portable_projects']) {
         for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
           const row = operation === 'DELETE' ? 'OLD' : 'NEW'
           this.db.exec(`CREATE TEMP TRIGGER IF NOT EXISTS ui_${table}_${operation} AFTER ${operation} ON main.${table}
@@ -1560,17 +1574,18 @@ export class MemoryStore {
     return this.tx(() => this.revokeCurrent(domain, id, rev, session))
   }
   clear(domain: string, id: string, rev: number, session = ''): Ref {
-    return this.tx(() => {
-      const head = this.db.prepare('SELECT rev FROM heads WHERE domain=? AND id=?').get(domain, id)
-      if (!head) throw new StoreError('not_found')
-      if (head.rev !== rev) throw new StoreError('conflict')
-      if (this.read(domain, id)) this.revokeCurrent(domain, id, rev, session)
-      this.maintenance.forgetSignature(domain, id, rev)
-      this.maintenance.erase(domain, id, rev)
-      this.bump(domain)
-      this.audit(domain, session, 'clear', { id, rev })
-      return { id, rev }
-    })
+    return this.tx(() => this.clearCurrent(domain, id, rev, session))
+  }
+  private clearCurrent(domain: string, id: string, rev: number, session: string) {
+    const head = this.db.prepare('SELECT rev FROM heads WHERE domain=? AND id=?').get(domain, id)
+    if (!head) throw new StoreError('not_found')
+    if (head.rev !== rev) throw new StoreError('conflict')
+    if (this.read(domain, id)) this.revokeCurrent(domain, id, rev, session)
+    this.maintenance.forgetSignature(domain, id, rev)
+    this.maintenance.erase(domain, id, rev)
+    this.bump(domain)
+    this.audit(domain, session, 'clear', { id, rev })
+    return { id, rev }
   }
   private revokeCurrent(domain: string, id: string, rev: number, session: string): Ref {
     const current = this.read(domain, id)
@@ -1588,6 +1603,7 @@ export class MemoryStore {
       return { id, rev }
     }
     if (current.rev !== rev) throw new StoreError('conflict')
+    this.maintenance.rememberPortableGuard(domain, id, 'removed')
     if (current.kind === 'episode') this.maintenance.forgetSignature(domain, id, rev)
     this.maintenance.retire(domain, id, rev)
     this.db
@@ -1622,57 +1638,58 @@ export class MemoryStore {
     return { id, rev }
   }
   clearQuote(domain: string, id: string, rev: number, session: string) {
-    return this.tx(() => {
-      const head = this.db.prepare('SELECT rev FROM heads WHERE domain=? AND id=?').get(domain, id)
-      if (!head) throw new StoreError('not_found')
-      if (head.rev !== rev) throw new StoreError('conflict')
-      this.maintenance.suppressQuotes(domain, id)
-      const references = this.db
-        .prepare(
-          `SELECT e.quote,e.source,r.payload FROM evidence e JOIN revisions r
-        USING(domain,id,rev) WHERE e.domain=? AND e.id=?`,
-        )
-        .all(domain, id)
-      const spans = new Set(
-        references
-          .map((row) => quoteKey(parse(row.source), parse(row.payload).evidence, String(row.quote)))
-          .filter(Boolean),
+    return this.tx(() => this.clearCurrentQuote(domain, id, rev, session))
+  }
+  private clearCurrentQuote(domain: string, id: string, rev: number, session: string) {
+    const head = this.db.prepare('SELECT rev FROM heads WHERE domain=? AND id=?').get(domain, id)
+    if (!head) throw new StoreError('not_found')
+    if (head.rev !== rev) throw new StoreError('conflict')
+    this.maintenance.suppressQuotes(domain, id)
+    const references = this.db
+      .prepare(
+        `SELECT e.quote,e.source,r.payload FROM evidence e JOIN revisions r
+      USING(domain,id,rev) WHERE e.domain=? AND e.id=?`,
       )
+      .all(domain, id)
+    const spans = new Set(
+      references
+        .map((row) => quoteKey(parse(row.source), parse(row.payload).evidence, String(row.quote)))
+        .filter(Boolean),
+    )
+    this.db
+      .prepare("UPDATE evidence SET quote='',type='receipt',source='{}' WHERE domain=? AND id=?")
+      .run(domain, id)
+    this.db
+      .prepare("UPDATE revisions SET payload=json_remove(payload,'$.evidence') WHERE domain=? AND id=?")
+      .run(domain, id)
+    this.bump(domain)
+    const epoch = this.epoch(domain)
+    const pending = this.db
+      .prepare("SELECT * FROM proposals WHERE domain=? AND state='pending'")
+      .all(domain)
+    for (const raw of pending) {
+      const p = proposalFrom(raw)
+      const items = p.items.filter((item) => {
+        if ((item.replace as Ref | undefined)?.id === id) return false
+        const source = { ...p.source, ...(item.source as Partial<Source> | undefined) }
+        return !spans.has(quoteKey(source, item.evidence, item.user_quote))
+      })
+      if (items.length === p.items.length) continue
+      const revision = p.revision + 1
+      const digest = hash([domain, p.sessionId, p.id, revision, epoch, p.source, items])
       this.db
-        .prepare("UPDATE evidence SET quote='',type='receipt',source='{}' WHERE domain=? AND id=?")
-        .run(domain, id)
-      this.db
-        .prepare("UPDATE revisions SET payload=json_remove(payload,'$.evidence') WHERE domain=? AND id=?")
-        .run(domain, id)
-      this.bump(domain)
-      const epoch = this.epoch(domain)
-      const pending = this.db
-        .prepare("SELECT * FROM proposals WHERE domain=? AND state='pending'")
-        .all(domain)
-      for (const raw of pending) {
-        const p = proposalFrom(raw)
-        const items = p.items.filter((item) => {
-          if ((item.replace as Ref | undefined)?.id === id) return false
-          const source = { ...p.source, ...(item.source as Partial<Source> | undefined) }
-          return !spans.has(quoteKey(source, item.evidence, item.user_quote))
-        })
-        if (items.length === p.items.length) continue
-        const revision = p.revision + 1
-        const digest = hash([domain, p.sessionId, p.id, revision, epoch, p.source, items])
-        this.db
-          .prepare('UPDATE proposals SET items=?,state=?,epoch=?,rev=?,digest=? WHERE domain=? AND id=?')
-          .run(
-            JSON.stringify(items),
-            items.length ? 'pending' : 'cancelled',
-            epoch,
-            revision,
-            digest,
-            domain,
-            p.id,
-          )
-      }
-      this.audit(domain, session, 'clear_quote', { id, rev })
-    })
+        .prepare('UPDATE proposals SET items=?,state=?,epoch=?,rev=?,digest=? WHERE domain=? AND id=?')
+        .run(
+          JSON.stringify(items),
+          items.length ? 'pending' : 'cancelled',
+          epoch,
+          revision,
+          digest,
+          domain,
+          p.id,
+        )
+    }
+    this.audit(domain, session, 'clear_quote', { id, rev })
   }
   pin(domain: string, id: string, rev: number, pinned: boolean, session = '') {
     return this.tx(() => {

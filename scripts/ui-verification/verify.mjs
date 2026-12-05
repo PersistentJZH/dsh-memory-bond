@@ -1,16 +1,20 @@
 // Usage: npm run verify:web or npm run verify:desktop.
+// Set DSH_MEMORY_VERIFY_BACKUP=1 to exercise backup workflows in an isolated profile.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'node:net'
 import { MemoryStore } from '../../src/store.ts'
+import { resolveDomain } from '../../src/domain.ts'
+import { encryptPortablePackage } from '../../src/portable-package.ts'
 import { settingsExamples } from './settings-demo.mjs'
+import { verifySnapshotHistoryEdges } from './snapshot-history.mjs'
 
 const mode = process.argv[2] ?? 'web'
 assert.ok(['web', 'desktop'].includes(mode), 'Use web or desktop')
@@ -22,7 +26,8 @@ if (demoLanguage) {
   assert.ok(mode === 'web' && Object.hasOwn(settingsExamples, demoLanguage), 'The settings demo requires web and en or zh')
   assert.ok(process.env.DSH_MEMORY_UI_SCREENSHOTS, 'Set DSH_MEMORY_UI_SCREENSHOTS to the image output folder')
 }
-const lang = demoLanguage || (mode === 'desktop' ? 'zh' : 'en')
+const backupOnly = process.env.DSH_MEMORY_VERIFY_BACKUP === '1'
+const lang = demoLanguage || (mode === 'desktop' || backupOnly ? 'zh' : 'en')
 const settingsDemo = settingsExamples[demoLanguage]
 const uiMessages = JSON.parse(readFileSync(join(root, 'locale', lang + '.json'), 'utf8')).ui
 const t = (key, fields = {}) => uiMessages[key].replace(/\{(\w+)\}/g, (_, name) => fields[name])
@@ -33,9 +38,9 @@ const cli = join(resources, 'runtime/cli/bin/dsh')
 const temp = mkdtempSync(join(tmpdir(), 'dsh-memory-ui-'))
 const home = join(temp, 'home')
 const dshHome = join(home, 'dsh')
-const repo = join(temp, settingsDemo ? 'release-notes' : 'repo')
-const secondRepo = join(temp, 'docs')
-const otherWorkspace = join(temp, 'notes')
+const repo = join(temp, settingsDemo ? 'release-notes' : backupOnly ? 'work/atlas-desktop' : 'repo')
+const secondRepo = join(temp, backupOnly ? 'atlas-docs' : 'docs')
+const otherWorkspace = join(temp, backupOnly ? 'archive/atlas-desktop' : 'notes')
 const marker = join(temp, 'seed.json')
 const guidanceEvidence = join(temp, 'model-guidance.json')
 const importPrompt = 'Review the shared convention file.'
@@ -67,8 +72,8 @@ const items = [
 ].map(row => ({ ...row, exceptions: '', paths: [], conflicts_with_repo_guidance: false }))
 
 let host, browser, output = ''
-async function until(test, description) {
-  for (let attempt = 0; attempt < 350; attempt++) {
+async function until(test, description, timeout = 35_000) {
+  for (let attempt = 0; attempt < timeout / 100; attempt++) {
     const value = test()
     if (value) return value
     if (host?.exitCode != null) throw Error('DSH exited (' + host.exitCode + ') while waiting for ' + description)
@@ -325,6 +330,472 @@ async function screenshot(locator, name) {
   mkdirSync(destination, { recursive: true })
   await locator.screenshot({ path: join(destination, name + '-' + lang + '.png') })
 }
+
+async function verifyNarrowBackup(dialog, workspace, name, capture = workspace) {
+  const container = dialog.locator('.dpm-settings')
+  const previous = await container.getAttribute('style')
+  try {
+    await container.evaluate(node => node.style.setProperty('inline-size', '280px', 'important'))
+    const column = await container.evaluate(node => [node.clientWidth, node.scrollWidth])
+    assert.equal(column[0], 280)
+    if (column[1] > column[0] + 1) {
+      if (name) await screenshot(container, name)
+      const offenders = await container.evaluate(node => [...node.querySelectorAll('*')].filter(el =>
+        el.getBoundingClientRect().right > node.getBoundingClientRect().right + 1).map(el => el.className).filter(Boolean).slice(0, 12))
+      assert.fail('Settings column overflows at ' + column + 'px: ' + offenders.join(', '))
+    }
+    const width = await workspace.evaluate(node => [node.clientWidth, node.scrollWidth])
+    assert.ok(width[0] <= column[0] && width[0] > 0)
+    assert.ok(width[1] <= width[0] + 1, 'Backup content must fit a narrow settings column')
+    if (name) await screenshot(capture, name)
+  } finally {
+    await container.evaluate((node, previous) => {
+      if (previous === null) node.removeAttribute('style')
+      else node.setAttribute('style', previous)
+    }, previous)
+  }
+}
+
+async function assertMonochrome(controls) {
+  const colors = await controls.evaluateAll(nodes => {
+    // The host can return rgb(), color() or color-mix() results.
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d', {willReadFrequently:true})
+    function rgba(color) {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+    }
+    return nodes.map(node => {
+      const style = getComputedStyle(node)
+      return {name:node.innerText, ink:rgba(style.color), fill:rgba(style.backgroundColor)}
+    })
+  })
+  assert.ok(colors.length, 'Expected visible settings controls')
+  function luminance([r, g, b]) {
+    const linear = value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+    return .2126 * linear(r/255) + .7152 * linear(g/255) + .0722 * linear(b/255)
+  }
+  for (const {name, ink, fill} of colors) {
+    for (const [r, g, b, a] of [ink, fill]) {
+      if (a) assert.ok(Math.max(r,g,b) - Math.min(r,g,b) <= 12, name + ' should use a neutral host color')
+    }
+    if (fill[3] === 255 && ink[3] === 255) {
+      const l = luminance(ink), b = luminance(fill)
+      assert.ok((Math.max(l,b) + .05) / (Math.min(l,b) + .05) >= 4.5, name + ' should have legible text')
+    }
+  }
+}
+
+async function verifyBackupThemes(page, dialog, workspace) {
+  const button = workspace.locator('.mb-primary:visible').first()
+  const controls = workspace.locator('.mb-mode[aria-selected=true], .mb-primary:visible, .mb-status:visible')
+  const background = () => button.evaluate(node => getComputedStyle(node).backgroundColor)
+  await page.emulateMedia({colorScheme:'light'})
+  const light = await background()
+  try {
+    await assertMonochrome(controls)
+    await page.emulateMedia({colorScheme:'dark'})
+    await page.waitForFunction(light => {
+      const node = Array.from(document.querySelectorAll('.dpm-backup .mb-primary')).find(n => n.getClientRects().length)
+      return node && getComputedStyle(node).backgroundColor !== light
+    }, light, {timeout:3000})
+    await assertMonochrome(controls)
+    await screenshot(dialog, 'backup-dark')
+  } finally {
+    await page.emulateMedia({colorScheme:null})
+  }
+}
+
+function scopeFocusStyle(node) {
+  const style = getComputedStyle(node)
+  // DSH can expose a 3px computed width even for a transparent or hidden outline.
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = style.outlineColor
+  ctx.fillRect(0, 0, 1, 1)
+  const visible = !['none','hidden'].includes(style.outlineStyle) && ctx.getImageData(0, 0, 1, 1).data[3] > 0
+  return {width:visible ? parseFloat(style.outlineWidth) : 0, opacity:style.opacity, shadow:style.boxShadow,
+    keyboard:node === document.activeElement && node.matches(':focus-visible')}
+}
+
+function snapshotDialog(page, key) {
+  const title = {name:t(key), exact:true}
+  return page.getByRole('dialog', title).or(page.getByRole('alertdialog', title))
+}
+
+async function verifySnapshotScope(page, picker) {
+  await picker.click()
+  if (await picker.evaluate(node => CSS.supports('selector(select:open)') && node.matches(':open'))) {
+    await picker.getByRole('option', {name:t('backup.history.all'), exact:true}).click()
+  }
+  const pointer = await picker.evaluate(scopeFocusStyle)
+  assert.equal(pointer.opacity, '1')
+  assert.equal(pointer.width, 0, 'Selecting a scope by mouse leaves no visible ring')
+  assert.equal(pointer.shadow, 'none')
+  await picker.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  const keyboard = await picker.evaluate(scopeFocusStyle)
+  assert.ok(keyboard.keyboard && keyboard.width > 0, 'The history filter has visible keyboard focus')
+}
+
+async function verifySnapshotHistory(page, dialog, workspace, project, profile) {
+  const history = workspace.getByRole('region', {name:t('backup.local.history'), exact:true})
+  const picker = history.getByRole('combobox', {name:t('backup.scope'), exact:true})
+  const create = history.getByRole('button', {name:t('backup.create'), exact:true})
+  const rows = history.locator('.mb-history-item')
+  const global = 'profile:personal'
+  const globalRows = rows.filter({has:page.getByText(t('backup.history.global'), {exact:true})})
+  await picker.waitFor()
+  const projectLabel = await picker.locator('option').evaluateAll((options, id) =>
+    options.find(option => option.value === id)?.label, project.id)
+  assert.ok(projectLabel)
+  const projectRows = rows.filter({has:page.getByText(t('backup.history.project', {name:projectLabel}), {exact:true})})
+  assert.equal(await picker.inputValue(), '', 'History opens with every scope visible')
+  assert.ok(await picker.evaluate(node => node.closest('.mb-history-title')?.contains(node) === true))
+  const tabs = workspace.getByRole('tab')
+  assert.equal(await tabs.count(), 3)
+  assert.equal(await tabs.locator('svg').count(), 3)
+  assert.equal(await tabs.evaluateAll(nodes => nodes.every(n => getComputedStyle(n).boxShadow === 'none')), true)
+  const writes = []
+  const watch = request => {
+    const method = new URL(request.url()).pathname.match(/\/api\/project-memory-ui\/backup-(create|restore|delete)$/)?.[1]
+    if (method) writes.push({method, ...request.postDataJSON().payload})
+  }
+  const snapshotIds = domain => {
+    const db = new MemoryStore(profile)
+    try { return db.maintenance.listBackups(domain).map(row => row.id) }
+    finally { db.close() }
+  }
+  page.on('request', watch)
+  try {
+    if (backupOnly) await verifySnapshotScope(page, picker)
+    // Creating from All explicitly picks one target and keeps the aggregate filter.
+    await create.click()
+    const choose = snapshotDialog(page, 'backup.create')
+    const target = choose.getByRole('combobox', {name:t('backup.scope'), exact:true})
+    await target.selectOption(global)
+    await choose.getByRole('button', {name:t('backup.create'), exact:true}).click()
+    await choose.waitFor({state:'hidden'})
+    const globalId = snapshotIds(global)[0]
+    const globalRow = globalRows.filter({has:page.locator('.mb-history-id', {hasText:globalId})})
+    await globalRow.waitFor()
+    await globalRow.getByText(t('backup.history.manual'), {exact:true}).waitFor()
+    assert.equal(await picker.inputValue(), '')
+    assert.equal(await globalRow.getAttribute('data-scope'), global)
+
+    await picker.selectOption(project.id)
+    await globalRow.waitFor({state:'hidden'})
+    await create.click()
+    await workspace.getByText(t('backup.created'), {exact:true}).waitFor()
+    const projectId = snapshotIds(project.id)[0]
+    const projectRow = projectRows.filter({has:page.locator('.mb-history-id', {hasText:projectId})})
+    await projectRow.waitFor()
+    await projectRow.getByText(t('backup.history.manual'), {exact:true}).waitFor()
+    const size = projectRow.locator('.mb-history-size[data-bytes]')
+    assert.match(await size.innerText(), /\d/)
+    if (backupOnly) assert.ok(Number(await size.getAttribute('data-bytes')) > 0)
+    assert.equal(await projectRow.getAttribute('data-scope'), project.id)
+    assert.deepEqual(writes.map(write => [write.method, write.target.projectKey]),
+      [['create', global], ['create', project.id]])
+    assert.ok(snapshotIds(global).includes(globalId))
+    assert.ok(snapshotIds(project.id).includes(projectId))
+    await projectRow.locator('summary').click()
+    await projectRow.getByText(project.root, {exact:true}).waitFor()
+    await projectRow.locator('summary').click()
+    await picker.selectOption('')
+    await globalRow.waitFor()
+    await projectRow.waitFor()
+    assert.equal(await rows.first().locator('.mb-history-id').textContent(), projectId, 'History is chronological across scopes')
+    await page.mouse.move(0, 0)
+    await screenshot(dialog, 'backup-snapshots')
+    await verifyNarrowBackup(dialog, workspace, 'snapshot-history-narrow')
+    if (backupOnly) {
+      assert.equal(await history.getByRole('spinbutton').count(), 0)
+      await assertMonochrome(create)
+      await create.hover()
+      await assertMonochrome(create)
+      if (mode === 'web') {
+        try {
+          await page.emulateMedia({colorScheme:'dark'})
+          await assertMonochrome(tabs)
+          await assertMonochrome(create)
+          await screenshot(dialog, 'backup-snapshots-dark')
+        } finally { await page.emulateMedia({colorScheme:null}) }
+      }
+    }
+    for (const [key, row, domain, id] of [['restore', globalRow, global, globalId], ['delete', projectRow, project.id, projectId]]) {
+      const name = t('backup.' + key)
+      const trigger = row.getByRole('button', {name, exact:true})
+      const modal = snapshotDialog(page, 'backup.' + key)
+      await trigger.click()
+      const cancel = modal.getByRole('button', {name:t('backup.cancel'), exact:true})
+      const confirm = modal.getByRole('button', {name, exact:true})
+      await cancel.waitFor()
+      await modal.getByText(key === 'restore' ? t('backup.history.global') : t('backup.history.project', {name:projectLabel}), {exact:true}).waitFor()
+      if (key === 'delete') await modal.getByText(project.root, {exact:true}).waitFor()
+      assert.ok(await modal.evaluate(node => node.matches(':modal') || node.getAttribute('aria-modal') === 'true'))
+      assert.ok(await cancel.evaluate(node => document.activeElement === node), 'Confirmations start on the safe action')
+      const writeCount = writes.length
+      if (backupOnly) {
+        await screenshot(modal, 'snapshot-' + key + '-confirmation')
+        await cancel.press('Shift+Tab')
+        assert.ok(await modal.evaluate(node => node.contains(document.activeElement)), 'Reverse tab stays in the modal')
+        await page.keyboard.press('Tab')
+        assert.ok(await modal.evaluate(node => node.contains(document.activeElement)), 'Forward tab stays in the modal')
+      }
+      if (key === 'restore') await page.keyboard.press('Escape')
+      else await cancel.click()
+      await modal.waitFor({state:'hidden'})
+      await trigger.and(page.locator(':focus')).waitFor()
+      assert.equal(writes.length, writeCount)
+      assert.ok(snapshotIds(domain).includes(id))
+      assert.equal(await history.locator('.mb-history-notice[data-active]').count(), 0)
+      await trigger.click()
+      const completed = page.waitForResponse(response => response.url().endsWith('/api/project-memory-ui/backup-' + key))
+      await confirm.click()
+      await modal.waitFor({state:'hidden'})
+      const result = (await (await completed).json()).result
+      assert.equal(result.ok, true)
+      assert.deepEqual([writes.at(-1).method, writes.at(-1).target.projectKey, writes.at(-1).id], [key, domain, id])
+      if (key === 'restore') {
+        const notice = history.locator('.mb-history-notice')
+        const {restored, skipped} = result.value
+        assert.equal(restored, 0)
+        if (backupOnly) assert.ok(skipped > 0, 'Existing global memories are counted as skipped')
+        await notice.getByText(t('backup.restored', {restored, skipped}), {exact:true}).waitFor()
+        assert.equal(await notice.getByRole('status').innerText(), t('backup.restored', {restored, skipped}))
+        await trigger.and(page.locator(':focus')).waitFor()
+        await screenshot(dialog, 'snapshot-restore-complete')
+        await notice.getByRole('button', {name:t('close'), exact:true}).click()
+        assert.equal(await notice.innerText(), '')
+      } else await row.waitFor({state:'hidden'})
+    }
+    assert.ok(snapshotIds(global).includes(globalId), 'Deleting a project snapshot preserves the global snapshot')
+    assert.ok(!snapshotIds(project.id).includes(projectId))
+  } finally {
+    page.off('request', watch)
+  }
+}
+
+async function verifyDueProjectSnapshot(page, dialog, workspace, project, profile, expectedNext) {
+  // Advance only this throwaway profile's deadline while the settings panel is closed.
+  await closeSettings(dialog)
+  const {DatabaseSync} = require('node:sqlite')
+  const archive = new DatabaseSync(join(profile, 'memory-bond/backups/projects.sqlite'))
+  let id
+  try {
+    archive.exec('PRAGMA busy_timeout=3000')
+    const ids = () => archive.prepare('SELECT id FROM snapshots WHERE domain=?').all(project.id).map(r => r.id)
+    const original = ids()
+    const overdue = Date.now() - 3000
+    const changed = archive.prepare("UPDATE snapshot_schedules SET next_at=? WHERE domain=? AND frequency='cron'").run(overdue, project.id)
+    assert.equal(changed.changes, 1)
+    id = await until(() => ids().find(id => !original.includes(id)), 'the host to run the due project snapshot', 90_000)
+    assert.equal(ids().length, original.length + 1)
+    const next = archive.prepare('SELECT next_at FROM snapshot_schedules WHERE domain=?').get(project.id).next_at
+    assert.equal(next, expectedNext, 'A missed run returns to the next matching cron time')
+  } finally { archive.close() }
+  await openMemorySettings(page)
+  await dialog.getByRole('button', {name:t('backup.title'), exact:true}).click()
+  const scheduled = workspace.locator('.mb-history-item').filter({has:page.locator('.mb-history-id', {hasText:id})})
+  await scheduled.waitFor()
+  assert.equal(await scheduled.getAttribute('data-scope'), project.id)
+  await scheduled.getByText(t('backup.history.scheduled'), {exact:true}).waitFor()
+  return id
+}
+
+async function verifySnapshotSchedule(page, dialog, workspace, project, profile) {
+  const plans = workspace.getByRole('region', {name:t('backup.schedule.title'), exact:true})
+  const rowFor = scope => plans.locator('li[data-plan-scope=' + JSON.stringify(scope) + ']')
+  const action = (within, key) => within.getByRole('button', {name:t(key), exact:true})
+  const create = action(plans, 'backup.schedule.create')
+  const projectRow = rowFor(project.id)
+  const globalId = 'profile:personal'
+  const globalRow = rowFor(globalId)
+  const edit = action(projectRow, 'backup.schedule.edit')
+  const remove = action(projectRow, 'backup.schedule.remove')
+  const createDialog = snapshotDialog(page, 'backup.schedule.create')
+  const editDialog = snapshotDialog(page, 'backup.schedule.editTitle')
+  const deleteDialog = snapshotDialog(page, 'backup.schedule.deleteTitle')
+  const editor = createDialog.or(editDialog)
+  const scope = editor.getByRole('combobox', {name:t('backup.schedule.scope'), exact:true})
+  const frequency = editor.getByRole('combobox', {name:t('backup.schedule.frequency'), exact:true})
+  const expression = editor.getByRole('textbox', {name:t('backup.schedule.expression'), exact:true})
+  const preview = editor.locator('.mb-schedule-preview time[datetime]')
+  const save = action(editor, 'backup.schedule.save')
+  const focused = locator => locator.and(page.locator(':focus')).waitFor()
+  const historyFilter = workspace.getByRole('combobox', {name:t('backup.scope'), exact:true})
+  const history = workspace.getByRole('region', {name:t('backup.local.history'), exact:true})
+  const projectHistory = action(projectRow, 'backup.schedule.history')
+  const globalHistory = action(globalRow, 'backup.schedule.history')
+  const allSnapshots = action(history, 'backup.history.showAll')
+  const before = await workspace.locator('.mb-history-id').allTextContents()
+  await historyFilter.selectOption(project.id)
+
+  async function openProjectEditor(expected) {
+    await edit.click()
+    await frequency.and(page.locator(':enabled')).waitFor()
+    assert.equal(await scope.inputValue(), project.id)
+    assert.ok(await scope.isDisabled(), 'Editing keeps the original scope')
+    assert.equal(await frequency.inputValue(), expected)
+  }
+  async function saveChanges(trigger) {
+    await save.click()
+    await editor.waitFor({state:'hidden'})
+    await focused(trigger)
+  }
+  async function openCreate() {
+    await create.click()
+    await createDialog.waitFor()
+    await frequency.and(page.locator(':enabled')).waitFor()
+  }
+  const empty = plans.getByText(t('backup.schedule.empty'), {exact:true})
+  await empty.waitFor()
+  await openCreate()
+  assert.equal(await scope.inputValue(), project.id)
+  await frequency.selectOption('hourly')
+  await page.keyboard.press('Escape')
+  await focused(create)
+  await empty.waitFor()
+
+  await openCreate()
+  await frequency.selectOption('hourly')
+  await saveChanges(create)
+  await projectRow.getByText(t('backup.schedule.hourly'), {exact:true}).waitFor()
+  assert.equal(await projectRow.locator('.mb-plan-name').getAttribute('title'), project.root)
+  await openProjectEditor('hourly')
+  await frequency.selectOption('daily')
+  await saveChanges(edit)
+  await openProjectEditor('daily')
+  await frequency.selectOption('weekly')
+  await saveChanges(edit)
+  await openProjectEditor('weekly')
+  await frequency.selectOption('cron')
+  await expression.fill('60 9 * * *')
+  await editor.getByRole('alert').waitFor()
+  assert.ok(await save.isDisabled(), 'An invalid expression cannot replace the weekly schedule')
+  await page.keyboard.press('Escape')
+  await focused(edit)
+  await openProjectEditor('weekly')
+  await frequency.selectOption('cron')
+  // Keep the next real occurrence safely beyond this isolated background-timer test.
+  const nextWeekday = (new Date().getUTCDay() + 2) % 7
+  const cron = '0 9 * * ' + nextWeekday
+  await expression.fill(cron)
+  await save.and(page.locator(':enabled')).waitFor()
+  const nextISO = await preview.getAttribute('datetime')
+  const nextAt = Date.parse(nextISO)
+  assert.ok(nextAt > Date.now())
+  if (mode === 'web') {
+    assert.equal(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), 'America/Los_Angeles')
+    const local = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Shanghai', hour:'2-digit', minute:'2-digit', hourCycle:'h23'})
+    assert.equal(local.format(nextAt), '09:00')
+    assert.match(await preview.innerText(), /0?9:00/)
+    assert.match(await editor.locator('.mb-schedule-preview').innerText(), /Asia\/Shanghai/)
+  }
+  await screenshot(editor, 'snapshot-cron')
+  await saveChanges(edit)
+  await projectRow.getByText(cron, {exact:true}).waitFor()
+  assert.equal(await projectRow.locator('time').getAttribute('datetime'), nextISO)
+  await openProjectEditor('cron')
+  assert.equal(await expression.inputValue(), cron)
+  assert.ok(await save.isDisabled(), 'Reopening a saved expression preserves its schedule')
+  await screenshot(editor, 'snapshot-schedule')
+  await action(editor, 'backup.cancel').click()
+  await focused(edit)
+
+  await openCreate()
+  assert.equal(await scope.locator('option').evaluateAll((items, key) => items.some(item => item.value === key), project.id), false,
+    'Creation lists only scopes without a plan')
+  await scope.selectOption(globalId)
+  await frequency.selectOption('hourly')
+  await saveChanges(create)
+  await globalRow.getByText(t('scope.global'), {exact:true}).waitFor()
+  await globalRow.getByText(t('backup.schedule.hourly'), {exact:true}).waitFor()
+  let globalTime = await globalRow.locator('time').getAttribute('datetime')
+  await projectHistory.click()
+  await focused(history.getByRole('heading'))
+  assert.equal(await projectHistory.getAttribute('aria-current'), 'true')
+  await history.getByText(t('backup.schedule.noHistory'), {exact:true}).waitFor()
+  assert.equal(await history.locator('.mb-history-item').count(), 0, 'Existing manual records are outside plan history')
+  await allSnapshots.click()
+  await focused(projectHistory)
+  assert.equal(await historyFilter.inputValue(), '')
+
+  await closeSettings(dialog)
+  await openMemorySettings(page)
+  await action(dialog, 'backup.title').click()
+  await projectRow.getByText(cron, {exact:true}).waitFor()
+  await globalRow.getByText(t('backup.schedule.hourly'), {exact:true}).waitFor()
+  assert.equal(await globalRow.locator('time').getAttribute('datetime'), globalTime)
+  assert.equal(await projectRow.locator('time').getAttribute('datetime'), nextISO)
+  assert.equal(await plans.locator('li[data-plan-scope]').count(), 2)
+  await screenshot(workspace, 'scheduled-plans')
+  await verifyNarrowBackup(dialog, workspace, 'scheduled-plans-narrow', plans)
+  if (mode === 'web') {
+    // A second host writes to this isolated profile without notifying the open page directly.
+    await action(globalRow, 'backup.schedule.remove').click()
+    await deleteDialog.waitFor()
+    const writer = new MemoryStore(profile)
+    try {
+      const plan = writer.maintenance.setBackupSchedule({projectKey:globalId, sessionId:'', root:''}, 'daily')
+      globalTime = new Date(plan.nextAt).toISOString()
+    } finally { writer.close() }
+    await action(deleteDialog, 'backup.schedule.remove').click()
+    await deleteDialog.waitFor({state:'hidden'})
+    await plans.getByRole('alert').filter({hasText:t('error.schedule_changed')}).waitFor()
+    await globalRow.getByText(t('backup.schedule.daily'), {exact:true}).waitFor({timeout:30_000})
+    assert.equal(await globalRow.locator('time').getAttribute('datetime'), globalTime)
+    // A deadline change alone (e.g. another host running the plan) reaches the
+    // open list through the settings watch without reopening or refreshing it.
+    const {DatabaseSync} = require('node:sqlite')
+    const archive = new DatabaseSync(join(profile, 'memory-bond/backups/projects.sqlite'))
+    try {
+      const advanced = Date.parse(globalTime) + 86_400_000
+      const changed = archive.prepare('UPDATE snapshot_schedules SET next_at=? WHERE domain=?').run(advanced, globalId)
+      assert.equal(changed.changes, 1)
+      globalTime = new Date(advanced).toISOString()
+    } finally { archive.close() }
+    await globalRow.locator('time[datetime=' + JSON.stringify(globalTime) + ']').waitFor({timeout:30_000})
+  }
+  const scheduledId = await verifyDueProjectSnapshot(page, dialog, workspace, project, profile, nextAt)
+  before.unshift(scheduledId)
+  await projectHistory.click()
+  await history.getByText(t('backup.history.scheduled'), {exact:true}).waitFor()
+  const scopeLabel = await projectRow.locator('.mb-plan-name').innerText()
+  await history.getByText(t('backup.history.project', {name:scopeLabel}), {exact:true}).waitFor()
+  assert.deepEqual(await history.locator('.mb-history-id').allTextContents(), [scheduledId])
+  await screenshot(workspace, 'snapshot-plan-history')
+  await globalHistory.click()
+  await history.getByText(t('backup.schedule.noHistory'), {exact:true}).waitFor()
+  assert.equal(await projectHistory.getAttribute('aria-current'), null)
+  assert.equal(await globalHistory.getAttribute('aria-current'), 'true')
+  assert.equal(await history.locator('.mb-history-item').count(), 0)
+  await allSnapshots.click()
+  await focused(globalHistory)
+  await history.getByText(t('backup.history.manual'), {exact:true}).first().waitFor()
+  await remove.click()
+  await focused(action(deleteDialog, 'backup.cancel'))
+  await screenshot(deleteDialog, 'scheduled-plan-delete')
+  await page.keyboard.press('Escape')
+  await focused(remove)
+  assert.equal(await plans.locator('li[data-plan-scope]').count(), 2)
+  await remove.click()
+  await action(deleteDialog, 'backup.schedule.remove').click()
+  await projectRow.waitFor({state:'hidden'})
+  await focused(create)
+  assert.equal(await globalRow.locator('time').getAttribute('datetime'), globalTime)
+  await action(globalRow, 'backup.schedule.remove').click()
+  await action(deleteDialog, 'backup.schedule.remove').click()
+  await empty.waitFor()
+  await focused(create)
+  await historyFilter.selectOption('')
+  assert.deepEqual(await workspace.locator('.mb-history-id').allTextContents(), before,
+    'Removing schedules preserves previously created snapshots')
+}
+
 // DSH renders a turn as sibling rows. Crop the real chat from the user bubble to the receipt.
 async function screenshotDemoTurn(page, name) {
   const user = page.locator('[data-chat-flow-kind="user"]')
@@ -357,7 +828,7 @@ async function assertMatchingFrames(manager) {
     return { left, right, width: parseFloat(style.borderTopWidth), border: style.border,
       radius: style.borderRadius, background: style.backgroundColor }
   }
-  const preferences = await manager.locator('.dpm-preferences').evaluate(frame)
+  const preferences = await manager.locator('.dpm-settings-group[data-page=memory]').evaluate(frame)
   const records = await manager.locator('.dpm-records-card').evaluate(frame)
   assert.ok(records.width > 0 && parseFloat(records.radius) > 0, 'the records have a visible rounded outer frame')
   assert.equal(records.border, preferences.border, 'both groups use the same border')
@@ -855,7 +1326,7 @@ async function verifyManager(page) {
   assert.equal(await reviewTrack.evaluate(thumbPosition), enabledPosition, 'pausing memory keeps the review thumb in place')
   assert.ok(await consolidation.evaluate(input => matchMedia('(forced-colors: active)').matches ||
     getComputedStyle(input).opacity === '0'), 'the disabled native checkbox must not show through the switch track')
-  await screenshot(manager.locator('.dpm-preferences'), 'memory-settings-paused')
+  await screenshot(manager.locator('.dpm-settings-group[data-page=memory]'), 'memory-settings-paused')
   await settingsNav.getByRole('button', { name: /^(General|通用设置)$/ }).click()
   await manager.waitFor({ state: 'detached' })
   await memory.click()
@@ -1170,6 +1641,207 @@ async function verifyManager(page) {
   await dialog.waitFor({ state: 'detached' })
 }
 
+// Fork one memory in two profiles so choosing an incoming version changes a real record.
+async function backupConflictFixture(profile, password) {
+  const local = new MemoryStore(profile)
+  const remote = new MemoryStore(join(temp, 'other-computer'))
+  const domain = resolveDomain(profile, repo).id
+  const source = {storeId:'ui-backup', sessionId:'ui-backup', origin:'manual'}
+  let sequence = 0
+  function write(db, key, action, ref) {
+    const seq = ++sequence
+    const item = {action, when:'', exceptions:'', user_quote:'', paths:[], conflicts_with_repo_guidance:false}
+    return db.commitManual(key, source.sessionId, {...source, seq, turnId:String(seq)}, item, ref).entries[0]
+  }
+  try {
+    const rule = write(local, domain, '发布前运行项目测试')
+    write(local, domain, '更新桌面版时同步更新发布记录')
+    write(local, 'profile:personal', '优先使用简体中文')
+    remote.portable.apply('remote-project', local.portable.exportProject(domain, false, repo), 'setup')
+    write(local, domain, '发布前运行桌面端测试', rule)
+    const incoming = '发布前运行桌面端和移动端测试'
+    write(remote, 'remote-project', incoming, rule)
+    write(remote, 'remote-project', '用 pnpm 安装依赖')
+    const data = remote.portable.exportProject('remote-project')
+    const projects = [{projectId:data.projectId, name:basename(repo), data}]
+    const bytes = await encryptPortablePackage({version:1, createdAt:Date.now(), projects}, password)
+    return {bytes, id:rule.id, domain, incoming}
+  } finally {
+    local.close()
+    remote.close()
+  }
+}
+
+// Exercise the same file download, password check and two-phase import a user sees.
+async function verifyBackupSettings(page) {
+  const password = 'round-trip-UI'
+  const profile = join(dshHome, 'profiles', mode)
+  const conflict = backupOnly && await backupConflictFixture(profile, password)
+  if (backupOnly) {
+    await promptInNewSession(page, 'Open the archive checkout.', 'UI fixture completed.', 'Non-Git notes')
+    await promptInNewSession(page, docsRule, 'UI fixture completed.', 'Docs project')
+  }
+  const dialog = await openMemorySettings(page)
+  const launch = dialog.getByRole('button', {name:t('backup.title'), exact:true})
+  await launch.waitFor()
+  if (backupOnly) {
+    const rows = dialog.locator('.dpm-settings-group[data-page=memory] .dpm-setting-row')
+    await rows.nth(2).waitFor()
+    assert.deepEqual(await rows.locator('.dpm-setting-title').allInnerTexts(),
+      [t('settings.enable'), t('consolidation.title'), t('backup.title')])
+    const [first, second, third] = await rows.evaluateAll(nodes => nodes.map(node => {
+      const bounds = node.getBoundingClientRect()
+      return {left:bounds.left, right:bounds.right, top:bounds.top, bottom:bounds.bottom,
+        textLeft:node.querySelector('.dpm-setting-title').getBoundingClientRect().left,
+        padding:getComputedStyle(node).padding}
+    }))
+    for (const row of [second, third]) {
+      assert.equal(row.left, first.left)
+      assert.equal(row.right, first.right)
+      assert.equal(row.textLeft, first.textLeft)
+      assert.equal(row.padding, first.padding)
+    }
+    assert.ok(first.bottom <= second.top + 1 && second.bottom <= third.top + 1)
+    const review = dialog.locator('[data-memory-card]').filter({hasText:t('scope.rowProject', {name:'work/atlas-desktop'})}).first()
+    await review.waitFor()
+    assert.ok(await review.evaluate(card => card.scrollWidth <= card.clientWidth + 1 &&
+      card.getBoundingClientRect().right <= card.closest('.dpm-records-card').getBoundingClientRect().right),
+      'The shortened project label and review must fit inside the records frame')
+    await assertMonochrome(launch)
+    await screenshot(dialog, 'memory-overview')
+    if (mode === 'web') {
+      try {
+        await page.emulateMedia({colorScheme:'dark'})
+        await assertMonochrome(launch)
+        await screenshot(dialog, 'memory-overview-dark')
+      } finally {
+        await page.emulateMedia({colorScheme:null})
+      }
+    }
+    const box = await launch.boundingBox()
+    await launch.click({position:{x:box.width - 8, y:box.height / 2}})
+    await dialog.getByRole('button', {name:t('backup.shell.back'), exact:true}).press('Enter')
+    assert.ok(await launch.evaluate(node => node === document.activeElement))
+  }
+  await launch.press('Enter')
+  await dialog.getByRole('heading', {name:t('backup.title'), exact:true}).waitFor()
+  const workspace = dialog.locator('.dpm-backup')
+  const panel = workspace.getByRole('tabpanel')
+  const tab = mode => workspace.getByRole('tab', {name:t('backup.mode.' + mode), exact:true})
+  const action = key => panel.getByRole('button', { name: t('backup.' + key), exact: true })
+  const project = resolveDomain(profile, repo)
+  const root = project.root
+  await verifySnapshotHistory(page, dialog, workspace, project, profile)
+  if (backupOnly && mode === 'web') await verifySnapshotHistoryEdges(page, workspace, project, profile, t)
+  if (backupOnly) await verifySnapshotSchedule(page, dialog, workspace, project, profile)
+
+  await tab('local').press('ArrowRight')
+  await workspace.getByRole('tab', {name:t('backup.mode.export'), selected:true}).waitFor()
+  if (backupOnly) {
+    const scopeList = panel.getByRole('region', {name:t('backup.exportScopes')})
+    const choices = scopeList.getByRole('checkbox')
+    assert.equal(await choices.count(), await panel.getByRole('checkbox').count(), 'Every export checkbox selects a memory scope')
+    assert.equal(await choices.first().getAttribute('aria-label'), t('scope.global'))
+    assert.ok(await choices.first().evaluate(node => node.closest('.mb-project-list')?.contains(node)))
+    await scopeList.getByRole('button', {name:t('backup.export.allScopes')}).click()
+    assert.equal(await choices.and(page.locator(':enabled:not(:checked)')).count(), 0)
+    await scopeList.getByRole('button', {name:t('backup.export.clearScopes')}).click()
+    assert.equal(await choices.and(page.locator(':checked')).count(), 0)
+  }
+  await panel.getByRole('checkbox', { name:root, exact:true }).check()
+  if (backupOnly) await panel.getByRole('checkbox', {name:new RegExp(basename(secondRepo) + '$')}).check()
+  await panel.getByRole('checkbox', { name:t('scope.global'), exact:true }).check()
+  await panel.getByLabel(t('backup.newPassword')).fill(password)
+  const repeat = panel.getByLabel(t('backup.repeatPassword'))
+  const mismatch = panel.getByRole('alert').filter({hasText:t('backup.passwordMismatch')})
+  if (backupOnly) {
+    await repeat.fill(password + '-typo')
+    await repeat.press('Tab')
+    await mismatch.waitFor()
+    assert.equal(await repeat.getAttribute('aria-invalid'), 'true')
+    assert.ok(await action('download').isDisabled())
+  }
+  await repeat.fill(password)
+  if (backupOnly) {
+    await mismatch.waitFor({state:'hidden'})
+    assert.ok(await action('download').isEnabled())
+    await action('export.show').click()
+    assert.equal(await panel.getByLabel(t('backup.newPassword')).getAttribute('type'), 'text')
+    await action('export.hide').click()
+  }
+  await tab('import').click()
+  await tab('export').click()
+  assert.equal(await panel.getByLabel(t('backup.newPassword'), {exact:true}).inputValue(), password)
+  assert.ok(await panel.getByRole('checkbox', {name:root, exact:true}).isChecked())
+  await screenshot(workspace, 'backup-export')
+  await verifyNarrowBackup(dialog, workspace)
+  const downloading = page.waitForEvent('download')
+  await action('download').click()
+  const download = await downloading
+  assert.match(download.suggestedFilename(), /\.bondbackup$/u)
+  const archive = join(temp, 'round-trip.bondbackup')
+  await download.saveAs(archive)
+  assert.ok(readFileSync(archive).length > 0, 'the exported backup contains encrypted bytes')
+  await tab('import').click()
+  await panel.getByLabel(t('backup.file')).setInputFiles(archive)
+  await panel.getByLabel(t('backup.password'), {exact:true}).fill('incorrect-password')
+  await action('open').click()
+  await panel.getByRole('alert').waitFor()
+  if (backupOnly) await assertMonochrome(panel.getByRole('alert'))
+  await panel.getByLabel(t('backup.password'), {exact:true}).fill(password)
+  await action('open').click()
+  await panel.getByRole('heading', { name:t('backup.chooseDestinations') }).waitFor()
+  if (backupOnly) {
+    const selector = panel.getByRole('combobox', {name:t('backup.destination', {name:basename(repo)})})
+    assert.equal(await selector.locator('option:checked').textContent(), 'work/atlas-desktop')
+    assert.equal(await selector.getAttribute('title'), root)
+  }
+  await screenshot(workspace, 'backup-project-matching')
+  await screenshot(dialog, 'backup-settings')
+  await verifyNarrowBackup(dialog, workspace, 'backup-narrow', workspace.locator('.mb-match-list:visible'))
+  if (backupOnly && mode === 'web') await verifyBackupThemes(page, dialog, workspace)
+  const selects = panel.getByRole('combobox')
+  const count = backupOnly ? 3 : 2
+  assert.equal(await selects.count(), count)
+  const matches = await selects.evaluateAll(elements => elements.map(e => e.value))
+  assert.equal(new Set(matches).size, count)
+  assert.ok(matches.every(Boolean))
+  await selects.first().selectOption('')
+  await tab('local').click()
+  await tab('import').click()
+  assert.equal(await selects.first().inputValue(), '')
+  await selects.first().selectOption(matches[0])
+  await action('preview').click()
+  await panel.getByRole('heading', { name:t('backup.changes') }).waitFor()
+  await screenshot(workspace, 'backup-import-preview')
+  assert.equal(await panel.locator('.dpm-backup-list > li').count(), count)
+  await action('apply').click()
+  await panel.getByRole('heading', {name:t('backup.result')}).waitFor()
+  assert.equal(await panel.getByRole('alert').count(), 0)
+  if (conflict) {
+    await action('another').click()
+    await panel.locator('.mb-drop').evaluate((drop, bytes) => {
+      const dataTransfer = new DataTransfer()
+      dataTransfer.items.add(new File([new Uint8Array(bytes)], 'atlas-team.bondbackup'))
+      drop.dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer}))
+    }, [...conflict.bytes])
+    await panel.getByLabel(t('backup.password'), {exact:true}).fill(password)
+    await action('open').click()
+    await action('preview').click()
+    await panel.getByRole('radio', {name:t('backup.useIncoming')}).check()
+    await panel.getByText(t('backup.count.updated', {count:1}), {exact:true}).waitFor()
+    await screenshot(workspace, 'backup-conflict')
+    await action('apply').click()
+    await panel.getByRole('heading', {name:t('backup.result')}).waitFor()
+    const store = new MemoryStore(profile)
+    try { assert.equal(store.read(conflict.domain, conflict.id).action, conflict.incoming) }
+    finally { store.close() }
+  }
+  await dialog.getByRole('button', {name:t('backup.shell.back'), exact:true}).press('Enter')
+  assert.ok(await launch.evaluate(node=>node===document.activeElement))
+  await closeSettings(dialog)
+}
+
 async function verifyConsolidation(page) {
   for (const fact of duplicateFacts) {
     await promptInNewSession(page, fact.quote, 'UI fixture completed.', 'Docs project')
@@ -1228,10 +1900,11 @@ async function verifyConsolidation(page) {
 
 try {
   mkdirSync(dshHome, { recursive: true })
-  mkdirSync(area); mkdirSync(otherWorkspace)
-  mkdirSync(repo); mkdirSync(secondRepo)
+  mkdirSync(area); mkdirSync(otherWorkspace, {recursive:true})
+  mkdirSync(repo, {recursive:true}); mkdirSync(secondRepo)
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   execFileSync('git', ['init', '-q', '-b', 'main', secondRepo])
+  if (backupOnly) execFileSync('git', ['init', '-q', '-b', 'main', otherWorkspace])
   if (!settingsDemo) writeFileSync(join(repo, 'AGENTS.md'), [
     'code review 默认填写评审表，允许本机等效替代。',
     'release 默认填写发布表，允许本机等效替代。',
@@ -1254,7 +1927,8 @@ try {
   const env = { HOME: home, DSH_HOME: dshHome, DSH_AGENTS_HOME: join(temp, 'agents'),
     SHELL: '/bin/sh', PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8', TMPDIR: temp,
     GIT_CONFIG_NOSYSTEM: '1', XDG_DATA_HOME: join(home, 'xdg'),
-    DSH_TELEMETRY_DISABLED: '1', DSH_TELEMETRY_MODE: 'DISABLED' }
+    DSH_TELEMETRY_DISABLED: '1', DSH_TELEMETRY_MODE: 'DISABLED',
+    ...(backupOnly && mode === 'web' ? {TZ:'Asia/Shanghai'} : {}) }
   const hostVersion = execFileSync(cli, ['--version'], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const profile = join(dshHome, 'profiles', mode)
   if (mode === 'desktop') {
@@ -1301,7 +1975,8 @@ try {
     const url = await until(() => output.match(/https?:\/\/[^\s<>]+\?token=[^\s<>]+/)?.[0], 'the browser launch URL')
     browser = await chromium.launch({ executablePath: chrome, headless: true })
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 },
-      locale: demoLanguage === 'en' ? 'en-US' : 'zh-CN', deviceScaleFactor: demoLanguage ? 2 : 1 })
+      locale: demoLanguage === 'en' ? 'en-US' : 'zh-CN', deviceScaleFactor: demoLanguage ? 2 : 1,
+      ...(backupOnly ? {timezoneId:'America/Los_Angeles'} : {}) })
     page = await context.newPage()
     await page.goto(url, { waitUntil: 'domcontentloaded' })
   } else {
@@ -1321,7 +1996,10 @@ try {
   try {
     await openExample(page)
     await setHostLanguage(page)
-    if (settingsDemo) {
+    if (backupOnly) {
+      await verifyBackupSettings(page)
+      console.log('Verified snapshot history, modal actions, schedules, encrypted export and multi-project import in ' + mode)
+    } else if (settingsDemo) {
       const project = settingsDemo.find(entry => entry.scope === 'project')
       await promptInNewSession(page, project.quote, project.savedReply)
       const saved = await openSavedEntry(page, project.topic)
@@ -1584,6 +2262,7 @@ try {
     const docsSession = await page.locator('[data-conversation-session]:visible').getAttribute('data-conversation-session')
     await verifySourceNavigation(page, nameSession, displayName, nameMessage, 1, 'memory-source-global-conversation')
     await verifyManager(page)
+    await verifyBackupSettings(page)
     await promptInNewSession(page, 'Check the saved release instructions.', 'UI fixture completed.')
     await verifySourceNavigation(page, docsSession, docsRule, docsRule, 2, 'memory-source-conversation')
     await promptInNewSession(page, projectCode, 'UI fixture completed.', 'Docs project')
@@ -1677,8 +2356,7 @@ try {
   console.error(output.replace(/([?&]token=)[^\s&]+/g, '$1<redacted>').slice(-3500))
   throw e
 } finally {
-  // Disconnect first so a held server response cannot keep a verification process alive.
-  if (mode === 'web') await browser?.close().catch(() => {})
-  await stopHost()
+  // Close both ends together so open event streams cannot delay the isolated host's shutdown.
+  await Promise.all([stopHost(), mode === 'web' && browser?.close().catch(() => {})])
   rmSync(temp, { recursive: true, force: true, maxRetries: 3 })
 }

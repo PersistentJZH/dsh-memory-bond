@@ -83,6 +83,25 @@ In **Settings → Memory**, you can edit or withdraw entries and review suggesti
 | `/project-memory export agents <ID@rev>` | Previews a project convention as a change to `AGENTS.md`. Review the diff, then run the returned `apply` command in the same chat within 30 minutes to write it. |
 | `/project-memory help` | Lists all commands, including search, source lookup and export of verified runbooks to skill files. |
 
+### Local snapshots and cross-device transfers
+
+Open **Settings → Memory → Snapshots and transfers → Local snapshots**. Snapshot history shows global snapshots and snapshots for all currently accessible projects, newest first. Each row shows its scope, entry count, content size in UTF-8 bytes and how it was created. Older snapshots without a recorded source show **Source not recorded**. Use the filter beside **Snapshot history** to narrow the list. When viewing all scopes, choose where to save a new snapshot. Restoring or deleting opens a confirmation with the snapshot’s scope and timestamp. After a restore, the history shows how many memories were restored and how many were skipped.
+
+The **Scheduled snapshots** section appears above snapshot history. Each row shows the scope, frequency or cron expression, and next run. Choose **New schedule** to add a schedule for a scope. Choose **View history** on its row to see the snapshots it created, including those taken before you edited it. After you delete a schedule, its snapshots remain available to restore in the full history. A new schedule for the same scope starts with an empty history.
+
+Scheduled snapshots are off by default. For global memories or each writable project, choose hourly, daily or weekly to take snapshots at one-hour, 24-hour or seven-day intervals from activation. To choose specific times, select **Custom cron** and enter five fields in minute, hour, day of month, month and day of week order. For example, `*/15 * * * *` runs every 15 minutes and `0 9 * * 1-5` runs at 9 a.m. on weekdays. The preview shows the next occurrence in the DSH host’s time zone. You can close Settings. If DSH is closed or write access is temporarily unavailable, DSH takes one overdue snapshot when it is running and the scope is writable again. Manual and scheduled snapshots are kept until you delete them.
+
+Local snapshots belong to their original project identity. Before renaming or moving a repository or switching computers, export a memory package while the original directory is available.
+
+1. **On the source computer**, open the projects you want to export in writable DSH chats. Under **Export memory package → Export scopes**, select global memory, one or more projects, or both. Packages carry memory conclusions and their conditions. Retained source quotes stay on the source device. Previously exported packages can still be imported.
+2. **Save the memory package.** Choose a passphrase of at least eight characters, download the encrypted `.bondbackup` file and transfer it to the other computer. Keep the passphrase somewhere you can retrieve it. Files can contain up to 256 project or global scopes and are limited to 16 MiB each.
+3. **On the destination computer**, open the target project directories in writable DSH chats. Choose **Import memory package**, open the `.bondbackup` file and enter its passphrase. A previous binding identifies the target. On first import the Git remote can suggest a checkout. If several clones match, choose one explicitly. Skip projects you want to import later.
+4. **Preview and confirm.** Review the counts for each project. Importing the same file again preserves existing entries. If both computers edited the same memory independently, compare the two versions. Choose which version to keep. The preview updates automatically, and you can review the result before confirming the import. The destination checks repository and environment conditions before using a rule.
+
+To pair two computers, export from the first and import on the second before exporting there. The first time you export a project in a memory package, it gets a cross-device ID. Independent first exports on both machines establish separate identities. You can create local snapshots on either machine before pairing.
+
+Transfers are manual. To bring later changes across, export a new memory package and import it on the other computer. An exported file captures the state at the time of export. Clearing a quote or withdrawing an entry afterward can affect another device once the newer state is imported. Previously exported files remain in the possession of whoever has them. [Memory package privacy details](./SECURITY.md#memory-packages)
+
 <a id="faq"></a>
 
 ## Privacy

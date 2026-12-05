@@ -6,6 +6,7 @@ import { StoreError, type DraftItem, type Proposal, type Rule, type Source } fro
 import { episodeBodyDays } from './maintenance-episodes.ts'
 import { isMemorySlot } from './personal.ts'
 import { indexRevision, promptRole } from './search-index.ts'
+import { nextSnapshotCron, normalizeSnapshotCron } from './snapshot-cron.ts'
 
 // Settled proposal receipts need their event identity. Detailed evidence belongs only to
 // the erasable revision and to managed snapshots that share its deletion policy.
@@ -41,6 +42,29 @@ interface Operations {
   fingerprint(item: DraftItem): string
   draft(domain: string, session: string, source: Source, items: DraftItem[], key: string): Proposal
 }
+export type BackupTarget = { projectKey: string; root: string; sessionId: string }
+const backupIntervals = { hourly: 3_600_000, daily: 86_400_000, weekly: 7 * 86_400_000 }
+export type BackupFrequency = keyof typeof backupIntervals | 'cron' | 'off'
+export interface BackupCadence {
+  frequency: BackupFrequency
+  expression?: string
+}
+interface BackupSchedule extends BackupCadence {
+  nextAt: number | null
+}
+interface DueBackup extends BackupTarget {
+  planId: string
+  frequency: Exclude<BackupFrequency, 'off'>
+  expression?: string
+  nextAt: number
+}
+// A host running the older build may still upsert a daily/weekly frequency
+// without updating expression. Only cron rows interpret the expression column.
+const scheduleTable = `CREATE TABLE IF NOT EXISTS snapshot_schedules(
+  domain TEXT PRIMARY KEY, root TEXT NOT NULL, session TEXT NOT NULL,
+  frequency TEXT NOT NULL CHECK(frequency IN ('hourly','daily','weekly','cron')),
+  next_at INTEGER NOT NULL, expression TEXT, plan_id TEXT NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+  CHECK(frequency<>'cron' OR expression IS NOT NULL))`
 export interface HistoryInput {
   source: Source
   proof: string
@@ -89,13 +113,32 @@ export class MaintenanceState {
     try {
       chmodSync(path, 0o600)
       this.archive.exec(`PRAGMA busy_timeout=3000; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;
+        CREATE TABLE IF NOT EXISTS portable_guards(domain TEXT NOT NULL,id TEXT NOT NULL,mode TEXT NOT NULL,
+          PRIMARY KEY(domain,id,mode));
         CREATE TABLE IF NOT EXISTS consent_events(
           generation INTEGER PRIMARY KEY,enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),changed_at INTEGER NOT NULL,
           pending INTEGER NOT NULL DEFAULT 0 CHECK(pending IN (0,1)));
         CREATE TABLE IF NOT EXISTS snapshots(domain TEXT NOT NULL,id TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(domain,id));
+        CREATE TABLE IF NOT EXISTS snapshot_origins(domain TEXT NOT NULL,backup TEXT NOT NULL,plan_id TEXT,
+          PRIMARY KEY(domain,backup));
+        CREATE INDEX IF NOT EXISTS snapshots_by_plan ON snapshot_origins(domain,plan_id,backup);
+        CREATE TRIGGER IF NOT EXISTS snapshot_origin_removed AFTER DELETE ON snapshots
+          BEGIN DELETE FROM snapshot_origins WHERE domain=OLD.domain AND backup=OLD.id; END;
+        CREATE TABLE IF NOT EXISTS snapshot_catalog(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version INTEGER NOT NULL);
+        INSERT OR IGNORE INTO snapshot_catalog VALUES(1,0);
+        CREATE TRIGGER IF NOT EXISTS snapshot_added AFTER INSERT ON snapshots
+          BEGIN UPDATE snapshot_catalog SET version=version+1 WHERE singleton=1; END;
+        CREATE TRIGGER IF NOT EXISTS snapshot_removed AFTER DELETE ON snapshots
+          BEGIN UPDATE snapshot_catalog SET version=version+1 WHERE singleton=1; END;
         CREATE TABLE IF NOT EXISTS entries(domain TEXT NOT NULL,backup TEXT NOT NULL,id TEXT NOT NULL,rev INTEGER NOT NULL,rule TEXT NOT NULL,
           PRIMARY KEY(domain,backup,id));
         CREATE INDEX IF NOT EXISTS snapshot_memory ON entries(domain,id,rev);
+        CREATE TRIGGER IF NOT EXISTS snapshot_entry_resized AFTER UPDATE OF rule ON entries
+          WHEN octet_length(NEW.rule) <> octet_length(OLD.rule)
+          BEGIN UPDATE snapshot_catalog SET version=version+1 WHERE singleton=1; END;
+        CREATE TRIGGER IF NOT EXISTS snapshot_entry_removed AFTER DELETE ON entries
+          WHEN EXISTS (SELECT 1 FROM snapshots WHERE domain=OLD.domain AND id=OLD.backup)
+          BEGIN UPDATE snapshot_catalog SET version=version+1 WHERE singleton=1; END;
         CREATE TABLE IF NOT EXISTS snapshot_sources(domain TEXT NOT NULL,backup TEXT NOT NULL,occurrence TEXT NOT NULL,
           stream TEXT NOT NULL,seq INTEGER NOT NULL,time INTEGER,slot TEXT,id TEXT NOT NULL,rev INTEGER NOT NULL,
           PRIMARY KEY(domain,backup,occurrence));
@@ -108,16 +151,35 @@ export class MaintenanceState {
         CREATE TABLE IF NOT EXISTS purges(domain TEXT NOT NULL,id TEXT NOT NULL,mode TEXT NOT NULL,rev INTEGER NOT NULL,
           PRIMARY KEY(domain,id,mode));
         CREATE TABLE IF NOT EXISTS suppressions(domain TEXT NOT NULL,key TEXT NOT NULL,PRIMARY KEY(domain,key))`)
+      this.archiveTransaction(() => {
+        this.archive.exec(scheduleTable)
+        // Rebuild under the writer lock to assign existing plans an identity while
+        // preserving deadlines, including rows that predate cron support.
+        const columns = this.archive.prepare('PRAGMA table_info(snapshot_schedules)').all().map(row => row.name)
+        if (!columns.includes('plan_id')) {
+          this.archive.exec(`ALTER TABLE snapshot_schedules RENAME TO snapshot_schedules_legacy;
+            ${scheduleTable};
+            INSERT INTO snapshot_schedules(domain,root,session,frequency,next_at,expression)
+              SELECT domain,root,session,frequency,next_at,${columns.includes('expression') ? 'expression' : 'NULL'} FROM snapshot_schedules_legacy;
+            DROP TABLE snapshot_schedules_legacy`)
+        }
+        this.archive.exec(`CREATE TABLE IF NOT EXISTS schedule_catalog(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version INTEGER NOT NULL);
+          INSERT OR IGNORE INTO schedule_catalog VALUES(1,0);
+          CREATE TRIGGER IF NOT EXISTS schedule_added AFTER INSERT ON snapshot_schedules
+            BEGIN UPDATE schedule_catalog SET version=version+1 WHERE singleton=1; END;
+          CREATE TRIGGER IF NOT EXISTS schedule_removed AFTER DELETE ON snapshot_schedules
+            BEGIN UPDATE schedule_catalog SET version=version+1 WHERE singleton=1; END;
+          CREATE TRIGGER IF NOT EXISTS schedule_changed AFTER UPDATE ON snapshot_schedules
+            WHEN OLD.frequency <> NEW.frequency OR OLD.expression IS NOT NEW.expression OR OLD.next_at <> NEW.next_at
+            BEGIN UPDATE schedule_catalog SET version=version+1 WHERE singleton=1; END`)
+      })
       this.cleanArchivedEpisodes()
     } catch (error) {
       this.archive.close()
       throw error
     }
   }
-  // Consent is profile-wide and has its own lifetime. Restoring an individual project's
-  // snapshot must never restore the permission that happened to apply when it was taken.
-  // The caller holds the primary writer lock before taking the archive writer lock.
-  private consentTransaction<T>(work: () => T): T {
+  private archiveTransaction<T>(work: () => T): T {
     this.archive.exec('BEGIN IMMEDIATE')
     try {
       const result = work()
@@ -130,7 +192,9 @@ export class MaintenanceState {
   }
 
   reconcileConsent(rebuiltPrimary: boolean) {
-    return this.consentTransaction(() => {
+    // Consent is profile-wide. A project restore must never restore earlier permissions.
+    // The caller holds the primary writer lock before taking the archive writer lock.
+    return this.archiveTransaction(() => {
       const current = this.db.prepare('SELECT generation,enabled,changed_at FROM memory_settings ORDER BY generation').all()
       // Publishing an enable writes the archive first. A pending enable whose primary commit
       // failed or was lost must be resolved as disabled before accepting a new permission.
@@ -213,7 +277,7 @@ export class MaintenanceState {
       const generation = Number(latest.generation) + 1
       const time = Math.max(Date.now(), Number(latest.changed_at))
       this.db.prepare('INSERT OR REPLACE INTO memory_settings VALUES(?,?,?)').run(generation, value, time)
-      this.consentTransaction(() => {
+      this.archiveTransaction(() => {
         this.archive.prepare('INSERT INTO consent_events(generation,enabled,changed_at,pending) VALUES(?,?,?,?)')
           .run(generation, value, time, value)
       })
@@ -274,6 +338,30 @@ export class MaintenanceState {
     // A recovered primary may predate a later withdrawal or quote deletion. Never serve its
     // stale head while waiting for a user to select a newer snapshot.
     const changed = new Set<string>()
+    // Portable guards also cover records the receiver had never seen. A recovered
+    // primary can contain a later local revision than the head at import time.
+    for (const row of this.archive.prepare('SELECT domain,id,mode FROM portable_guards').all()) {
+      const domain = String(row.domain), id = String(row.id)
+      const head = this.db.prepare('SELECT rev FROM heads WHERE domain=? AND id=?').get(domain,id)
+      if (!head) continue
+      const rev = Number(head.rev)
+      if (row.mode !== 'quote') {
+        const marked = this.db.prepare("UPDATE revisions SET state='revoked',retired=? WHERE domain=? AND id=? AND rev=? AND state='confirmed'")
+          .run(Date.now(),domain,id,rev)
+        if (marked.changes) { this.retire(domain,id,rev); changed.add(domain) }
+      }
+      if (row.mode === 'body' && this.db.prepare("SELECT 1 FROM revisions WHERE domain=? AND id=? AND payload<>'{}' LIMIT 1").get(domain,id)) {
+        this.forgetSignature(domain,id,rev)
+        this.erase(domain,id,rev)
+        changed.add(domain)
+      }
+      if (row.mode === 'quote' && this.hasRetainedQuote(domain,id)) {
+        this.suppressQuotes(domain,id)
+        this.db.prepare("UPDATE evidence SET source='{}',quote='',type='receipt' WHERE domain=? AND id=?").run(domain,id)
+        this.db.prepare("UPDATE revisions SET payload=json_remove(payload,'$.evidence') WHERE domain=? AND id=?").run(domain,id)
+        changed.add(domain)
+      }
+    }
     for (const f of this.archive.prepare('SELECT * FROM fences').all()) {
       const head = this.db
         .prepare(
@@ -574,31 +662,249 @@ export class MaintenanceState {
           .run(domain, String(row.id))
     }
   }
-  backup(domain: string) {
-    return this.ops.transact(() => {
-      const id = 'backup-' + randomUUID(),
-        rules = this.ops.list(domain)
-      this.guards.push(() => {
-        this.archive.prepare('INSERT INTO snapshots VALUES(?,?,?)').run(domain, id, Date.now())
-        const save = this.archive.prepare('INSERT INTO entries VALUES(?,?,?,?,?)')
-        for (const rule of rules) {
-          if (this.fenced(domain, rule.id, rule.rev)) continue
-          save.run(domain, id, rule.id, rule.rev, JSON.stringify(rule))
-          for (const s of this.db
-            .prepare('SELECT * FROM automatic_sources WHERE domain=? AND id=? AND rev=?')
-            .all(domain, rule.id, rule.rev))
-            this.archive
-              .prepare('INSERT INTO snapshot_sources VALUES(?,?,?,?,?,?,?,?,?)')
-              .run(domain, id, s.occurrence, s.stream, s.seq, s.time, s.slot, rule.id, rule.rev)
-        }
-      })
-      return { id, entries: rules.filter((r) => !this.fenced(domain, r.id, r.rev)).length }
+  portableGuards(domain: string) {
+    const rows = this.archive.prepare(`SELECT id,mode FROM portable_guards WHERE domain=?
+      UNION SELECT id,mode FROM purges WHERE domain=? AND mode IN ('body','quote')
+      UNION SELECT id,'body' FROM transferred_revisions WHERE domain=?`).all(domain, domain, domain)
+    // Reconciliation also marks superseded versions in a recovered primary as
+    // revoked. Only an actual withdrawal is a deletion on another device.
+    const revoked = this.db.prepare(`SELECT DISTINCT h.id FROM heads h JOIN audit a
+      ON a.domain=h.domain AND a.memory=h.id AND a.rev=h.rev
+      WHERE h.domain=? AND a.event IN ('revoke','clear','episode_expired')`).all(domain)
+    return {
+      removed: new Set([...rows.filter(r => r.mode === 'removed'), ...revoked].map(r => String(r.id))),
+      erased: new Set(rows.filter(r => r.mode === 'body').map(r => String(r.id))),
+      clearedQuotes: new Set(rows.filter(r => r.mode === 'quote').map(r => String(r.id))),
+    }
+  }
+  rememberPortableGuard(domain: string, id: string, mode: 'removed' | 'body' | 'quote') {
+    this.guards.push(() => {
+      this.archive.prepare('INSERT OR IGNORE INTO portable_guards VALUES(?,?,?)').run(domain, id, mode)
+      // The receiving device may have only a snapshot, with no matching primary head yet.
+      this.archive.prepare('DELETE FROM snapshot_sources WHERE domain=? AND id=?').run(domain, id)
+      if (mode === 'quote') this.archive.prepare(`UPDATE entries SET rule=json_set(json_remove(rule,'$.evidence'),
+        '$.source',json('{}'),'$.user_quote','','$.quoteType','receipt') WHERE domain=? AND id=?`).run(domain, id)
+      else this.archive.prepare('DELETE FROM entries WHERE domain=? AND id=?').run(domain, id)
     })
   }
-  private fenced(domain: string, id: string, rev: number) {
+  listBackups(domain: string, planId?: string) {
+    // octet_length on a stored TEXT column uses its recorded byte length, including
+    // for archived rules from older versions, without materializing their JSON.
+    return this.archive.prepare(`SELECT s.id,s.created,COUNT(e.id) AS entries,
+      CASE WHEN o.backup IS NULL THEN 'unknown' WHEN o.plan_id IS NULL THEN 'manual' ELSE 'scheduled' END AS source,
+      COALESCE(SUM(octet_length(e.rule)),0) AS bytes FROM snapshots s
+      LEFT JOIN snapshot_origins o ON o.domain=s.domain AND o.backup=s.id
+      LEFT JOIN entries e ON e.domain=s.domain AND e.backup=s.id
+      WHERE s.domain=? ${planId === undefined ? '' : 'AND o.plan_id=?'}
+      GROUP BY s.id,s.created ORDER BY s.created DESC,s.rowid DESC`).all(...(planId === undefined ? [domain] : [domain, planId]))
+      .map(row => ({ id: String(row.id), created: Number(row.created), entries: Number(row.entries),
+        contentBytes: Number(row.bytes), source: String(row.source) }))
+  }
+  backupVersion() {
+    return Number(this.archive.prepare('SELECT version FROM snapshot_catalog WHERE singleton=1').get()!.version)
+  }
+  scheduleVersion() {
+    return Number(this.archive.prepare('SELECT version FROM schedule_catalog WHERE singleton=1').get()!.version)
+  }
+  savedBackupTargets(): BackupTarget[] {
+    return this.archive.prepare('SELECT domain, root, session FROM snapshot_schedules').all()
+      .map(row => ({ projectKey: String(row.domain), root: String(row.root), sessionId: String(row.session) }))
+  }
+  listBackupSchedules(domains: string[]) {
+    return this.archive.prepare(`SELECT domain, plan_id, frequency, expression, next_at FROM snapshot_schedules
+      WHERE domain IN (SELECT value FROM json_each(?)) ORDER BY next_at, domain`).all(JSON.stringify(domains))
+      .map(row => ({ projectKey: String(row.domain), planId: String(row.plan_id), ...this.storedSchedule(row) }))
+  }
+  private storedSchedule(row: SqlRow): BackupSchedule {
+    return { frequency: row.frequency as BackupFrequency, nextAt: Number(row.next_at),
+      ...(row.frequency === 'cron' ? { expression: String(row.expression) } : {}) }
+  }
+  backupSchedule(domain: string): BackupSchedule {
+    const row = this.archive.prepare('SELECT frequency,next_at,expression FROM snapshot_schedules WHERE domain=?').get(domain)
+    return row ? this.storedSchedule(row) : { frequency: 'off', nextAt: null }
+  }
+  previewBackupSchedule(domain: string, frequency: BackupFrequency, now = Date.now(), expression?: string): BackupSchedule {
+    if (frequency === 'off') return { frequency, nextAt: null }
+    const previous = this.backupSchedule(domain)
+    if (frequency === 'cron') {
+      try {
+        const cron = normalizeSnapshotCron(expression ?? '')
+        if (previous.frequency === 'cron' && previous.expression === cron) return previous
+        return { frequency, expression: cron, nextAt: nextSnapshotCron(cron, now) }
+      } catch (error) {
+        if (error instanceof Error && error.message === 'invalid_cron') throw new StoreError('invalid_cron')
+        throw error
+      }
+    }
+    return previous.frequency === frequency ? previous : { frequency, nextAt: now + backupIntervals[frequency] }
+  }
+  setBackupSchedule(target: BackupTarget, frequency: BackupFrequency, now = Date.now(), expression?: string, expected?: BackupCadence) {
+    const { projectKey, root, sessionId } = target
+    return this.ops.transact(() => {
+      // The primary writer lock serializes this check with other editors and the timer.
+      // Taking a snapshot advances next_at without changing which plan the user saw.
+      if (expected) {
+        const current = this.backupSchedule(projectKey)
+        if (current.frequency !== expected.frequency || current.expression !== expected.expression)
+          throw new StoreError('schedule_changed')
+      }
+      const schedule = this.previewBackupSchedule(projectKey, frequency, now, expression)
+      if (frequency === 'off') {
+        this.guards.push(() => this.archive.prepare('DELETE FROM snapshot_schedules WHERE domain=?').run(projectKey))
+      } else {
+        this.guards.push(() => this.archive.prepare(`INSERT INTO snapshot_schedules(domain,root,session,frequency,next_at,expression)
+          VALUES(?,?,?,?,?,?) ON CONFLICT(domain) DO UPDATE SET root=excluded.root, session=excluded.session,
+          frequency=excluded.frequency, next_at=excluded.next_at, expression=excluded.expression`)
+          .run(projectKey, root, sessionId, frequency, schedule.nextAt, schedule.expression ?? null))
+      }
+      return schedule
+    })
+  }
+  dueBackups(now = Date.now()): DueBackup[] {
+    return this.archive.prepare('SELECT * FROM snapshot_schedules WHERE next_at<=? ORDER BY next_at,domain').all(now)
+      .map(row => ({ projectKey: String(row.domain), root: String(row.root), sessionId: String(row.session),
+        planId: String(row.plan_id), frequency: row.frequency as DueBackup['frequency'], nextAt: Number(row.next_at),
+        ...(row.frequency === 'cron' ? { expression: String(row.expression) } : {}) }))
+  }
+  runDueBackup(schedule: DueBackup, now = Date.now()) {
+    const { projectKey, root, sessionId, planId, frequency, nextAt, expression } = schedule
+    return this.ops.transact(() => {
+      // All schedule changes take the same primary writer lock. Another host may have
+      // already taken this snapshot or the owner may have disabled it during authorization.
+      if (nextAt > now || !this.archive.prepare(`SELECT 1 FROM snapshot_schedules WHERE domain=? AND root=? AND session=?
+        AND plan_id=? AND frequency=? AND next_at=? AND (frequency<>'cron' OR expression IS ?)`)
+        .get(projectKey, root, sessionId, planId, frequency, nextAt, expression ?? null)) return
+      let following: number
+      if (frequency === 'cron') {
+        following = nextSnapshotCron(expression!, now)
+      } else {
+        const interval = backupIntervals[frequency]
+        following = nextAt + (Math.floor((now - nextAt) / interval) + 1) * interval
+      }
+      const result = this.queueSnapshot(projectKey, planId)
+      // flushGuards commits the snapshot and its next deadline in the same archive transaction.
+      this.guards.push(() => this.archive.prepare('UPDATE snapshot_schedules SET next_at=? WHERE domain=?').run(following, projectKey))
+      return result
+    })
+  }
+  private dropSnapshot(domain: string, id: string) {
+    // Removing the parent first publishes one catalog change for the whole snapshot.
+    this.archive.prepare('DELETE FROM snapshots WHERE domain=? AND id=?').run(domain, id)
+    this.archive.prepare('DELETE FROM snapshot_sources WHERE domain=? AND backup=?').run(domain, id)
+    this.archive.prepare('DELETE FROM entries WHERE domain=? AND backup=?').run(domain, id)
+  }
+  deleteBackup(domain: string, id: string) {
+    return this.ops.transact(() => {
+      const deleted = !!this.archive.prepare('SELECT 1 FROM snapshots WHERE domain=? AND id=?').get(domain, id)
+      if (deleted) this.guards.push(() => this.dropSnapshot(domain, id))
+      return { deleted }
+    })
+  }
+  backup(domain: string, retain?: number) {
+    if (retain !== undefined && (!Number.isSafeInteger(retain) || retain < 1)) throw new StoreError('invalid_retention')
+    return this.ops.transact(() => this.queueSnapshot(domain, null, retain))
+  }
+  private queueSnapshot(domain: string, planId: string | null, retain?: number) {
+    const id = 'backup-' + randomUUID()
+    const rules = this.ops.list(domain)
+    this.guards.push(() => {
+      this.archive.prepare('INSERT INTO snapshots VALUES(?,?,?)').run(domain, id, Date.now())
+      // Older hosts still insert three snapshot columns. A missing origin means unrecorded.
+      this.archive.prepare('INSERT INTO snapshot_origins(domain,backup,plan_id) VALUES(?,?,?)').run(domain, id, planId)
+      const save = this.archive.prepare('INSERT INTO entries VALUES(?,?,?,?,?)')
+      for (const rule of rules) {
+        if (this.fenced(domain, rule.id, rule.rev)) continue
+        save.run(domain, id, rule.id, rule.rev, JSON.stringify(rule))
+        for (const s of this.db
+          .prepare('SELECT * FROM automatic_sources WHERE domain=? AND id=? AND rev=?')
+          .all(domain, rule.id, rule.rev))
+          this.archive
+            .prepare('INSERT INTO snapshot_sources VALUES(?,?,?,?,?,?,?,?,?)')
+            .run(domain, id, s.occurrence, s.stream, s.seq, s.time, s.slot, rule.id, rule.rev)
+      }
+      if (retain !== undefined) {
+        const old = this.archive.prepare('SELECT id FROM snapshots WHERE domain=? ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET ?').all(domain, retain)
+        for (const row of old) this.dropSnapshot(domain, String(row.id))
+      }
+    })
+    return { id, entries: rules.filter((r) => !this.fenced(domain, r.id, r.rev)).length }
+  }
+  fenced(domain: string, id: string, rev: number) {
     return !!this.archive
       .prepare('SELECT 1 FROM fences WHERE domain=? AND id=? AND rev>=?')
       .get(domain, id, rev)
+  }
+  /** Insert a logical snapshot revision inside the caller's primary write transaction. */
+  installSnapshotRule(domain: string, session: string, r: Rule, previous?: Rule) {
+    if (previous) {
+      if (previous.kind === 'episode') this.forgetSignature(domain, previous.id, previous.rev)
+      this.retire(domain, previous.id, previous.rev)
+      this.db.prepare("UPDATE revisions SET state='superseded',retired=? WHERE domain=? AND id=? AND rev=?").run(Date.now(), domain, previous.id, previous.rev)
+    }
+    const {
+      id: memory,
+      domainId: _domainId,
+      rev,
+      familyId,
+      confirmedAt,
+      pinned,
+      source,
+      quoteType,
+      user_quote,
+      ...payload
+    } = r
+    const batch = 'auto-' + randomUUID(),
+      receipt = JSON.stringify({ state: 'confirmed', entries: [{ id: memory, rev }] })
+    this.db
+      .prepare(
+        `INSERT INTO proposals(domain,id,session,turn,source,items,created,rev,epoch,digest,idem,state,receipt)
+      VALUES(?,?,?,'restore',json_remove(?,${sourceDetailPaths}),'[]',?,1,?,'',?,'confirmed',?)`,
+      )
+      .run(
+        domain,
+        batch,
+        session,
+        JSON.stringify(source),
+        Date.now(),
+        this.ops.epoch(domain),
+        batch,
+        receipt,
+      )
+    const saved = this.db
+      .prepare(
+        `INSERT INTO revisions(domain,id,rev,batch,previous,family,slot,action,condition,paths,payload,confirmed,state,fingerprint,proactive)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'confirmed',?,?)`,
+      )
+      .run(
+        domain,
+        memory,
+        rev,
+        batch,
+        previous?.rev ?? null,
+        familyId,
+        r.slot ?? null,
+        r.action,
+        r.when,
+        JSON.stringify(r.paths),
+        JSON.stringify(payload),
+        confirmedAt,
+        this.ops.fingerprint(r),
+        promptRole(r),
+      )
+    indexRevision(this.db, domain, saved.lastInsertRowid, r)
+    this.db
+      .prepare('INSERT INTO evidence VALUES(?,?,?,?,?,?)')
+      .run(domain, memory, rev, quoteType, user_quote, JSON.stringify(source))
+    this.db
+      .prepare(
+        'INSERT INTO heads VALUES(?,?,?,?) ON CONFLICT(domain,id) DO UPDATE SET rev=excluded.rev,pinned=excluded.pinned',
+      )
+      .run(domain, memory, rev, +pinned)
+    this.db
+      .prepare(
+        "INSERT INTO audit(domain,session,event,memory,rev,meta,time) VALUES(?,?,'restore',?,?,'{}',?)",
+      )
+      .run(domain, session, memory, rev, Date.now())
   }
   restore(domain: string, id: string, session: string) {
     return this.ops.transact(() => {
@@ -625,69 +931,8 @@ export class MaintenanceState {
           skipped++
           continue
         }
-        const {
-          id: memory,
-          domainId: _domainId,
-          rev,
-          familyId,
-          confirmedAt,
-          pinned,
-          source,
-          quoteType,
-          user_quote,
-          ...payload
-        } = r
-        const batch = 'auto-' + randomUUID(),
-          receipt = JSON.stringify({ state: 'confirmed', entries: [{ id: memory, rev }] })
-        this.db
-          .prepare(
-            `INSERT INTO proposals(domain,id,session,turn,source,items,created,rev,epoch,digest,idem,state,receipt)
-          VALUES(?,?,?,'restore',json_remove(?,${sourceDetailPaths}),'[]',?,1,?,'',?,'confirmed',?)`,
-          )
-          .run(
-            domain,
-            batch,
-            session,
-            JSON.stringify(source),
-            Date.now(),
-            this.ops.epoch(domain),
-            batch,
-            receipt,
-          )
-        const saved = this.db
-          .prepare(
-            `INSERT INTO revisions(domain,id,rev,batch,family,slot,action,condition,paths,payload,confirmed,state,fingerprint,proactive)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,'confirmed',?,?)`,
-          )
-          .run(
-            domain,
-            memory,
-            rev,
-            batch,
-            familyId,
-            r.slot ?? null,
-            r.action,
-            r.when,
-            JSON.stringify(r.paths),
-            JSON.stringify(payload),
-            confirmedAt,
-            this.ops.fingerprint(r),
-            promptRole(r),
-          )
-        indexRevision(this.db, domain, saved.lastInsertRowid, r)
-        this.db
-          .prepare('INSERT INTO evidence VALUES(?,?,?,?,?,?)')
-          .run(domain, memory, rev, quoteType, user_quote, JSON.stringify(source))
-        this.db
-          .prepare(
-            'INSERT INTO heads VALUES(?,?,?,?) ON CONFLICT(domain,id) DO UPDATE SET rev=excluded.rev,pinned=excluded.pinned',
-          )
-          .run(domain, memory, rev, +pinned)
-        this.db
-          .prepare(
-            "INSERT INTO audit(domain,session,event,memory,rev,meta,time) VALUES(?,?,'restore',?,?,'{}',?)",
-          )
-          .run(domain, session, memory, rev, Date.now())
+        this.installSnapshotRule(domain, session, r)
+        const { id: memory, rev } = r
         for (const s of this.archive
           .prepare('SELECT * FROM snapshot_sources WHERE domain=? AND backup=? AND id=? AND rev=?')
           .all(domain, id, memory, rev))
