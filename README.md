@@ -164,7 +164,9 @@ dsh plugin --profile desktop add --offline "$PWD/$bundle"
 
 ### Releasing the core plugin
 
-Use a conventional commit title when merging a feature or fix into `main`, such as `feat: add snapshot history` or `fix: preserve restore counts`. Release Please collects these changes in a release PR with a proposed version and changelog. Review the notes, approve CI if GitHub prompts, and merge that PR when you are ready to publish.
+Use a Conventional Commits title for PRs targeting `main`, such as `feat: add snapshot history`, `fix: preserve restore counts`, or `docs: clarify snapshot settings`. A scope is optional. CI checks the PR title, and working commits can use any message. When squash merging, keep the PR title as the commit title so Release Please can identify features and fixes on `main`.
+
+Release Please collects releasable changes in a release PR with a proposed version and changelog. Review the notes, approve CI if GitHub prompts, and merge that PR when you are ready to publish.
 
 The release workflow tags the commit and creates a GitHub Release. It tests the package in a clean DSH profile and verifies that it can read memory and restore a snapshot from the current npm stable version. It then publishes the tested tarball and checks its integrity on npm. The optional model packages have independent versions. If verification or publication fails, use **Actions → Release Memory Bond → Re-run failed jobs** on the original run.
 
