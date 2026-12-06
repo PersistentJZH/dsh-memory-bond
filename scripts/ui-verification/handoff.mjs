@@ -42,6 +42,7 @@ export async function verifyHandoff({page, repo, t, seed, beginTask, command, sc
   async function pick(title) { await dialog.getByRole('button', {name:title, exact:true}).click() }
 
   await openFromMenu()
+  await verifyLogo(dialog.getByRole('heading', {name:t('handoff.menu'), exact:true}).locator('svg'))
   await dialog.getByText(t('handoff.noTask'), {exact:true}).waitFor()
   assert.equal(await dialog.locator('footer, textarea').count(), 0)
   assert.equal(await dialog.getByRole('button', {name:t('handoff.retry')}).count(), 0)

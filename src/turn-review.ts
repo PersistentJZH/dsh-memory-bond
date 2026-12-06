@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { turnReviewPrompt } from './prompt-copy.ts'
-import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
+import { refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory } from './automatic.ts'
 import { digest, type AccessDomain } from './domain.ts'
 import { foregroundEvidence, foregroundTurnKey } from './foreground-attempts.ts'
 import { messageText, type Agent, type HostEvent, type Session } from './host.ts'
@@ -52,7 +52,7 @@ function eligible(memory: ProjectMemory, root: Agent, domain: AccessDomain, turn
   const records = root.session.snapshotEvents().filter((event) => seqs.has(event.seq))
   // Eligibility is checked against the entire original message, including content outside a quote.
   if (records.some((event) => refusesAutomaticMemory(messageText(event.data)))) return []
-  const excluded = new Set(records.filter((event) => skipsAutomaticMemory(messageText(event.data))).map((event) => event.seq))
+  const excluded = new Set(records.filter((event) => skipsUserMemory(messageText(event.data))).map((event) => event.seq))
   const ledger = memory.store.turnReviews
   const handled = ledger.handledRanges(memory.scopes(root, domain).map((d) => d.id), root.id, turn, store)
   const turnKey = accepted.length && ledger.hasExhaustedForeground() ? foregroundTurnKey(store, root.id, turn, domain.id, generation) : undefined
@@ -391,7 +391,7 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
         clearTimeout(pending.get(session)?.timer)
         pending.delete(session)
         if (active?.session === session) active.controller.abort()
-      } else if (capture && memory.store.memoryEnabled() && inputs.some(({ text }) => !skipsAutomaticMemory(text))) {
+      } else if (capture && memory.store.memoryEnabled() && inputs.some(({ text }) => !skipsUserMemory(text))) {
         try {
           const author = host.agents.get(session.id)
           if (author && author.session === session) {

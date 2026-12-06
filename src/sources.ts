@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
+import { handoffBlockEnd, refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
 import { digest, projectPath, type AccessDomain } from './domain.ts'
-import { type Host, type Session, type RecordEvent } from './host.ts'
+import { messageText, type Host, type Message, type Session, type RecordEvent } from './host.ts'
 import type { LoadedGuidance, UserSource } from './policy.ts'
 import { questionForm, type SubmittedOption } from './question-answers.ts'
 
@@ -60,6 +60,19 @@ export function boundSourceDomain(session: Session, storeId: string, turnId: str
   }
   if (domains.size === 1) return { id: [...domains][0] }
 }
+// Preserve DSH's text-only offsets and block boundaries when a message continues after a card.
+export function authoredTextBlocks(message: Message) {
+  const start = handoffBlockEnd(messageText(message))
+  let offset = 0
+  return (message.content ?? []).flatMap((part, block) => {
+    if (part.type !== 'text') return []
+    const text = part.text ?? '', base = offset
+    offset += text.length + 1
+    const skip = Math.max(0, start - base)
+    if (start && skip >= text.length) return []
+    return [{text:text.slice(skip), block, offset:base + skip}]
+  })
+}
 export function sources(
   session: Session,
   domain: Pick<AccessDomain, 'id'>,
@@ -101,17 +114,10 @@ export function sources(
           memoryGeneration: bindings.get(userSeq) === identity.memoryGeneration ? identity.memoryGeneration : null }))
     }
     if (e.type !== 'user/message' || e.data.source?.kind !== 'user') return []
-    let offset = 0
-    return (e.data.content ?? []).flatMap((part, block) => {
-      if (part.type !== 'text') return []
-      // Offsets use DSH's text-only message projection. Matching is per contiguous block,
-      // so text on opposite sides of an image or another content block cannot become a quote.
-      const text = part.text ?? ''
-      const formSelections = choices.get(e.seq)
-      const source = { ...identity, text, block, offset, ...(formSelections && {formSelections}) }
-      offset += text.length + 1
-      return [source]
-    })
+    const parts = authoredTextBlocks(e.data)
+    if (!parts.length && refusesAutomaticMemory(messageText(e.data))) return [{...identity, refused:true, text:''}]
+    const formSelections = choices.get(e.seq)
+    return parts.map(part => ({...identity, ...part, ...(formSelections && {formSelections})}))
   })
 }
 export function loadedGuidance(session: Session, domain: AccessDomain, ctx: Host): LoadedGuidance[] {

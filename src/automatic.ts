@@ -12,12 +12,27 @@ const credentialLabel = /的密码|密码(?!学(?=$|[\s。！？，、；（）�
 export function containsCredential(text: string): boolean {
   return credentialValue.test(text) || credentialLabel.test(text)
 }
+// The footer delimits the transferred text even when the user appends a new instruction.
+const handoffFooter = /\n\n<!-- dsh-memory-bond:handoff [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12} -->(?=\s|$)/gi
+export function handoffBlockEnd(text: string): number {
+  if (!text.startsWith('# Task handoff\n\nGoal: ') && !text.startsWith('# 任务交接\n\n目标：')) return 0
+  let end = 0
+  for (const match of text.matchAll(handoffFooter)) end = match.index + match[0].length
+  return end
+}
 export function isHandoffMessage(text: string): boolean {
-  return text.startsWith('# Task handoff\n\nGoal: ') || text.startsWith('# 任务交接\n\n目标：')
+  return handoffBlockEnd(text) > 0
+}
+export function hasProtectedContent(text: string): boolean {
+  return noStore.test(text) || secret.test(text) || containsCredential(text) || /(?:^|\s)--(?:token|authorization|auth|credential)\s+\S/iu.test(text)
 }
 export function skipsAutomaticMemory(text: string): boolean {
-  if (isHandoffMessage(text)) return true
-  return text.length > 32000 || noStore.test(text) || secret.test(text) || containsCredential(text) || /(?:^|\s)--(?:token|authorization|auth|credential)\s+\S/iu.test(text)
+  return text.length > 32000 || isHandoffMessage(text) || hasProtectedContent(text)
+}
+export function skipsUserMemory(text: string): boolean {
+  const end = handoffBlockEnd(text)
+  const authored = end ? text.slice(end).trim() : text
+  return authored.length > 32000 || (end > 0 && !authored) || hasProtectedContent(text)
 }
 
 export function refusesAutomaticMemory(text: string): boolean {

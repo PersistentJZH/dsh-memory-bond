@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto'
 import { importable, verifyImported } from './maintenance-import.ts'
 import { parseCandidates, skipsCandidate, semanticDraft } from './semantic.ts'
-import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
+import { refusesAutomaticMemory, skipsUserMemory } from './automatic.ts'
 import type { AccessDomain } from './domain.ts'
 import type { Agent, Host, HostEvent, Session } from './host.ts'
 import { messageText } from './host.ts'
 import type { HistoryInput } from './maintenance-store.ts'
 import { prepareItems, type UserSource } from './policy.ts'
 import { type ProjectMemory, ruleFields } from './service.ts'
-import { loadedGuidance, sourceStore } from './sources.ts'
+import { authoredTextBlocks, loadedGuidance, sourceStore } from './sources.ts'
 import { isNativeProposalResult } from './proposal-receipts.ts'
 import { verifiedQuestionForm } from './question-answers.ts'
 import { StoreError, type DraftItem, type Source } from './store.ts'
@@ -147,7 +147,7 @@ async function historyTurn(handle: StoredHandle, source: Source) {
 
 // Reconstruct candidates from the model's actual tool call within this user turn.
 async function extract(memory: ProjectMemory, agent: Agent, d: AccessDomain, source: Source, event: HostEvent, h: StoredHandle) {
-  if (skipsAutomaticMemory(messageText(event.data))) return []
+  if (skipsUserMemory(messageText(event.data))) return []
   const turn = await historyTurn(h, source)
   if (!turn) return undefined
   const cut = Math.max(h.inheritedEventCount, turn[0]?.seq ?? 0)
@@ -156,15 +156,9 @@ async function extract(memory: ProjectMemory, agent: Agent, d: AccessDomain, sou
     const form = entry.type === 'tool/result' ? verifiedQuestionForm(turn, cut, entry) : undefined
     return form?.refusedBy !== undefined || form?.custom.some(answer => refusesAutomaticMemory(answer.text))
   })) return []
-  const blocks: UserSource[] = []
-  let offset = 0
-  for (const [block, part] of (event.data.content ?? []).entries()) {
-    if (part.type !== 'text') continue
-    const text = part.text ?? ''
-    blocks.push({ domainId: d.id, storeId: source.storeId, sessionId: source.sessionId,
-      seq: source.seq, text, offset, block })
-    offset += text.length + 1
-  }
+  const blocks: UserSource[] = authoredTextBlocks(event.data).map(part => ({
+    domainId:d.id, storeId:source.storeId, sessionId:source.sessionId, seq:source.seq, ...part,
+  }))
   // A completed write already has an authoritative decision for every proposed
   // item. Its draft labels and wording can differ from the normalized revision.
   // Reconstruct only calls which never received a write decision.

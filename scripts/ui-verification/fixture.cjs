@@ -55,11 +55,13 @@ exports.apply = (ctx, config) => {
     async *stream(req) {
       const kind = req.messages[0]?.source?.kind
       if (kind === 'project-memory-handoff' || kind === 'project-memory-handoff-notes') {
-        const deadline = Date.now() + 10_000
         if (spec.handoffHold && existsSync(spec.handoffHold) && readFileSync(spec.handoffHold, 'utf8') === 'fail')
           throw Error('The fixture model is unavailable')
-        while (spec.handoffHold && existsSync(spec.handoffHold) && Date.now() < deadline)
+        while (spec.handoffHold && existsSync(spec.handoffHold)) {
+          req.signal?.throwIfAborted()
           await new Promise(resolve => setTimeout(resolve, 40))
+        }
+        req.signal?.throwIfAborted()
         const evidence = JSON.parse(req.messages[0].content[0].text)
         const zh = evidence.language === 'zh'
         const request = evidence.excerpts.find(e => e.role === 'user' && e.text === spec.handoffRequest)

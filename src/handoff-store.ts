@@ -79,7 +79,7 @@ export class HandoffStore {
       return [...new Set(inputs.map(row => String(row.session)))]
     })
   }
-  prepareInput(domain: string, session: string, stream: string, firstSeq: number, id: string, text: string, agreements: Ref[]) {
+  confirmInput(domain: string, session: string, stream: string, firstSeq: number, id: string, text: string, agreements: Ref[]) {
     const inserted = this.db.prepare(`INSERT INTO handoff_card_inputs(domain,session,stream,first_seq,digest,chars,agreements,id)
       SELECT domain,?,?,?,?,?,?,id FROM handoff_cards WHERE domain=? AND id=? AND archived=0
       ON CONFLICT(domain,session,stream,first_seq,digest) DO UPDATE SET id=excluded.id,agreements=excluded.agreements`)

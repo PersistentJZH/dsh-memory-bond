@@ -88,7 +88,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     return h('dialog', {ref:el, className:'bond-handoff-dialog', 'aria-label':word('menu'),
       onCancel:event => { event.preventDefault(); close() }},
       h('header', {className:'bh-header'},
-        h('h2', null, word('menu')),
+        h('h2', null, h(MemoryBondLogo, {size:22}), word('menu')),
         h('button', {type:'button', className:'bh-btn bh-close', 'aria-label':word('close'), onClick:close}, icon('close', 18))),
       context?.projectKey ? h(Workspace, {key:JSON.stringify([context.projectKey, context.cwd, context.root, request.page, request.id]),
         context, controller, request, draftCache}) : !current.ready && !current.error ? h(Waiting, {message:word('loading')})
@@ -296,12 +296,14 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       return value
     }
     async function fillComposer(value, signal) {
-      const {text} = await rpc('input', {id:value.card.id, position:value.position, acceptDiff:value.mismatch}, signal)
+      const selection = {id:value.card.id, position:value.position, acceptDiff:value.mismatch}
+      const {text, firstSeq, ticket} = await rpc('input', selection, signal)
       if (signal.aborted) return
       const binding = ctx.sessions.binding(sessionId)
       const outcome = binding && ctx.conversation.input.requestDraftInitialization(binding, {prompt:text, whenDraftExists:'keep'})
       if (outcome !== 'applied') throw Object.assign(Error(), {code:'handoff_draft_busy'})
-      close()
+      await rpc('confirm', {...selection, firstSeq, ticket})
+      if (!signal.aborted) close()
     }
     function visit(nextPage, id, {autoLoad = false, refresh = false} = {}) {
       return run('read', async signal => {

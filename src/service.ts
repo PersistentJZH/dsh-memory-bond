@@ -7,7 +7,7 @@ import { candidateRows, parseCandidate, planSemantic, semanticDraft, targetMisma
 import { isDeepStrictEqual } from 'node:util'
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { isHandoffMessage, refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
+import { isHandoffMessage, refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory } from './automatic.ts'
 import { resolveDomainCached, type AccessDomain } from './domain.ts'
 import {
   MemoryStore,
@@ -968,7 +968,7 @@ export class ProjectMemory {
     const authorized = blocks.filter(block => block.memoryGeneration === generation)
     if (blocks.length && !authorized.length) return { events: [], records, reason: 'source_unavailable' }
     const events = authorized.filter(block => (root === agent || !block.question) && !skipsAutomaticMemory(block.text) &&
-      !skipsAutomaticMemory(messageText(records.get(block.seq)?.data)))
+      !skipsUserMemory(messageText(records.get(block.seq)?.data)))
     return { events: agent === root ? events : events.map(({formSelections, ...block}) => block), records }
   }
   private applyProposals(root: Agent, agent: Agent, d: AccessDomain, turnId: string, input: unknown,

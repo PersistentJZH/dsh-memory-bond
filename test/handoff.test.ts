@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
@@ -40,9 +40,9 @@ function fixture(t: TestContext, summarize?: (input: SummaryInput, kind: string)
       return seq
     }
     function cd(path: string) { dirs.set(id,path);append('working-directory/change',{cwd:path}) }
-    function bash(turn:number, command:string, output:string, isError=false, bind=true) {
+    function bash(turn:number, command:string, output:string, isError=false, bind=true, workdir?:string) {
       const callId = 'call-' + events.length
-      const seq = append('tool/call',{turn,step:1,name:'bash',callId,arguments:JSON.stringify({command})})
+      const seq = append('tool/call',{turn,step:1,name:'bash',callId,arguments:JSON.stringify({command,workdir})})
       return append('tool/result',{turn,step:1,message:{role:'tool',toolCallId:callId,source:{kind:'tool',callId},isError,
         content:[{type:'text',text:output}]}},{surfaceOp:'append',sourceEventSeqs:bind?[seq]:[]})
     }
@@ -170,6 +170,165 @@ test('an interrupted operation is disclosed as a command record and a draft can 
   const saved = await f.call('read', receiver.agent, {id:payload.id, language:'zh'})
   assert.match(saved.text!, /第 2 轮 · 已中止/)
   assert.equal(saved.card?.checks[0].outcome, 'interrupted')
+})
+
+test('command records use the physical checkout for session and explicit working directories', async t => {
+  const f = fixture(t)
+  const alias = join(f.profile, 'linked-checkout')
+  symlinkSync(f.repo, alias, 'junction')
+  symlinkSync(f.other, join(f.repo, 'other-project'), 'junction')
+  mkdirSync(join(f.subdir, 'nested'))
+  const source = f.session('linked', join(alias, 'src'))
+  source.append('turn/start', {turn:1})
+  source.bash(1, 'session cwd', 'ok')
+  source.bash(1, 'explicit cwd', 'ok', false, true, join(alias, 'src', 'nested'))
+  source.bash(1, 'checkout root', 'ok', false, true, '..')
+  source.bash(1, 'outside checkout', 'excluded', false, true, join(alias, 'other-project'))
+  source.append('turn/end', {turn:1})
+  const draft = await f.call('draft', source.agent)
+  assert.deepEqual(draft.checks?.map(({command, workdir}) => [command, workdir]), [
+    ['session cwd', 'src'], ['explicit cwd', 'src/nested'], ['checkout root', '.'],
+  ])
+})
+
+test('a submitted card can be handed off again after an interrupted command', async t => {
+  const notes = {goal:'Deliver the June report', next:'Retry the report export', blocker:'', progress:[]}
+  const f = fixture(t, ({excerpts, checks}, kind) => {
+    const [request] = excerpts, [failure] = checks
+    assert.equal(excerpts.length, 1)
+    assert.equal(request.role, 'user')
+    assert.ok(request.text.includes(notes.goal) && request.text.includes(notes.next))
+    if (kind === 'project-memory-handoff') return {status:'task', userStates:[{seq:request.seq, state:'open'}],
+      request:{seq:request.seq, quote:notes.goal}, pending:{seq:failure.seq, quote:failure.result}}
+    return {...notes, progress:[{text:'Export was interrupted.', checkSeqs:[failure.seq]}]}
+  })
+  const source = f.session('report')
+  source.turn(1, notes.goal, 'The report still needs to be exported.')
+  const original = await f.call('draft', source.agent)
+  await f.call('save', source.agent, {id:original.id, basis:original.basis, notes, checkSeqs:[], agreements:[]})
+  for (const language of ['en','zh']) {
+    const receiver = f.session(language)
+    const card = await f.call('read', receiver.agent, {id:original.id, language})
+    const selection = {id:original.id, language, position:card.position}
+    const {text,firstSeq,ticket} = await f.call('input', receiver.agent, selection)
+    assert.ok(text && skipsAutomaticMemory(text))
+    await f.call('confirm', receiver.agent, {...selection, firstSeq, ticket})
+    receiver.append('turn/start', {turn:1})
+    receiver.append('user/message', {source:{kind:'user'}, content:[{type:'text', text}]})
+    const seq = receiver.bash(1, 'export-report', 'Error: tool call aborted', true)
+    receiver.append('turn/end', {turn:1})
+    const draft = await f.call('draft', receiver.agent)
+    assert.equal(draft.hasConversation, true)
+    const result = await f.call('suggest', receiver.agent, {basis:draft.basis, language})
+    assert.deepEqual(result.notes, {...notes, progress:[{text:'Export was interrupted.', checkSeqs:[seq]}]})
+    await f.call('save', receiver.agent, {id:draft.id, basis:draft.basis, notes:result.notes, checkSeqs:[seq], agreements:[]})
+    assert.equal((await f.call('read', receiver.agent, {id:draft.id})).card?.session, receiver.agent.id)
+    for (const suffix of ['Do not store this.', 'API key: example']) {
+      const privateSession = f.session(language + suffix)
+      privateSession.turn(1, text + '\n\n' + suffix, '')
+      assert.equal((await f.call('draft', privateSession.agent)).hasConversation, false)
+    }
+  }
+})
+
+test('earlier completion and pending replies remain distinguishable after many later exchanges', async t => {
+  const goal = 'Deliver the June report', done = 'The June report was delivered.', pending = 'Delivery is waiting for approval.'
+  const notes = {goal, next:'Obtain delivery approval.', blocker:'Approval pending', progress:[]}
+  const f = fixture(t, ({excerpts}, kind) => {
+    const request = excerpts.find(e => e.text === goal)
+    const outcome = excerpts.find(e => e.text === done || e.text === pending)
+    assert.ok(request && outcome && outcome.seq > request.seq, 'the model sees the request and its later outcome')
+    const open = outcome.text === pending
+    if (kind === 'project-memory-handoff-notes') return notes
+    const userStates = excerpts.filter(e => e.role === 'user').map(e => ({
+      seq:e.seq, state:e === request ? (open ? 'open' : 'settled') : 'context',
+    }))
+    return open ? {status:'task', userStates, request:{seq:request.seq, quote:goal}, pending:{seq:outcome.seq, quote:pending}}
+      : {status:'no_task', userStates}
+  })
+  for (const outcome of [done, pending]) {
+    const source = f.session(outcome)
+    source.turn(1, goal, 'Preparing the report.')
+    source.turn(2, 'Any update?', outcome)
+    for (let turn=3; turn<=22; turn++) source.turn(turn, 'Thanks for the update.', 'You are welcome.')
+    const {basis} = await f.call('draft', source.agent)
+    assert.deepEqual((await f.call('suggest', source.agent, {basis})).notes, outcome === done ? null : notes)
+  }
+})
+
+test('history windows carry a middle request and apply a later resolution before deciding', async t => {
+  const goal = 'Repair the release job.', failed = 'The job still fails.', settled = 'The release job is repaired.'
+  const notes = {goal, next:'Inspect the failing job.', blocker:'', progress:[]}
+  const windowCalls: number[] = []
+  const f = fixture(t, ({excerpts}, kind) => {
+    const request = excerpts.find(e => e.text === goal)
+    const outcome = excerpts.find(e => e.text === settled) ?? excerpts.find(e => e.text === failed)
+    assert.ok(request && outcome, 'history carries original sources across windows')
+    if (kind === 'project-memory-handoff-history') {
+      windowCalls.push(excerpts.length)
+      if (windowCalls.length === 1) return {tasks:[{requestSeq:request.seq, outcomeSeq:-123}]}
+      return {tasks:[{requestSeq:request.seq, outcomeSeq:outcome.seq}]}
+    }
+    if (kind === 'project-memory-handoff-notes') return notes
+    const open = outcome.text === failed
+    const userStates = excerpts.filter(e => e.role === 'user').map(e => ({
+      seq:e.seq, state:e === request ? (open ? 'open' : 'settled') : 'context',
+    }))
+    return open ? {status:'task', userStates, request:{seq:request.seq,quote:goal}, pending:{seq:outcome.seq,quote:failed}}
+      : {status:'no_task', userStates}
+  })
+  for (const completed of [false,true]) {
+    const source = f.session(completed ? 'completed' : 'open')
+    source.turn(1, 'Hello.', 'Welcome.')
+    source.turn(2, goal, failed)
+    for (let n=3; n<=75; n++) source.turn(n, 'Please use metric units.', n === 40 && completed ? settled : 'Understood.')
+    const {basis} = await f.call('draft', source.agent)
+    assert.deepEqual((await f.call('suggest', source.agent, {basis})).notes, completed ? null : notes)
+  }
+  assert.ok(windowCalls.length >= 4 && Math.max(...windowCalls) < 75)
+})
+
+test('a protected command result is excluded before its output is shortened', async t => {
+  const f = fixture(t, ({excerpts, checks}) => {
+    assert.deepEqual(checks.map(c => c.command), ['safe log'])
+    return {status:'no_task', userStates:[{seq:excerpts[0].seq, state:'settled'}]}
+  })
+  const source = f.session('logs')
+  source.turn(1, 'Check the report.', 'Checked.')
+  source.append('turn/start', {turn:2})
+  const privateSeq = source.bash(2, 'private log', 'API key: sample\n' + 'x'.repeat(1450) + 'private tail')
+  source.bash(2, 'safe log', 'y'.repeat(1500) + 'safe tail')
+  source.append('turn/end', {turn:2})
+  const draft = await f.call('draft', source.agent)
+  assert.deepEqual(draft.checks?.map(c => [c.command, c.result.length]), [['safe log',1200]])
+  assert.equal((await f.call('suggest', source.agent, {basis:draft.basis})).notes, null)
+  await assert.rejects(f.call('save', source.agent, {id:draft.id,basis:draft.basis,agreements:[],checkSeqs:[privateSeq],
+    notes:{goal:'Report',next:'Inspect it.',blocker:'',progress:[]}}), {code:'handoff_changed'})
+})
+
+test('a handoff checks later batches when several older requests are settled together', async t => {
+  const goal = 'Deliver report 8.', notes = {goal, next:'Send report 8.', progress:[], blocker:''}
+  let decisions = 0
+  const f = fixture(t, ({excerpts}, kind) => {
+    const requests = excerpts.filter(e => e.role === 'user' && e.text.startsWith('Deliver report '))
+    if (kind === 'project-memory-handoff-history') return {
+      tasks:requests.map(e => ({requestSeq:e.seq, outcomeSeq:e.seq+1})),
+    }
+    if (kind === 'project-memory-handoff-notes') return notes
+    decisions++
+    assert.ok(excerpts.some(e => e.text === 'Reports 1 through 7 were delivered.'))
+    const open = requests.find(e => e.text === goal)
+    const userStates = excerpts.filter(e => e.role === 'user').map(e => ({seq:e.seq, state:e === open ? 'open' : 'settled'}))
+    return open ? {status:'task', userStates, request:{seq:open.seq, quote:goal}, pending:{seq:open.seq, quote:goal}}
+      : {status:'no_task', userStates}
+  })
+  const source = f.session('several-reports')
+  for (let i=1; i<=8; i++) source.turn(i, 'Deliver report '+i+'.', 'Waiting for delivery approval.')
+  source.turn(9, 'Which deliveries are complete?', 'Reports 1 through 7 were delivered.')
+  for (let i=10; i<=32; i++) source.turn(i, 'Thanks.', 'You are welcome.')
+  const {basis} = await f.call('draft', source.agent)
+  assert.deepEqual((await f.call('suggest', source.agent, {basis})).notes, notes)
+  assert.ok(decisions > 1)
 })
 
 test('a generated goal comes from the model even when recent user messages are pasted terminal output', async t => {
@@ -339,11 +498,25 @@ test('the turn receipt follows the submitted card and its exact session instead 
   assert.match(text,/## 任务进展\n\n无(?:\n|$)/u)
   assert.match((await f.call('preview',origin.agent,input)).text!,/## Task progress\n\nNone(?:\n|$)/)
   const before=target.turn(1,text,'Received')
-  await f.call('input',target.agent,{id:draft.id,language:'zh',position:preview.position})
+  const selection = {id:draft.id,language:'zh',position:preview.position}
+  const {firstSeq,ticket} = await f.call('input',target.agent,selection)
+  const duplicate = await f.call('draft',origin.agent)
+  await f.call('save',origin.agent,{...input,id:duplicate.id})
+  const refused = await f.call('input',target.agent,{...selection,id:duplicate.id})
+  assert.notEqual(refused.text,text)
+  assert.equal(refused.text!.split('<!--')[0],text.split('<!--')[0], 'both cards have identical visible Markdown')
+  await assert.rejects(f.call('confirm',target.agent,{...selection,firstSeq:0,ticket}),{code:'handoff_changed'})
+  await assert.rejects(f.call('confirm',target.agent,{...selection,id:duplicate.id,firstSeq,ticket}),{code:'handoff_changed'})
   assert.equal(f.memory.turnReceipts(target.agent,before).handoff,undefined)
   const changed=target.turn(2,text.replace('inspect cleanup.','something else'),'Okay')
   assert.equal(f.memory.turnReceipts(target.agent,changed).handoff,undefined)
   const submitted=target.turn(3,text+'\n\n请先执行下一步。','Received')
+  assert.equal(f.memory.turnReceipts(target.agent,submitted).handoff,undefined)
+  await f.call('confirm',target.agent,{...selection,firstSeq,ticket})
+  assert.equal(f.memory.turnReceipts(target.agent,before).handoff,undefined)
+  assert.equal(f.memory.turnReceipts(target.agent,changed).handoff,undefined)
+  const rejectedText = target.turn(4,refused.text!,'Received')
+  assert.equal(f.memory.turnReceipts(target.agent,rejectedText).handoff,undefined)
   const receipt=f.memory.turnReceipts(target.agent,submitted)
   assert.equal(receipt.handoff?.id,draft.id)
   assert.deepEqual(receipt.requests,[])
@@ -360,4 +533,31 @@ test('the turn receipt follows the submitted card and its exact session instead 
       assert.equal(db.prepare('SELECT 1 FROM '+table+' WHERE id=?').get(draft.id!), undefined)
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
   } finally { db.close() }
+})
+
+test('only a new instruction after a transferred block is eligible as a memory source', async t => {
+  const f = fixture(t), source = f.session('authored')
+  source.turn(1, 'Ship the report.', 'Awaiting approval.')
+  const draft = await f.call('draft', source.agent)
+  const notes = {goal:'Ship the report.',next:'Ask for approval.',blocker:'',progress:[]}
+  const {text} = await f.call('preview', source.agent, {id:draft.id,basis:draft.basis,notes,checkSeqs:[],agreements:[]})
+  const target = f.session('rules'), domain = f.memory.domainOf(target.agent.session)!
+  const storeId = f.memory.storeId(target.agent.session), generation = f.memory.store.enabledGeneration()
+  function submitted(turn: number, parts: {type:string; text?:string}[]) {
+    target.append('turn/start', {turn})
+    const seq = target.append('user/message', {source:{kind:'user'}, content:parts})
+    target.append('plugin:project-memory/source', {turnId:String(turn), sourceSeq:seq, domainId:domain.id, storeId, memoryGeneration:generation})
+    target.append('turn/end', {turn})
+    return f.memory.proposalSources(target.agent,target.agent,domain,String(turn),generation).events
+  }
+  const suffix = 'Use metric units in all future reports.'
+  assert.deepEqual(submitted(1,[{type:'text',text}]), [])
+  const same = submitted(2,[{type:'text',text:text+'\n\n'+suffix}])
+  assert.deepEqual(same.map(e => [e.text.trim(), (e.offset ?? 0) + e.text.indexOf(suffix)]), [[suffix,text!.length+2]])
+  const split = submitted(3,[{type:'text',text},{type:'image'},{type:'text',text:suffix}])
+  assert.deepEqual(split.map(e => [e.text,e.block,e.offset]), [[suffix,2,text!.length+1]])
+  const manual = '# Task handoff\n\nGoal: ' + suffix
+  assert.deepEqual(submitted(4,[{type:'text',text:manual}]).map(e => e.text), [manual])
+  assert.deepEqual(submitted(5,[{type:'text',text:text+'\n\nDo not store this.'}]), [])
+  assert.deepEqual(submitted(6,[{type:'text',text:text+'\n\nAPI key: sample'}]), [])
 })
