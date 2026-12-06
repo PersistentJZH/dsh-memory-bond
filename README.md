@@ -8,13 +8,11 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <a href="https://github.com/PersistentJZH/dsh-memory-bond/actions/workflows/test.yml"><img src="https://github.com/PersistentJZH/dsh-memory-bond/actions/workflows/test.yml/badge.svg" alt="Build and test status"></a>
 </p>
-<p align="center"><a href="./README.zh-CN.md">简体中文</a> · <a href="#quick-install">Install</a> · <a href="#features">Features</a> · <a href="#privacy">Privacy</a> · <a href="#development">Development</a></p>
+<p align="center"><a href="./README.zh-CN.md">简体中文</a> · <a href="#quick-install">Install</a> · <a href="#features">Features</a> · <a href="#common-commands">Common commands</a> · <a href="#privacy">Privacy</a> · <a href="./docs/development/README.md">Development and release guide</a></p>
 
-Memory Bond makes DeepSeek Harness smarter about how you work. Switch projects and your assistant can still remember how you like answers written. Return to a repository and it can pick up the conventions you agreed on there, so you can get straight to the task.
+Memory Bond makes your DeepSeek Harness smarter and helps it understand you better. It stores personal preferences and project agreements locally, automatically recalls applicable agreements in new chats and retrieves details on demand, reducing repeated explanations.
 
-Open a memory to see its source, read the original quote and follow its revision history. You can correct a preference when it changes or withdraw a convention that no longer applies.
-
-Turn on cross-session review to check for similar memories from different chats in the same project. While a session is idle, the model compares at most one pair of summaries per project per hour. You can keep both memories or withdraw one.
+Memories can be traced to their sources and revised, with scheduled backups and encrypted cross-device transfers. Handoff cards record progress, evidence and next steps for unfinished tasks, making it easier to continue in a new chat within the same project.
 
 [![Walkthrough of saving a preference in one project and recalling it in another](./docs/media/memory-bond-name-en.gif)](./docs/media/memory-bond-name-en.mp4)
 
@@ -46,77 +44,118 @@ Reopen DeepSeek Harness to start using Memory Bond.
 2. Select **Official npm registry** and enter `dsh-memory-bond` in **Package name or address**.
 3. Click **Install**, then **Enable now**. Restart DeepSeek Harness if prompted.
 
-Memory Bond supports DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`.
+Memory Bond supports DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`. For changes in each release, see the [changelog](./CHANGELOG.md).
 
 ## Features
 
-- **Local storage and privacy controls.** Memory Bond stores memories in a local SQLite database and runs searches on your machine. You can pause saving and recall, or clear a retained quote from the plugin and its managed backups. [Data and privacy](#privacy)
-- **One-click install, no extra configuration.** After installation, click **Enable now** to save and find memories with your existing model.
-- **Remember across conversations.** Save a preferred name for every project in your DeepSeek Harness profile, or keep a writing convention in just one project.
-- **Recall agreements automatically and look up details on demand.** Applicable standing instructions can carry into a new chat automatically. The assistant can look up other details by keyword, or search by meaning with an optional English or Chinese model.
-- **Keep memories up to date.** Correct an entry in chat or in Settings. The correction gets a new version under the same ID. If a global agreement belongs in just this project, say so in the next turn of the same chat. You can also withdraw a convention.
-- **See where a memory came from.** Inspect the retained quote, reopen the original chat when available, and expand a reply’s receipt to see which version reached each model request. The receipt distinguishes a lookup hint, delivery of the full text, an explicit citation and a matching Bash command.
-- **Review possible duplicates.** Turn on **Cross-session review** in **Settings → Memory** to compare similar entries from different chats in a project. You can keep both or withdraw one.
-- **Keep project rules relevant.** Bond checks the current worktree’s paths, branch, Make or Just targets and repository instructions. A missing target flags a rule for review in that worktree.
-- **Move conventions between project memory and repository files.** In a writable project chat, enter `/project-memory import all` to scan `AGENTS.md`, `CLAUDE.md` and Claude Code project memory. Open **Settings → Memory** to review the import suggestions and choose **Remember** or **Ignore**. You can also export a saved project convention to your worktree and include the change in a pull request.
+- **Local-first storage and privacy controls.** Memories, sources and revision history are stored in SQLite. Keyword search and optional embedding inference run locally. Saving and recall can be paused, and retained source quotes can be cleared from the plugin and its managed backups. [Data and privacy](#privacy)
+- **One-click installation, no extra configuration.** After installation, select **Enable now** to use memory capture, automatic recall and keyword search with the model already configured in DeepSeek Harness. No additional model or external service setup is required.
+- **Automatic memory extraction and scope management.** The current session model identifies lasting preferences, facts and project agreements in conversation while preserving their conditions and exceptions. Global and project scopes support preference reuse across projects and independent management of repository-specific agreements.
+- **Layered recall and hybrid search.** Applicable standing agreements are included automatically, while historical details and original sources are retrieved on demand. Keyword search is available by default; separately installed Chinese and English embedding models enable local hybrid search.
+- **Project rule applicability checks.** Rules are checked against paths, branches, Make or Just targets and repository instructions in the current worktree. Invalid entries are flagged for review. When retrieved candidate actions have different applicability conditions, those conditions are checked before the corresponding revision is read.
+- **Cross-session task handoff.** Generate handoff cards for unfinished tasks with goals, progress, blockers, next steps and checkout details, with links to command evidence and project agreements. Cards can be edited, copied as Markdown, saved locally or loaded into a new session, with warnings when the branch or commit has changed.
+- **Memory versioning and duplicate review.** Memories can be revised or withdrawn in chat or in Settings. Revisions retain a stable ID and receive a new version. Optional cross-session review identifies possible duplicates within a project, leaving retention and withdrawal decisions to the user.
+- **Source traceability and request auditing.** Retained source quotes can be verified, and accessible original conversations can be reopened. **Memory receipts for this turn** record save outcomes and the memory revisions delivered to the model, distinguishing lookup hints, full-text delivery, explicit citations and command matches.
+- **Snapshot backups and encrypted migration.** Global and project memories support manual snapshots, scheduled snapshots and restoration, with hourly, daily, weekly or custom cron schedules. Passphrase-encrypted `.bondbackup` files support cross-device transfers with multi-project mapping, import previews, conflict resolution and skipping existing revisions.
+- **Repository knowledge import and export.** Scan `AGENTS.md`, `CLAUDE.md` and Claude Code project memory for import after user review. Saved project agreements can be exported to the worktree for Git version control and pull request review.
 
 ## How it works
 
-Suppose you tell your assistant, “For this project, lead release notes with user-visible changes.” When Memory Bond saves that convention, it records where it applies and where it came from. In a fresh chat, the assistant can use that memory at three levels.
+Memory Bond uses the current session model to extract and review lasting preferences, facts and project agreements against the user's own words and existing memories. The plugin validates sources and save outcomes, then stores conclusions, conditions, sources and revisions in local SQLite, with separate global and project scopes.
 
-- **L1 · Bring agreements into context.** Ask “Draft the release notes” and the applicable convention can go straight into the model request. Other relevant memories may appear as short lookup hints.
-- **L2 · Look up details on demand.** If you ask “Which section gets dependency updates?”, the assistant can search the project’s saved formatting rules and read the current revision.
-- **L3 · Check the source.** Ask “What did I originally say?” and the assistant can retrieve the retained quote. You can also inspect the source in **Settings → Memory** and reopen the original chat when it’s available.
+For example, after saving “Lead release notes with user-visible changes,” later conversations can use that agreement through three layers:
 
-**Correct an agreement at any time.** Say “Lead with breaking changes from now on” or edit the entry in Settings. The correction keeps the same memory ID and becomes the revision used for future recall. To see which revision reached the model for a particular reply, expand **Memory receipts for this turn** beneath it.
+- **L1 · Automatic context.** When asked to draft release notes, the assistant can receive the applicable agreement directly in its model context. Other relevant entries may appear as short lookup hints.
+- **L2 · On-demand search and retrieval.** When more formatting detail is needed, the assistant uses keyword search or optional local embeddings to retrieve the full content of the current revision.
+- **L3 · Source tracing and verification.** When the original evidence is needed, retained quotes and their verification status are available. Accessible original conversations can also be reopened for context.
 
-![A release-note convention is saved with its revision and source in SQLite. A later chat can receive the rule, look up details or check the original quote.](./docs/images/bond-memory-principle-en.svg)
+**Applicability is checked before recall.** The plugin checks scope, paths, branches, command targets and repository instructions against the current worktree. When candidate actions have different conditions, the assistant checks the current request and environment before reading the corresponding revision, deferring the action if applicability remains unclear.
 
-## Hand off an unfinished task
+![Reviewed user statements enter local memory and reach later conversations through L1 automatic context, L2 on-demand retrieval and L3 source verification. Scheduled snapshots support local restoration, encrypted packages support cross-device transfer, and project handoff cards carry unfinished work forward.](./docs/images/bond-memory-principle-en.svg)
 
-Choose **… → Hand off current task** in a project session. The session’s model checks user requests against later replies and command results. When specific work remains, it generates a card with the goal and next step. Use the card directly or choose **Edit details** to adjust it. A session that only sets a standing agreement or has already finished the work shows **There’s no unfinished task to hand off.** The Memory Bond logo turns while the card is being prepared. If generation fails, choose **Try again** or return to the chat.
+**Revision management and auditing span the memory lifecycle.** Users can correct or withdraw entries, or enable cross-session review to inspect possible duplicates. Revisions retain a stable ID and receive a new version; withdrawn entries are excluded from future recall. **Memory receipts for this turn** record save outcomes and the revisions actually delivered to the model, distinguishing lookup hints, full-text delivery, explicit citations and command matches.
 
-**Task progress** shows **None** when there are no findings. Each finding can cite multiple commands. Choose **View evidence** to inspect their outputs or open the original turn. The model selects relevant records automatically. **Adjust records** lets you add or remove them, change which findings they support, or keep a text-only note. You can also select project agreements delivered in earlier turns. Browse **Saved** or close the dialog and reopen it to pick up your review while the session evidence and checkout still match.
+- **Task continuity.** Choose **Hand off current task** in a project session. The model checks user requests, later replies and command results to generate an editable card for unfinished work. Cards separately retain the goal, progress, blockers, next steps and selected project agreements. They can be copied for sharing or loaded into a new session in the same project, with a prompt to recheck when the branch or commit has changed.
+- **Memory backup and migration.** In **Settings → Memory → Snapshots and transfers**, create manual or scheduled local snapshots, or manually export and import passphrase-encrypted `.bondbackup` packages. Cross-device imports support project directory mapping, change previews and conflict resolution. New packages carry memory conclusions and conditions; retained source quotes stay on the source device.
 
-Choose **Copy handoff card** to share a draft as Markdown, **Save only** to keep it locally for later, or **Save & continue in a new session** to put it in a fresh project session's composer. Review a changed branch or commit before loading the card, then send it when ready. The receiving turn's memory receipt identifies the intact card you sent. Choose **Delete handoff card** from **Saved** or from the card details to permanently delete it. Messages already sent remain in their chats.
+<a id="manage-memories"></a>
 
-## Manage memories
+## Common commands
 
-In **Settings → Memory**, you can edit or withdraw entries and review suggestions. Turning off **Enable memory** pauses saving and recall. Your existing entries remain available to manage. Optional **Cross-session review** checks for duplicates in idle project chats. If enabled, it sends at most one pair of summaries per project per hour for comparison. You choose which entries to keep.
+Enter these commands in a writable project chat. `<…>` marks a value to supply, and `[…]` marks an optional argument. Use `status` to find memory IDs and revisions (`ID@rev`).
 
-| In a writable project chat | What it does |
+| Command | What it does |
 | --- | --- |
+| `/project-memory help` | Lists command syntax. |
 | `/project-memory status` | Shows current entries, their IDs and revisions, entries needing review and installed embedding languages. |
-| `/project-memory import all` | Scans `AGENTS.md`, `CLAUDE.md` and Claude Code project memory. Choose **Remember** or **Ignore** for each suggestion in Settings. |
-| `/project-memory export agents <ID@rev>` | Previews a project convention as a change to `AGENTS.md`. Review the diff, then run the returned `apply` command in the same chat within 30 minutes to write it. |
-| `/project-memory help` | Lists all commands, including search, source lookup and export of verified runbooks to skill files. |
+| `/project-memory inbox` | Lists pending suggestions and the parameters needed to review them. |
+| `/project-memory search [mode] <query>` | Searches memories. Choose `--keyword`, `--semantic` or `--hybrid`; semantic search requires a local embedding model for the relevant language. |
+| `/project-memory read <ID@rev>` | Reads an entry and its applicability conditions. |
+| `/project-memory source <ID@rev>` | Shows verifiable sources and retained quotes. |
+| `/project-memory why <ID@rev>` | Shows source evidence and the history of revisions, withdrawals and other changes. |
+| `/project-memory remember <text or JSON>` | Saves a project memory manually. Entries requiring review become pending suggestions. |
+| `/project-memory revise <ID@rev> <new text or JSON>` | Proposes a revision to an ordinary project memory; confirmation creates a new revision. Edit global memories in Settings or through conversation. |
+| `/project-memory forget <ID@rev>` | Withdraws an entry from future recall. |
+| `/project-memory undo <ID@rev>` | Undoes an automatic save of this entry, restoring an eligible earlier revision when available or withdrawing the entry otherwise. |
 
-### Local snapshots and cross-device transfers
+`read`, `source` and `why` also accept an ID without a revision to query the current version. `remember` and `revise` accept plain text or JSON with `action` (content), `when` (applicability), `paths` (project paths) and `exceptions`.
 
-Open **Settings → Memory → Snapshots and transfers → Local snapshots**. Snapshot history shows global snapshots and snapshots for all currently accessible projects, newest first. Each row shows its scope, entry count, content size in UTF-8 bytes and how it was created. Older snapshots without a recorded source show **Source not recorded**. Use the filter beside **Snapshot history** to narrow the list. When viewing all scopes, choose where to save a new snapshot. Restoring or deleting opens a confirmation with the snapshot’s scope and timestamp. After a restore, the history shows how many memories were restored and how many were skipped.
+<details>
+<summary>More commands: review, structured knowledge, import/export and maintenance</summary>
 
-The **Scheduled snapshots** section appears above snapshot history. Each row shows the scope, frequency or cron expression, and next run. Choose **New schedule** to add a schedule for a scope. Choose **View history** on its row to see the snapshots it created, including those taken before you edited it. After you delete a schedule, its snapshots remain available to restore in the full history. A new schedule for the same scope starts with an empty history.
+### Review and recall settings
 
-Scheduled snapshots are off by default. For global memories or each writable project, choose hourly, daily or weekly to take snapshots at one-hour, 24-hour or seven-day intervals from activation. To choose specific times, select **Custom cron** and enter five fields in minute, hour, day of month, month and day of week order. For example, `*/15 * * * *` runs every 15 minutes and `0 9 * * 1-5` runs at 9 a.m. on weekdays. The preview shows the next occurrence in the DSH host’s time zone. You can close Settings. If DSH is closed or write access is temporarily unavailable, DSH takes one overdue snapshot when it is running and the scope is writable again. Manual and scheduled snapshots are kept until you delete them.
+| Command | What it does |
+| --- | --- |
+| `/project-memory confirm <proposal-ID> <card-revision> <digest> <selection>` | Accepts suggestions. Use `all` or a JSON array such as `[{"index":0}]`; indexes start at 0. |
+| `/project-memory reject <proposal-ID> <card-revision> <digest>` | Rejects the entire suggestion card. |
+| `/project-memory usage <ID@rev> <mode>` | Sets an ordinary memory to `proactive` (proactive recall) or `on_demand` (on-demand lookup). |
+| `/project-memory pin <ID@rev>` | Pins a `proactive` entry to increase its recall priority. |
+| `/project-memory unpin <ID@rev>` | Unpins an entry. |
 
-Local snapshots belong to their original project identity. Before renaming or moving a repository or switching computers, export a memory package while the original directory is available.
+Use the `id`, `revision` and `digest` returned by `inbox` as the proposal ID, card revision and digest in review commands.
 
-1. **On the source computer**, open the projects you want to export in writable DSH chats. Under **Export memory package → Export scopes**, select global memory, one or more projects, or both. Packages carry memory conclusions and their conditions. Retained source quotes stay on the source device. Previously exported packages can still be imported.
-2. **Save the memory package.** Choose a passphrase of at least eight characters, download the encrypted `.bondbackup` file and transfer it to the other computer. Keep the passphrase somewhere you can retrieve it. Files can contain up to 256 project or global scopes and are limited to 16 MiB each.
-3. **On the destination computer**, open the target project directories in writable DSH chats. Choose **Import memory package**, open the `.bondbackup` file and enter its passphrase. A previous binding identifies the target. On first import the Git remote can suggest a checkout. If several clones match, choose one explicitly. Skip projects you want to import later.
-4. **Preview and confirm.** Review the counts for each project. Importing the same file again preserves existing entries. If both computers edited the same memory independently, compare the two versions. Choose which version to keep. The preview updates automatically, and you can review the result before confirming the import. The destination checks repository and environment conditions before using a rule.
+### Structured knowledge
 
-To pair two computers, export from the first and import on the second before exporting there. The first time you export a project in a memory package, it gets a cross-device ID. Independent first exports on both machines establish separate identities. You can create local snapshots on either machine before pairing.
+| Command | What it does |
+| --- | --- |
+| `/project-memory fact <JSON>` | Saves a project fact. Requires `action` and a nonempty `anchors` array of supporting files. |
+| `/project-memory episode <JSON>` | Saves a problem episode or resolution. Requires `action`; optional `failure` associates it with a failed command. |
+| `/project-memory reference <JSON>` | Saves a reference. Requires `action` and `source` (a project file path or HTTPS link). |
+| `/project-memory runbook <JSON>` | Saves a runbook. Requires `action`, nonempty `anchors` and `steps`. |
+| `/project-memory guard <JSON>` | Blocks matching Bash commands. Requires `action`, a command `match` and `"confirm":true`. |
+| `/project-memory episode-stats <episode-ID>` | Shows failure recurrence statistics for an episode; supply its ID without a revision. |
 
-Transfers are manual. To bring later changes across, export a new memory package and import it on the other computer. An exported file captures the state at the time of export. Clearing a quote or withdrawing an entry afterward can affect another device once the newer state is imported. Previously exported files remain in the possession of whoever has them. [Memory package privacy details](./SECURITY.md#memory-packages)
+- `anchors` points to project files, for example `[{"path":"package.json"}]`. An optional `symbol` identifies a name within a file.
+- `failure` and `match` use a command matching object, for example `{"command":"make check","workdir":"."}`.
+- `steps` requires `diagnose`, `repair`, `verify` and `basis` for diagnosis, repair, verification and supporting reasoning. `locate` and `workdir` are optional.
+- To revise an entry, use the same command type with `"replace":"<ID@rev>"` in its JSON. All types except `guard` accept `when` for applicability. After verifying a runbook in the same chat, use the corresponding `verificationCallId` and `replace` within 30 minutes to record the result; its content and supporting files must remain unchanged.
 
-<a id="faq"></a>
+### Import and export
 
-## Privacy
+| Command | What it does |
+| --- | --- |
+| `/project-memory import [source]` | Scans repository files and creates suggestions for review. Choose `all` (default), `agents`, `claude` or `claude-memory` for all sources, `AGENTS.md`, `CLAUDE.md` or Claude Code project memory, respectively. |
+| `/project-memory import list` | Lists file import batches. |
+| `/project-memory import undo <batch-ID>` | Cancels pending suggestions from the batch and withdraws imported entries that have not been revised or pinned. |
+| `/project-memory export agents <ID@rev>` | Previews a project convention as a change to `AGENTS.md`. |
+| `/project-memory export skill <ID@rev> <name>` | Previews an export of a runbook verified through execution to `.dsh/skills/<name>/SKILL.md`. |
+| `/project-memory export apply <preview-token>` | Applies an export preview. Review the diff, then run the returned command in the same chat within 30 minutes. |
 
-- **On disk.** Memories, retained quotes and revision history live in your DeepSeek Harness profile. The SQLite database at `memory-bond/memory.sqlite` and its managed backups are unencrypted. Keyword search and optional embedding inference run locally.
-- **In model requests.** Your configured DeepSeek Harness provider receives memories included in a request. Reviewing a proposed save can also send your message, the proposal, related entries and relevant repository instructions.
-- **After a turn.** By default, Bond can send eligible excerpts and related non-sensitive memories to the provider for review, even without an explicit request to remember them. Set `turnReviewBudget` to `0` to disable this review. The separate cross-session duplicate check is off by default. [Security and privacy details](./SECURITY.md)
+After importing files, choose **Remember** or **Ignore** for each suggestion in Settings. If a next-page command is returned, run it to continue scanning. Skill names must begin with a lowercase letter, contain only lowercase letters, digits and hyphens, and be at most 63 characters long.
+
+### History, backups and cleanup
+
+| Command | What it does |
+| --- | --- |
+| `/project-memory history [chat-ID]` | Reviews eligible historical messages from the current chat or a specified chat in the same project, creating suggestions for review. |
+| `/project-memory history import <old-chat-ID>` | Explicitly reviews older messages whose association with the same project can be verified, creating suggestions for review. |
+| `/project-memory backup [personal]` | Creates a local snapshot of the current project's memories and returns its backup ID. Add `personal` to back up global memories. |
+| `/project-memory restore [personal] <backup-ID>` | Restores eligible memories from a local snapshot in the corresponding scope and reports restored and skipped counts. |
+| `/project-memory clear-quote <ID@rev>` | Removes retained quotes across the entry's revisions and managed backups, while keeping its content. |
+| `/project-memory clear <ID@rev>` | Erases the entry's content and retained sources across revisions and managed backups. |
+
+</details>
 
 <a id="optional-language-models"></a>
 
@@ -148,36 +187,23 @@ A scripted assistant ran 34 repository tasks with five phrasings each on DeepSee
 
 The script took the first result whenever it searched. Under that policy, adding embeddings yielded 17 more correct outcomes and four more wrong commands. [Per-task results](./docs/benchmarks/repository-tasks.json) · [Method and reproduction (Chinese)](./docs/benchmark.zh-CN.md)
 
+<a id="faq"></a>
+
+## Privacy
+
+- **On disk.** Memories, retained quotes and revision history live in your DeepSeek Harness profile. The SQLite database at `memory-bond/memory.sqlite` and its managed backups are unencrypted. Keyword search and optional embedding inference run locally.
+- **In model requests.** Your configured DeepSeek Harness provider receives memories included in a request. Reviewing a proposed save can also send your message, the proposal, related entries and relevant repository instructions.
+- **After a turn.** By default, Bond can send eligible excerpts and related non-sensitive memories to the provider for review, even without an explicit request to remember them. Set `turnReviewBudget` to `0` to disable this review. The separate cross-session duplicate check is off by default. [Security and privacy details](./SECURITY.md)
+
 <a id="advanced-setup-and-development"></a>
+<a id="development"></a>
+<a id="install-from-source"></a>
+<a id="releasing-the-core-plugin"></a>
 
-## Development
+## Contributing
 
-From the repository root, run the following with Node.js **22.18 or later**. Shell examples use Bash or Zsh.
+We welcome pull requests that improve the code, tests or documentation. For source installation, test commands and PR title conventions, see the [development and release guide](./docs/development/README.md).
 
-```sh
-npm ci
-npm test
-```
+## License
 
-`npm test` builds the plugin and runs the test suite. `npm run verify:models` exercises keyword-only, single-model and dual-model installs. With DeepSeek Harness, Git and Make installed, `npm run verify:dsh -- --worktrees` uses a temporary profile to check that a saved `make integration` rule applies only in worktrees where the target exists. The script defaults to the macOS app. For a standalone host, set `DSH_CLI` to its executable and `DSH_INSTALL_DIR` to its package root.
-
-### Install from source
-
-After `npm ci`, quit DeepSeek Harness and install the packed build into your profile. Reopen the app after installation.
-
-```sh
-bundle=$(npm pack --silent)
-dsh plugin --profile desktop add --offline "$PWD/$bundle"
-```
-
-### Releasing the core plugin
-
-Use a Conventional Commits title for PRs targeting `main`, such as `feat: add snapshot history`, `fix: preserve restore counts`, or `docs: clarify snapshot settings`. A scope is optional. CI checks the PR title, and working commits can use any message. When squash merging, keep the PR title as the commit title so Release Please can identify features and fixes on `main`.
-
-Release Please collects releasable changes in a release PR with a proposed version and changelog. Review the notes, approve CI if GitHub prompts, and merge that PR when you are ready to publish.
-
-The release workflow tags the commit and creates a GitHub Release. It tests the package in a clean DSH profile and verifies that it can read memory and restore a snapshot from the current npm stable version. It then publishes the tested tarball and checks its integrity on npm. The optional model packages have independent versions. If verification or publication fails, use **Actions → Release Memory Bond → Re-run failed jobs** on the original run.
-
-If the publishing workflow itself needed a fix, merge the fix, then choose **Run workflow** on `main`. Enter the artifact ID from the original run’s upload step to publish the exact tarball that passed verification.
-
-[Changelog](./CHANGELOG.md) · [MIT license](./LICENSE) · [Model and runtime notices](./native/embeddings/NOTICE.md)
+The Memory Bond core plugin is distributed under the [MIT License](./LICENSE). For the sources and licenses of the optional embedding models and their inference runtime, see the [third-party notices](./native/embeddings/NOTICE.md).

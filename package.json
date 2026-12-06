@@ -34,6 +34,7 @@
     "SECURITY.md",
     "src/",
     "docs/architecture.zh-CN.md",
+    "docs/development/README*.md",
     "docs/benchmark.zh-CN.md",
     "docs/benchmarks/repository-tasks.json",
     "docs/media/memory-bond-name-{en,zh}.{gif,mp4}",

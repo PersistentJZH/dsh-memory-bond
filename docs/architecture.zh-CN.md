@@ -2,7 +2,7 @@
 
 DSH 提供当前会话、工作目录、用户事件和模型请求。插件将记忆和来源坐标存入当前 profile，在组装请求时选择适用的约定。助手可以按需查找其他结论，用户可以在“设置 → 记忆”中核对一次请求实际收到了哪些内容。[宿主注册](../src/index.ts) · [请求审计](../src/audit.ts)
 
-![Bond 从用户原话定位来源，经会话模型复核后将约定逐版存入本机 SQLite。回答时按需读取并记录送达的内容。可选的空闲检查会把来自不同会话的疑似重复项交给用户确认。](./images/bond-memory-principle-zh.svg)
+![用户原话经复核后存入本地记忆库，通过 L1 自动上下文、L2 按需读取和 L3 来源核验供后续会话使用。周期快照支持本机恢复，加密记忆包支持跨机迁移，项目交接卡延续未完成任务。](./images/bond-memory-principle-zh.svg)
 
 [查看完整大图](./images/bond-memory-principle-zh.svg) · [English diagram](./images/bond-memory-principle-en.svg) · [可编辑的 draw.io 源图](./images/bond-memory-principle.drawio)
 
