@@ -1,3 +1,5 @@
+import { messageText, type HostEvent } from './host.ts'
+
 const noStore =
   /(?:不要|别|不用|不需要|不许|禁止|请勿|无需)(?:再|把.{0,24})?(?:记住|记下|记录|记忆|保存|存储|存下|记到|加入记忆|记入)|别记|不要记|(?:不用|不必|无需)记|请忘(?:掉|记)|不留(?:记录|记忆)|忘(?:记|掉)我的|(?:清除|删除|移除).{0,12}(?:记忆|记录|名字|姓名|偏好)|\b(?:do not|don['’]t|never)\s+(?:ever\s+)?(?:remember|memorize|save|store|retain|record|keep)|\b(?:forget|erase|delete|remove)\s+(?:this|that|my|the (?:memory|name|preference))|\b(?:not for (?:memory|storage)|off the record|private browsing)\b|\b(?:do not|don['’]t) want.{0,25}(?:saved|stored|remembered|retained)/iu
 const secret =
@@ -50,6 +52,12 @@ export function authoredRanges(text: string): TextRange[] {
 }
 export function isHandoffMessage(text: string): boolean {
   return handoffBlocks(text).length > 0
+}
+export function submittedHandoffCards(event: HostEvent) {
+  if (event.type !== 'user/message' || event.data.source?.kind !== 'user' ||
+      (event.data.role && event.data.role !== 'user') || (event.surfaceOp && event.surfaceOp !== 'append')) return []
+  const text = messageText(event.data)
+  return handoffBlocks(text).map(({start,end}) => text.slice(start,end))
 }
 export function hasProtectedContent(text: string): boolean {
   return noStore.test(text) || secret.test(text) || containsCredential(text) || /(?:^|\s)--(?:token|authorization|auth|credential)\s+\S/iu.test(text)

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { createHash } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { StoreError, type Ref } from './store.ts'
 
 export interface Checkout { branch: string | null; commit: string | null }
@@ -20,6 +20,8 @@ export interface HandoffCard {
 export const handoffSchema = `
   DROP TABLE IF EXISTS handoff_inputs;
   DROP TABLE IF EXISTS task_handoffs;
+  CREATE TABLE IF NOT EXISTS handoff_receipt_key (id INTEGER PRIMARY KEY CHECK(id=1), secret BLOB NOT NULL);
+  INSERT OR IGNORE INTO handoff_receipt_key VALUES(1,randomblob(32));
   CREATE TABLE IF NOT EXISTS handoff_cards (
     domain TEXT NOT NULL, id TEXT NOT NULL, source TEXT NOT NULL, saved INTEGER NOT NULL,
     archived INTEGER NOT NULL DEFAULT 0, card TEXT NOT NULL, PRIMARY KEY(domain,id)
@@ -78,6 +80,11 @@ export class HandoffStore {
       this.db.prepare('DELETE FROM handoff_cards WHERE domain=? AND id=?').run(domain, id)
       return [...new Set(inputs.map(row => String(row.session)))]
     })
+  }
+  signInput(scope: {domain:string; generation:number; session:string; stream:string; firstSeq:number; id:string}, digest: string, refs: Ref[]) {
+    // A reconnect may start a new dispatcher. Keep its signing key with this profile's receipt ledger.
+    const key = this.db.prepare('SELECT secret FROM handoff_receipt_key WHERE id=1').get()!.secret as Uint8Array
+    return createHmac('sha256', key).update(JSON.stringify([scope, digest, refs])).digest('hex')
   }
   confirmInput(domain: string, session: string, stream: string, firstSeq: number, id: string, text: string, agreements: Ref[]) {
     const inserted = this.db.prepare(`INSERT INTO handoff_card_inputs(domain,session,stream,first_seq,digest,chars,agreements,id)

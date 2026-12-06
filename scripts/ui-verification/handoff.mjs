@@ -40,6 +40,12 @@ export async function verifyHandoff({page, mode, repo, t, seed, beginTask, comma
     if (!await summary.evaluate(el => el.parentElement.open)) await summary.click()
   }
   async function pick(title) { await dialog.getByRole('button', {name:title, exact:true}).click() }
+  async function sendCard() {
+    const content = await editor.innerText()
+    for (const part of [command, goal, next, attempts, 'handoff-verification']) assert.ok(content.includes(part), part)
+    await editor.press('Enter')
+    await page.getByText('Resumed from verified handoff.', {exact:true}).waitFor()
+  }
 
   // Playwright can pause the Web HTTP request. Desktop routes the same RPC through native IPC.
   async function verifyConfirmationRecovery(saved) {
@@ -54,18 +60,35 @@ export async function verifyHandoff({page, mode, repo, t, seed, beginTask, comma
     assert.equal((await editor.innerText()).trim(),'','a rejected, untouched draft was retired')
     assert.match(await dialog.locator('.bh-warning').innerText(), /handoff-verification-retry/)
 
-    const hold = Promise.withResolvers()
-    await page.route(confirm, async route => {
-      await hold.promise
+    const pause = () => ({started:Promise.withResolvers(), release:Promise.withResolvers()})
+    const first = pause(), second = pause(), attemptsToHold = [first,second]
+    // Keep one route installed for both overlapping requests. Removing the last route
+    // while one request is paused can cause Chromium to continue it automatically.
+    const intercept = async route => {
+      const attempt = attemptsToHold.shift()
+      if (!attempt) return route.continue()
       const packet = route.request().postDataJSON()
+      attempt.started.resolve({request:route.request(), payload:packet.payload})
+      await attempt.release.promise
       await route.continue({postData:JSON.stringify({...packet,payload:{...packet.payload,ticket:'invalid'}})})
-    }, {times:1})
-    const started = page.waitForRequest(confirm), failed = page.waitForResponse(confirm)
+    }
+    await page.route(confirm,intercept)
+    let original
     const addition = ' Please keep my note.'
     try {
       await click('loadDiff')
-      await started
+      const held = await first.started.promise
+      original = held.payload
       await click('close')
+      await saved.click()
+      await pick(goal)
+      await click('loadDiff')
+      const retry = await second.started.promise
+      assert.deepEqual(retry.payload.ticket,original.ticket)
+      first.release.resolve()
+      await (await held.request.response()).finished()
+      await click('close')
+      assert.ok((await editor.innerText()).includes(goal),'an older failure preserves the draft being confirmed by the retry')
       await editor.click()
       await editor.evaluate(el => {
         const range = document.createRange()
@@ -74,21 +97,54 @@ export async function verifyHandoff({page, mode, repo, t, seed, beginTask, comma
         selection.removeAllRanges(); selection.addRange(range)
       })
       await page.keyboard.insertText(addition)
-    } finally { hold.resolve() }
-    await failed
+      second.release.resolve()
+      await (await retry.request.response()).finished()
+    } finally {
+      first.release.resolve(); second.release.resolve()
+      await page.unroute(confirm,intercept)
+    }
     assert.ok((await editor.innerText()).includes(addition.trim()),'a failed acknowledgement preserves later edits')
     await saved.click()
     await pick(goal)
+    const sent = Promise.withResolvers()
+    await page.route(confirm, async route => { await sent.promise; await route.abort('internetdisconnected') }, {times:1})
+    const retried = page.waitForRequest(confirm)
+    const disconnected = page.waitForEvent('requestfailed', req => req.url().endsWith('/handoff-confirm'))
     const writes = []
     const track = req => { if (/\/handoff-(input|confirm)$/.test(req.url())) writes.push(req.url().split('-').at(-1)) }
     page.on('request',track)
     try {
       await click('loadDiff')
+      const retry = (await retried).postDataJSON().payload
+      assert.deepEqual(retry.ticket,original.ticket)
+      assert.equal(retry.firstSeq,original.firstSeq)
+      await click('close')
+      assert.ok((await editor.innerText()).includes(addition.trim()))
+      await sendCard()
+    } finally { sent.resolve(); page.off('request',track) }
+    await disconnected
+    assert.deepEqual(writes,['confirm'],'an edited draft retries its original confirmation')
+
+    await page.reload({waitUntil:'domcontentloaded'})
+    await page.getByText('Resumed from verified handoff.', {exact:true}).waitFor()
+    const freshDraft = 'My next question about a different task.'
+    await editor.fill(freshDraft)
+    await openFromMenu()
+    await click('library')
+    await pick(goal)
+    writes.length = 0
+    page.on('request',track)
+    try {
+      const repairing = page.waitForRequest(confirm)
+      await click('loadDiff')
+      const repair = (await repairing).postDataJSON().payload
+      assert.equal(repair.submittedOnly,true)
+      assert.deepEqual(repair.ticket,original.ticket)
+      assert.equal(repair.firstSeq,original.firstSeq)
       await dialog.waitFor({state:'detached'})
     } finally { page.off('request',track) }
-    assert.deepEqual(writes,['confirm'],'retry confirms the existing draft without a second initialization')
-    const content = await editor.innerText()
-    assert.ok(content.includes('handoff-verification-retry') && content.includes(addition.trim()))
+    assert.deepEqual(writes,['confirm'],'repairing a sent card never initializes a second draft')
+    assert.equal(await editor.innerText(),freshDraft)
   }
 
   await openFromMenu()
@@ -308,11 +364,8 @@ export async function verifyHandoff({page, mode, repo, t, seed, beginTask, comma
     else {
       await click('loadDiff')
       await dialog.waitFor({state:'detached'})
+      await sendCard()
     }
-    const content = await editor.innerText()
-    for (const part of [command, goal, next, attempts, 'handoff-verification']) assert.ok(content.includes(part), part)
-    await editor.press('Enter')
-    await page.getByText('Resumed from verified handoff.', {exact:true}).waitFor()
     const receipt = page.locator('[data-memory-turn-receipts]').first()
     await receipt.locator(':scope > summary').click()
     const received = receipt.locator('[data-handoff-received]')

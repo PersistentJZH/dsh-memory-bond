@@ -8,11 +8,12 @@ import { skipsAutomaticMemory } from '../src/automatic.ts'
 import { handoffDispatcher } from '../src/handoff.ts'
 import { handoffSchema } from '../src/handoff-store.ts'
 import type { Agent, Host, HostEvent, Session } from '../src/host.ts'
+import type { SubmittedAnswer } from '../src/question-answers.ts'
 import { ProjectMemory } from '../src/service.ts'
 import { MemoryStore } from '../src/store.ts'
 import { tempDirectory } from './temp-directory.ts'
 
-type SummaryInput = {excerpts:{role:string; seq:number; text:string}[]; checks:{seq:number; result:string; command:string}[];
+type SummaryInput = {excerpts:{role:string; seq:number; text:string; requestSeq?:number; form?:SubmittedAnswer[]}[]; checks:{seq:number; result:string; command:string}[];
   earlierTasks:{requestSeq:number;summary:string}[]; continuingRequestSeq?:number}
 type SummaryRequest = {messages:{source:{kind:string};content:{text:string}[]}[]}
 function fixture(t: TestContext, summarize?: (input: SummaryInput, kind: string) => unknown) {
@@ -47,13 +48,21 @@ function fixture(t: TestContext, summarize?: (input: SummaryInput, kind: string)
       return append('tool/result',{turn,step:1,message:{role:'tool',toolCallId:callId,source:{kind:'tool',callId},isError,
         content:[{type:'text',text:output}]}},{surfaceOp:'append',sourceEventSeqs:bind?[seq]:[]})
     }
-    function question(turn:number, questions:object[], answers:object[], bind=true) {
+    function question(turn:number, questions:object[], answers:object[] | 'pending', bind=true) {
       const callId = 'form-' + events.length, step = 2
       const call = append('tool/call', {turn,step,callId,name:'ask_user_question',arguments:JSON.stringify({questions})})
+      const result = answers === 'pending' ? {pending:true,callId,message:'The questions remain answerable.'} : {answers}
       return append('tool/result', {turn,step,message:{role:'tool',toolCallId:callId,source:{kind:'tool',callId},
-        content:[{type:'text',text:JSON.stringify({answers})}]}}, {surfaceOp:'append',sourceEventSeqs:bind ? [call] : []})
+        content:[{type:'text',text:JSON.stringify(result)}]}}, {surfaceOp:'append',sourceEventSeqs:bind ? [call] : []})
     }
-    return {agent,events,append,turn,cd,bash,question}
+    function lateReply(result:number, answers:object[]) {
+      const call = events[events[result].sourceEventSeqs![0]], callId = call.data.callId
+      const {questions} = JSON.parse(call.data.arguments!)
+      return append('user/message', {role:'user',source:{kind:'user-question-reply',callId,outcome:'answered'},
+        content:[{type:'text',text:JSON.stringify({kind:'answer_to_pending_question',tool:'ask_user_question',callId,questions,answers})}]},
+        {surfaceOp:'append'})
+    }
+    return {agent,events,append,turn,cd,bash,question,lateReply}
   }
   const sdk = {createUserMessage:(value:object) => value, BlockAssembler:class {
     seen:{type:string;text?:string}[] = []
@@ -240,7 +249,7 @@ test('only submitted multi-select choices and custom text are attributed to a re
   })
   const s = f.session('transfer-and-answer')
   s.append('turn/start',{turn:1})
-  const body = '# Task handoff\n\nGoal: Deliver the report.'
+  const body = '# Task handoff\n\nGoal: Deliver the report within the token budget.'
   const card = body+'\n\n<!-- dsh-memory-bond:handoff 84b71243-5920-491d-a557-b977b212a992 -->'
   s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:card}]})
   const field = {id:'report',question,multi_select:true,options:['Charts','Costs','Unselected section'].map(label => ({label}))}
@@ -251,10 +260,114 @@ test('only submitted multi-select choices and custom text are attributed to a re
   assert.equal((await f.call('suggest',s.agent,{basis})).notes,null)
 })
 
+test('a timed-out question takes the later admitted decision for its original request, once', async t => {
+  let choice = '', requestSeq = 0, replySeq = 0
+  const goal = 'Deliver the June report.', field = {id:'delivery',question:'Proceed with delivery?',options:[{label:'Continue'},{label:'Cancel'}]}
+  const notes = {goal,next:'Deliver the report.',progress:[],blocker:''}
+  const f = fixture(t, ({excerpts}, kind) => {
+    const forms = excerpts.filter(e => e.form)
+    assert.deepEqual(forms.map(e => [e.seq,e.requestSeq,e.text]), [[replySeq,requestSeq,choice]])
+    const open = choice === 'Continue'
+    const userStates = excerpts.map(e => ({seq:e.seq,state:open && e.seq === requestSeq ? 'open' : 'settled'}))
+    if (kind === 'project-memory-handoff-notes') return notes
+    return open ? {status:'task',userStates,request:{seq:requestSeq,quote:goal},pending:{seq:replySeq,quote:choice}}
+      : {status:'no_task',userStates}
+  })
+  for (choice of ['Continue','Cancel','Please cancel this delivery.']) {
+    const s = f.session(choice)
+    s.append('turn/start',{turn:1})
+    requestSeq = s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:goal}]})
+    const result = s.question(1,[field],'pending')
+    const other = s.question(1,[{...field,question:'A separate unanswered question?'}],'pending')
+    s.append('turn/end',{turn:1})
+    s.cd(f.subdir)
+    s.append('turn/start',{turn:2})
+    const mismatched = s.lateReply(result,[{id:field.id,selected:['Cancel']}])
+    s.events[mismatched].data.source!.callId = s.events[other].data.message!.toolCallId
+    const multiword = choice.includes(' ')
+    replySeq = s.lateReply(result,[{id:field.id,selected:multiword ? [] : [choice],...(multiword && {custom:choice})}])
+    s.lateReply(result,[{id:field.id,selected:['Cancel']}])
+    s.append('turn/end',{turn:2})
+    const draft = await f.call('draft',s.agent)
+    assert.deepEqual((await f.call('suggest',s.agent,{basis:draft.basis})).notes,choice === 'Continue' ? notes : null)
+  }
+})
+
+test('a late answer cannot carry a private, inherited, or foreign question into handoff', async t => {
+  const f = fixture(t), field = {id:'choice',question:'How should we proceed?'}
+  for (const scenario of ['private origin','private reply','fork','checkout']) {
+    const s = f.session(scenario)
+    s.append('turn/start',{turn:1})
+    s.append('user/message',{source:{kind:'user'},content:[{type:'text',
+      text:scenario === 'private reply' ? 'Adjust the token budget.' : 'Prepare the report.'}]})
+    const result = s.question(1,[field],'pending')
+    if (scenario === 'private origin') s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:'Do not store this.'}]})
+    s.append('turn/end',{turn:1})
+    if (scenario === 'fork') s.agent.session.inheritedEventCount = s.events.length
+    if (scenario === 'checkout') { s.cd(f.other); s.cd(f.repo) }
+    s.append('turn/start',{turn:2})
+    const before = await f.call('draft',s.agent)
+    s.lateReply(result,[{id:field.id,selected:[],custom:scenario === 'private reply' ? 'Do not store this.' : 'Continue.'}])
+    s.append('turn/end',{turn:2})
+    const draft = await f.call('draft',s.agent)
+    if (scenario === 'checkout') assert.equal(draft.basis,before.basis)
+    else assert.equal(draft.hasConversation,false,scenario)
+  }
+})
+
+test('a follow-up form opened by an admitted late reply stays attached to the original task', async t => {
+  const f = fixture(t, ({excerpts}) => {
+    const [request,skip,decision] = excerpts
+    assert.deepEqual([skip.requestSeq,decision.requestSeq],[request.seq,request.seq])
+    assert.deepEqual(skip.form,[{question:'Specify an optional title?',selected:[],skipped:true}])
+    assert.equal(decision.text,'Cancel')
+    return {status:'no_task',userStates:excerpts.map(e => ({seq:e.seq,state:'settled'}))}
+  })
+  const s = f.session('follow-up')
+  s.append('turn/start',{turn:1})
+  s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:'Prepare the report.'}]})
+  const waiting = s.question(1,[{id:'title',question:'Specify an optional title?'}],'pending')
+  s.append('turn/end',{turn:1})
+  s.append('turn/start',{turn:2})
+  s.lateReply(waiting,[{id:'title',selected:[]}])
+  s.question(2,[{id:'decision',question:'Publish the report?',options:[{label:'Cancel'}]}],[{id:'decision',selected:['Cancel']}])
+  s.append('turn/end',{turn:2})
+  const {basis} = await f.call('draft',s.agent)
+  assert.equal((await f.call('suggest',s.agent,{basis})).notes,null)
+})
+
+test('the model sees selected option descriptions and distinguishes skipped fields from pending fields', async t => {
+  let detail = ''
+  const field = {id:'delivery',question:'Which delivery should I prepare?'}
+  const optional = {id:'appendix',question:'Include an optional appendix?'}
+  const f = fixture(t, ({excerpts}) => {
+    const forms = excerpts.flatMap(e => e.form ?? [])
+    assert.deepEqual(forms, [
+      {question:field.question,selected:[{label:'Plan A',description:detail}]},
+      {question:optional.question,selected:[],skipped:true},
+      {question:'Other format?',selected:[{label:'Short'}]},
+    ])
+    assert.doesNotMatch(JSON.stringify(excerpts),/unselected text|secret detail|Still waiting/)
+    return {status:'no_task',userStates:excerpts.map(e => ({seq:e.seq,state:'context'}))}
+  })
+  for (detail of ['Send a CSV to Finance.','Send a PDF to Support.']) {
+    const s = f.session(detail)
+    s.append('turn/start',{turn:1})
+    s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:'Prepare the selected delivery.'}]})
+    s.question(1,[{...field,question:'Still waiting for an answer?'}],'pending')
+    s.question(1,[{...field,options:[{label:'Plan A',description:detail},{label:'Plan B',description:'unselected text'}]},optional,
+      {id:'format',question:'Other format?',options:[{label:'Short',description:'Password: secret detail'}]}],
+      [{id:field.id,selected:['Plan A']},{id:optional.id,selected:[]},{id:'format',selected:['Short']}])
+    s.append('turn/end',{turn:1})
+    const draft = await f.call('draft',s.agent)
+    assert.equal((await f.call('suggest',s.agent,{basis:draft.basis})).notes,null)
+  }
+})
+
 test('a submitted opt-out in a subdirectory excludes the entire local turn', async t => {
   const f = fixture(t), s = f.session('private-turn')
   s.append('turn/start',{turn:1})
-  s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:'Inspect the report.'}]})
+  s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:'Inspect the token budget.'}]})
   s.bash(1,'inspect report','report available')
   s.cd(f.subdir)
   const options = ['Do not store this.','Continue'].map(label => ({label}))
@@ -265,6 +378,20 @@ test('a submitted opt-out in a subdirectory excludes the entire local turn', asy
   const draft = await f.call('draft',s.agent)
   assert.equal(draft.hasConversation,false)
   assert.deepEqual(draft.checks,[])
+})
+
+test('a turn-wide opt-out after leaving the checkout also discards its local prefix', async t => {
+  const f = fixture(t), s = f.session('cross-project-refusal')
+  s.turn(1,'Earlier task.','Earlier result.')
+  const before = await f.call('draft',s.agent)
+  s.append('turn/start',{turn:2})
+  s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:'Inspect the report.'}]})
+  s.bash(2,'inspect report','ready')
+  s.cd(f.other)
+  s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:'Do not store this turn.'}]})
+  s.append('turn/end',{turn:2})
+  s.cd(f.repo)
+  assert.equal((await f.call('draft',s.agent)).basis,before.basis)
 })
 
 test('a turn keeps commands in their invocation directories and stops at the checkout boundary', async t => {
@@ -449,6 +576,56 @@ test('separate report milestones accumulate across history windows', async t => 
     const {basis} = await f.call('draft',s.agent)
     assert.deepEqual((await f.call('suggest',s.agent,{basis})).notes,remaining ? notes : null)
   }
+})
+
+test('a long history keeps the exact pending source after newer deliveries fill its evidence budget', async t => {
+  const goal = 'Deliver reports A, B, C and D.', blocker = 'Report A awaits a signed release.'
+  const notes = {goal,blocker,next:'Obtain the signed release for A.',progress:[]}
+  const f = fixture(t, ({excerpts}, kind) => {
+    const request = excerpts.find(e => e.text === goal)!, pending = excerpts.find(e => e.text.startsWith(blocker))!
+    assert.ok(pending,'the blocker is available for an exact citation on every update')
+    const milestones = excerpts.filter(e => e.text.startsWith('Delivered report '))
+    if (kind === 'project-memory-handoff-history') return {tasks:[{requestSeq:request.seq,
+      outcomeSeqs:[...milestones.map(e => e.seq),pending.seq],pendingSeq:pending.seq,summary:blocker}]}
+    if (kind === 'project-memory-handoff-notes') return notes
+    const userStates = excerpts.filter(e => e.role === 'user').map(e => ({seq:e.seq,state:e === request ? 'open' : 'context'}))
+    return {status:'task',userStates,request:{seq:request.seq,quote:goal},pending:{seq:pending.seq,quote:blocker}}
+  })
+  const s = f.session('long-report-milestones'), detail = ' Shipping details.'.repeat(75)
+  s.turn(1,goal,blocker+detail)
+  for (let n=2; n<=65; n++) s.turn(n,'Any news?',n<=4 ? 'Delivered report '+n+'.'+detail : 'No update.')
+  const {basis} = await f.call('draft',s.agent)
+  assert.deepEqual((await f.call('suggest',s.agent,{basis})).notes,notes)
+})
+
+test('only the owning history batch updates a continuing request with prior deliveries', async t => {
+  const goal = 'Deliver report 1.', done = 'Part X was already delivered.'
+  let nonOwnerUpdates = 0
+  const f = fixture(t, ({excerpts,earlierTasks,continuingRequestSeq}, kind) => {
+    const requests = excerpts.filter(e => e.role === 'user' && e.text.startsWith('Deliver report '))
+      .sort((a,b) => Number(b.text === goal) - Number(a.text === goal))
+    if (kind === 'project-memory-handoff-history') return {tasks:requests.map(req => {
+      const previous = earlierTasks.find(task => task.requestSeq === req.seq)
+      const nonOwner = continuingRequestSeq === req.seq && earlierTasks.length > 0 && !previous
+      if (nonOwner) nonOwnerUpdates++
+      const summary = req.text === goal && !nonOwner ? (previous?.summary ?? done) : 'Waiting for delivery.'
+      return {requestSeq:req.seq,outcomeSeqs:[req.seq],summary}
+    })}
+    const original = requests.find(e => e.text === goal)
+    const owned = earlierTasks.find(task => task.requestSeq === original?.seq)
+    if (owned) assert.equal(owned.summary,done)
+    return {status:'no_task',userStates:excerpts.filter(e => e.role === 'user').map(e => ({seq:e.seq,state:'settled'}))}
+  })
+  const s = f.session('overlapping-batches')
+  for (let n=2; n<=8; n++) s.turn(n,'Deliver report '+n+'.','Waiting for delivery.')
+  s.append('turn/start',{turn:9})
+  s.append('user/message',{source:{kind:'user'},content:[{type:'text',text:goal}]})
+  for (let step=0; step<85; step++) s.append('assistant/message',{turn:9,step,message:{role:'assistant',
+    content:[{type:'text',text:step === 0 ? done : 'Additional documentation. '.repeat(47)}]}})
+  s.append('turn/end',{turn:9})
+  const {basis} = await f.call('draft',s.agent)
+  assert.equal((await f.call('suggest',s.agent,{basis})).notes,null)
+  assert.ok(nonOwnerUpdates > 0)
 })
 
 test('history windows carry a middle request and apply a later resolution before deciding', async t => {
@@ -728,6 +905,41 @@ test('the turn receipt follows the submitted card and its exact session instead 
       assert.equal(db.prepare('SELECT 1 FROM '+table+' WHERE id=?').get(draft.id!), undefined)
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
   } finally { db.close() }
+})
+
+test('retrying the original confirmation repairs only an admitted card, even after switching branches', async t => {
+  const f = fixture(t), source = f.session('source'), target = f.session('target')
+  const notes = {goal:'Deliver the report.',next:'Export CSV.',progress:[],blocker:''}
+  source.turn(1,notes.goal,'Working on the export.')
+  const {basis,id} = await f.call('draft',source.agent)
+  await f.call('save',source.agent,{basis,id,notes,agreements:[],checkSeqs:[]})
+  const card = await f.call('read',target.agent,{id})
+  const before = target.turn(1,card.text!,'An earlier copy.')
+  const {firstSeq,ticket,text} = await f.call('input',target.agent,{id,position:card.position})
+  const proof = {id,firstSeq,ticket,position:card.position,submittedOnly:true}
+  const changed = target.turn(2,text!.replace('Export CSV.','Wait.'),'An edited copy.')
+  const synthetic = target.append('user/message',{source:{kind:'runtime-context'},content:[{type:'text',text}]})
+  target.append('user/message',{source:{kind:'user'},content:[{type:'text',text}]},
+    {surfaceOp:{op:'replace',startSeq:synthetic,endSeq:synthetic}})
+  assert.deepEqual(await f.call('confirm',target.agent,proof),{submitted:false})
+  const sent = target.turn(3,'Please continue.\n\n'+text+'\n\nReview the data first.','Received.')
+  assert.equal(f.memory.turnReceipts(target.agent,sent).handoff,undefined)
+  f.git('switch','-qc','after-sending')
+  await assert.rejects(f.call('confirm',target.agent,{...proof,submittedOnly:false}),{code:'handoff_changed'})
+  await assert.rejects(f.call('confirm',target.agent,{...proof,firstSeq:0}),{code:'handoff_changed'})
+  await assert.rejects(f.call('confirm',target.agent,{...proof,ticket:{...ticket,agreements:[{id:'other',rev:1}]}}),{code:'handoff_changed'})
+  const other = f.session('other-receiver')
+  other.turn(1,text!,'Another session.')
+  await assert.rejects(f.call('confirm',other.agent,proof),{code:'handoff_changed'})
+  const restarted = new ProjectMemory(f.memory.ctx,f.profile,{},()=>0)
+  try {
+    const confirm = handoffDispatcher(restarted)
+    assert.deepEqual(await confirm('handoff-confirm',target.agent,proof,new AbortController().signal),{id,submitted:true})
+  } finally { restarted.store.close() }
+  assert.deepEqual(await f.call('confirm',target.agent,proof),{id,submitted:true})
+  assert.equal(f.memory.turnReceipts(target.agent,sent).handoff?.id,id)
+  assert.equal(f.memory.turnReceipts(target.agent,before).handoff,undefined)
+  assert.equal(f.memory.turnReceipts(target.agent,changed).handoff,undefined)
 })
 
 test('only authored instructions around transferred blocks are eligible as memory sources', async t => {

@@ -158,6 +158,23 @@ test('a handoff-only user turn authorizes a fresh bash observation without suppl
   assert.equal(card.source.toolResult?.command,'make verify')
 })
 
+test('a verified form refusal after a transferred prompt vetoes command experience without exposing the form as a quote', async t => {
+  const f = experience(t)
+  f.events[1].data.content![0].text = '# Task handoff\n\nGoal: Reduce the token budget.\n\n<!-- dsh-memory-bond:handoff 84b71243-5920-491d-a557-b977b212a992 -->'
+  await f.finish()
+  const callId = 'consent', label = 'Do not store this.', question = {id:'privacy',question:'Keep these results?',options:[{label}]}
+  const call = f.events.length
+  f.append('tool/call',{turn:1,step:1,callId,name:'ask_user_question',arguments:JSON.stringify({questions:[question]})})
+  const seq = f.events.length
+  f.append('tool/result',{turn:1,step:1,message:{role:'tool',toolCallId:callId,source:{kind:'tool',callId},
+    content:[{type:'text',text:JSON.stringify({answers:[{id:'privacy',selected:[label]}]})}]}},
+    {surfaceOp:'append',sourceEventSeqs:[call]})
+  f.append('plugin:project-memory/source',{sourceSeq:seq,turnId:'1',storeId:f.memory.storeId(f.agent.session),
+    domainId:f.d.id,memoryGeneration:f.generation})
+  assert.throws(() => f.propose(),{code:'invalid_source'})
+  assert.deepEqual(f.memory.store.cards(f.d.id,f.agent.id),[])
+})
+
 test('assistant experience cannot provide evidence fields, copy secrets or reopen a rejected receipt', async t => {
   const f = experience(t)
   await f.finish(2)

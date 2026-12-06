@@ -7,7 +7,7 @@ import { candidateRows, parseCandidate, planSemantic, semanticDraft, targetMisma
 import { isDeepStrictEqual } from 'node:util'
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { handoffBlocks, refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory } from './automatic.ts'
+import { refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory, submittedHandoffCards } from './automatic.ts'
 import { resolveDomainCached, type AccessDomain } from './domain.ts'
 import {
   MemoryStore,
@@ -371,10 +371,8 @@ export class ProjectMemory {
     let handoff
     for (let i = start + 1; i < answerSeq; i++) {
       const e = events[i]
-      if (e.type !== 'user/message' || e.data.source?.kind !== 'user') continue
-      const input = messageText(e.data)
-      for (const block of handoffBlocks(input)) {
-        const used = this.store.handoffs.received(domain.id, session.id, store, e.seq, input.slice(block.start, block.end))
+      for (const card of submittedHandoffCards(e)) {
+        const used = this.store.handoffs.received(domain.id, session.id, store, e.seq, card)
         if (!used || this.ctx.get('remoteAccess')?.allows({kind:'session', id:used.source}) === false) continue
         const agreements = used.agreements.map(ref => {
           const rule = this.current(domain, ref.id, ref.rev)

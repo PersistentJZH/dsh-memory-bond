@@ -3,7 +3,7 @@
 export interface Message {
   id?: string
   role?: string
-  source?: { kind?: string; callId?: string; sections?: { name: string; text: string }[]; changes?: InstructionChange[] }
+  source?: { kind?: string; callId?: string; outcome?: string; sections?: { name: string; text: string }[]; changes?: InstructionChange[] }
   content?: { type: string; text?: string }[]
 }
 interface InstructionChange {
