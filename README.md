@@ -174,6 +174,14 @@ dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/zh"
 
 Keep the checkout and its `node_modules` directory in place. Restart DeepSeek Harness and run `/project-memory status`. `embeddingLanguages` lists the detected languages. Bond indexes existing entries in the background.
 
+## Cross-session preferences on PrefEval
+
+DeepSeek Flash answered **473/500 (94.6%)** correctly with Memory Bond enabled and **274/500 (54.8%)** with it disabled, a **39.8-percentage-point gain**. Each English multiple-choice question ran in a fresh chat after the user stated a preference in an earlier chat. There were no filler turns.
+
+![Correct answers on 500 paired PrefEval questions, Bond on 94.6% and Bond off 54.8%](./docs/benchmarks/prefeval-explicit/results-500.png)
+
+[Method, paired outcomes and topic breakdown](docs/benchmarks/prefeval-explicit/report-500.md) · [Per-question results](docs/benchmarks/prefeval-explicit/results-500.json)
+
 <a id="benchmark-results"></a>
 
 ## Repository task benchmark

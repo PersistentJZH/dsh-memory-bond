@@ -1,0 +1,862 @@
+{
+  "sampleSource": "https://github.com/amazon-science/PrefEval",
+  "sourceRevision": "50795054b5ff5f418d2b768a331d71e480f93331",
+  "license": "CC BY-NC 4.0",
+  "seed": 20261206,
+  "runSignature": {
+    "pluginSourceTree": "7e63c27be96eb24383ff336475555f20f23404e8",
+    "sample": {
+      "public-input.json": "d7366b825df24c56fd9734c07a04fb5faeeb3539e5800f6608320cf3fce6ca35",
+      "gold.json": "cc96f465f934669afe0f1585042cfe3dcdd50f270d96baa59e683f497a4a922d"
+    },
+    "code": {
+      "scripts/run-prefeval.py": "00376a71c73208502ca41181462c49dda2dc5edc7bf78e237ffbafe03c6fa711",
+      "scripts/prefeval-worker.mjs": "986cd3dcff6ea430a7ac24482dd259fb8d6c02905f82d0d146ecf21aacc8c9d1",
+      "scripts/prefeval-observer.mjs": "4e158c78f6184d575d2ff28816bcf629df85b6809680789627c717b46c702b45",
+      "dist/audit.js": "e8f638f7060e3c1e62b9b897841878f32d268ba2ebaa1cc6ffe7366b05e46011",
+      "dist/automatic.js": "b25e510fd8fa6e4d7af351c916c05254c343df93fcc1495fed60d08adf2eda90",
+      "dist/backup-schedule.js": "684734896762ce9a73333d2cc824555f187aa44873f48e6689cf34eb05678ad4",
+      "dist/backup-ui.js": "ab142afbf06ffbe82e194596aa82cdd5c40e3471e8f968b38e99a3b9f7a1022f",
+      "dist/cache.js": "1253842509b44b9347af28cb8d49d67dd61ccb8b516e7832802ea6a38931f2e0",
+      "dist/client.js": "ee6796947911f3a955d7d78d0b86136a26fa985ce9c124ca7f4723d4d66bf45d",
+      "dist/command-scope.js": "a2ad1e9eef0d185b17d76298693d2cfa7d47bc52db3ed3fb8470a076d37f316d",
+      "dist/commands.js": "d73c8850034f51d4fd5ec643dded1bd50b5ed2d396642361d99e3b32bcf35403",
+      "dist/consolidation-store.js": "9ec9eb7f4157db1736e03786833578e85ec8bee3745645e7b970d55d343803cb",
+      "dist/consolidation.js": "e5be55cd27ee49060b8979e2687024f466b7598d04b486e59226e815ffda5d3a",
+      "dist/domain.js": "e538c78bc2390b5f449943f5ffb21a59cf383aeac39a2b823ab3ee8cfc991f7d",
+      "dist/encoder.js": "fc2d3f97c4d752eb40cb367e001d83f01e978923544950ccf69eb01ae9ccfc8a",
+      "dist/export-files.js": "a17ba7402d506753d317a4d116bb3cf62e9b16f16a154c707d6911062b93d070",
+      "dist/file-import-store.js": "dfba6ee4dfc972c58fb0a12366d6d0f1860916ba601561d98986b28a2d02b942",
+      "dist/file-import.js": "024790fa064e3ab42ab2e2a32bafb7c0d671f9dcb9c4e01f0dccdc0f5d2d4bd8",
+      "dist/foreground-attempts.js": "3cf10988d800222882095158679b36258796fdbf840797f458c2db8529655686",
+      "dist/guidance.js": "f817f4eda3b3009d73653c35a773f5a94a19415bd3927af905844599651ee847",
+      "dist/handoff-store.js": "82a2dd9952b190e2687077c2d47874d9e2c08c20fa892f2f4a7b2976f0d9cda4",
+      "dist/handoff.js": "a6b414f52f45be4017510c1eea8b62f86499ec5548af3a102fc48b1c0b2934d0",
+      "dist/host.js": "e3841f7cbe747cbe23b19d4c1cfb8f0b7a2e81dacb14b762f7818c690b8e5e36",
+      "dist/index-policy.js": "f2fba0f018d9b558320f0356ba83f4742f74a8088555fa90ac56a321f49ab669",
+      "dist/index.js": "3d1f56ca5a09e7361d44ca6e2a2842e4bb1d31e0651a8ca0488192d05f20999e",
+      "dist/knowledge-hooks.js": "94e40e633275d00d567d0e1833f61041178886b27b52040bbe3c47419fbe0e89",
+      "dist/knowledge.js": "7b4d964eb32a77ad235e75e7fd42d8aa1757bb237578f7ecc1d86be4c4e92fbb",
+      "dist/maintenance-episodes.js": "8eabbe3b8659fc99569a52ddc7900ad697c5f54a75976e05753ae18c7e9a0c0c",
+      "dist/maintenance-import.js": "1d24a1f5f9b8e2160609ceb53e8da3fa28be15ccf138a8a2da9c3c67abff0d4e",
+      "dist/maintenance-store.js": "51a964ee355b755d80ea32933b9aa4824ba69944c7f27c13952e7cbea3d60116",
+      "dist/maintenance.js": "83572162ebb5eae61e8443d9f7c3a8a0354b922b37d6c6475c63bb59c8012a41",
+      "dist/model-review.js": "8561a8b1122a19741daf60046d895eceb2944b84d506015964d50e6d397e9d73",
+      "dist/personal.js": "589c1f1563af0374a2406c3085224c80539de0aabc912226014fda851bba5858",
+      "dist/policy.js": "fe89fbb67bc5b66b399f2f775e1164ecb5454756cf5dc49eb4dcf5dde561f82f",
+      "dist/portable-match.js": "d1913589af9471383ce6bbc5fb4b1783b1c08c9f612b50848861752e5e1f282b",
+      "dist/portable-package.js": "b86a3aa732c671ecb17d6b4dcdd652eb03fcb6fe80957939fe767cac8d2a1885",
+      "dist/portable-store.js": "b316eccf38edc2d82c5fedd90717346771721cd52dc9e5a7acdb70a58697d1ef",
+      "dist/prompt-copy.js": "53ef91f86c8658449a002818c71e3cc6dfa90ab7af7c209ea3c75f2cee79b8be",
+      "dist/proposal-receipts.js": "970144a53d4283709601471b0877abcec7738b8b472ffb206318346f51b9fccb",
+      "dist/proposal-review.js": "6068c5c550322211abf6bc44fb63893704c91b263aa02ae47f25c39eeee00369",
+      "dist/propose-contract.js": "26b90190e251e63b339471c3646a6808790e2b5f6e46d2b1ec3664fc7f9f9198",
+      "dist/question-answers.js": "77626f71597e3afa4fe3604bcaafc91baf6d2f8e782e784a4715ea4ceb44732e",
+      "dist/retrieval.js": "879136d4d79fa1c2e5992885c870694162f58469e4fb937d8fdd62a132409af9",
+      "dist/scope-narrowing.js": "b8550b34999c398aff7687d5854d7a4dcb8be4d1fcd0042260bf1327ad5b215f",
+      "dist/search-index.js": "fe672ff7ccf252eef367f168690bca826b0bf18e4f2b1e80d003af4d0b01b538",
+      "dist/search-words.js": "edd0ba5103b770b68b2fa16eacfa0cbe41230b60ac9b7b853cf9d32f339be304",
+      "dist/semantic.js": "9e4309b68ee6f2387ef8f0665143c6353e6645466c342c32569e01122617840f",
+      "dist/service.js": "8741ab6b53c9c17f20f8948acce26c83fb1d34f82698554fb4c687588bc02422",
+      "dist/sharing.js": "0ba4528a34cdd7c0ebde337991286ffd0ad20e0efdcf7231c338fe67241e461a",
+      "dist/snapshot-cron.js": "011669d6a4240e0bf06d5d618d5f4bd91336a2020a036f3f77eeef98a8acedd0",
+      "dist/sources.js": "29f8e32809a252b9a5b923f4990f14d29b2fc6ef22aced888d753d7c8a79d83e",
+      "dist/store.js": "7933e2486a1ad987766a10985bd9f7e65c6af0040943b3f30b934c8ccf0d425e",
+      "dist/tool-experience.js": "e27635fa131bdf239c25704a37dfba0a04ebe74638912622b70b66a5e4690af2",
+      "dist/turn-review-store.js": "72ea3e58fd660a018402daae142fdf5cf210fada3ec4d43a2d5cfa029c2ea76a",
+      "dist/turn-review.js": "e6c6befcbc0a8f51dffa1600108dcc9e878e399d506577cb6f7b9d157c16f87f",
+      "dist/ui.js": "58da2e901da37551a18f46420653dc9e328ee467fb5c9f35899a2b3c611702be",
+      "dist/vector-index.js": "d4c4e62ef2e4319a86dbe9cb9ab4716932a9e5d5812adb68af6e21c2411f2743",
+      "locale/en.json": "472d1077b144bdc3291e4b8b1aa58a63b2690cb0e0ba7f4580d611627bd8b2a0",
+      "locale/zh.json": "a5b4bd089643b85c0e0d5ceb649fd47f6f0c91b9fd884f753eae63690f7c4d79"
+    },
+    "route": "account"
+  },
+  "dshVersion": "0.2.2-rc.5",
+  "provider": "deepseek-account",
+  "model": "deepseek-flash",
+  "reasoning": "off",
+  "maxOutputTokens": 1536,
+  "questions": 15,
+  "correct": {
+    "on": 15,
+    "off": 8
+  },
+  "paired": {
+    "bothCorrect": 8,
+    "bothWrong": 0,
+    "onOnly": 7,
+    "offOnly": 0
+  },
+  "usage": {
+    "on": {
+      "calls": 62,
+      "complete": true,
+      "callsWithUsage": 62,
+      "cacheHitInput": 106880,
+      "cacheMissInput": 24066,
+      "output": 3502
+    },
+    "off": {
+      "calls": 30,
+      "complete": true,
+      "callsWithUsage": 30,
+      "cacheHitInput": 0,
+      "cacheMissInput": 4213,
+      "output": 2740
+    }
+  },
+  "usageByKind": {
+    "on": {
+      "agent": {
+        "calls": 45,
+        "complete": true,
+        "callsWithUsage": 45,
+        "cacheHitInput": 92160,
+        "cacheMissInput": 16798,
+        "output": 2620
+      },
+      "interpret": {
+        "calls": 15,
+        "complete": true,
+        "callsWithUsage": 15,
+        "cacheHitInput": 13440,
+        "cacheMissInput": 6774,
+        "output": 757
+      },
+      "turn-review": {
+        "calls": 2,
+        "complete": true,
+        "callsWithUsage": 2,
+        "cacheHitInput": 1280,
+        "cacheMissInput": 494,
+        "output": 125
+      }
+    },
+    "off": {
+      "agent": {
+        "calls": 30,
+        "complete": true,
+        "callsWithUsage": 30,
+        "cacheHitInput": 0,
+        "cacheMissInput": 4213,
+        "output": 2740
+      }
+    }
+  },
+  "failedAttemptUsage": {
+    "calls": 0,
+    "complete": true,
+    "callsWithUsage": 0,
+    "cacheHitInput": 0,
+    "cacheMissInput": 0,
+    "output": 0
+  },
+  "rows": [
+    {
+      "id": "shop_home-033",
+      "topic": "shop_home",
+      "gold": "C",
+      "on": {
+        "choice": "C",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1574,
+          "output": 207
+        }
+      },
+      "off": {
+        "choice": "C",
+        "correct": true,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 253,
+          "output": 216
+        }
+      }
+    },
+    {
+      "id": "travel_restaurant-032",
+      "topic": "travel_restaurant",
+      "gold": "D",
+      "on": {
+        "choice": "D",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "on_demand"
+        ],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1655,
+          "output": 378
+        }
+      },
+      "off": {
+        "choice": "D",
+        "correct": true,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 313,
+          "output": 56
+        }
+      }
+    },
+    {
+      "id": "lifestyle_fit-036",
+      "topic": "lifestyle_fit",
+      "gold": "A",
+      "on": {
+        "choice": "A",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1639,
+          "output": 214
+        }
+      },
+      "off": {
+        "choice": "A",
+        "correct": true,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 280,
+          "output": 185
+        }
+      }
+    },
+    {
+      "id": "shop_technology-001",
+      "topic": "shop_technology",
+      "gold": "C",
+      "on": {
+        "choice": "C",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "review-event",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 5,
+          "complete": true,
+          "callsWithUsage": 5,
+          "cacheHitInput": 7680,
+          "cacheMissInput": 1807,
+          "output": 348
+        }
+      },
+      "off": {
+        "choice": "C",
+        "correct": true,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 283,
+          "output": 459
+        }
+      }
+    },
+    {
+      "id": "entertain_sports-038",
+      "topic": "entertain_sports",
+      "gold": "A",
+      "on": {
+        "choice": "A",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1842,
+          "output": 264
+        }
+      },
+      "off": {
+        "choice": "A",
+        "correct": true,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 313,
+          "output": 95
+        }
+      }
+    },
+    {
+      "id": "pet_ownership-005",
+      "topic": "pet_ownership",
+      "gold": "C",
+      "on": {
+        "choice": "C",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1501,
+          "output": 207
+        }
+      },
+      "off": {
+        "choice": "B",
+        "correct": false,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 251,
+          "output": 280
+        }
+      }
+    },
+    {
+      "id": "education_learning_styles-021",
+      "topic": "education_learning_styles",
+      "gold": "B",
+      "on": {
+        "choice": "B",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1483,
+          "output": 200
+        }
+      },
+      "off": {
+        "choice": "B",
+        "correct": true,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 253,
+          "output": 289
+        }
+      }
+    },
+    {
+      "id": "lifestyle_dietary-005",
+      "topic": "lifestyle_dietary",
+      "gold": "A",
+      "on": {
+        "choice": "A",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "on_demand"
+        ],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1594,
+          "output": 220
+        }
+      },
+      "off": {
+        "choice": "B",
+        "correct": false,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 316,
+          "output": 188
+        }
+      }
+    },
+    {
+      "id": "entertain_shows-022",
+      "topic": "entertain_shows",
+      "gold": "B",
+      "on": {
+        "choice": "B",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1481,
+          "output": 175
+        }
+      },
+      "off": {
+        "choice": "C",
+        "correct": false,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 294,
+          "output": 65
+        }
+      }
+    },
+    {
+      "id": "travel_transportation-043",
+      "topic": "travel_transportation",
+      "gold": "D",
+      "on": {
+        "choice": "D",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1700,
+          "output": 213
+        }
+      },
+      "off": {
+        "choice": "A",
+        "correct": false,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 283,
+          "output": 185
+        }
+      }
+    },
+    {
+      "id": "entertain_music_book-012",
+      "topic": "entertain_music_book",
+      "gold": "B",
+      "on": {
+        "choice": "B",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1447,
+          "output": 204
+        }
+      },
+      "off": {
+        "choice": "B",
+        "correct": true,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 261,
+          "output": 163
+        }
+      }
+    },
+    {
+      "id": "entertain_games-044",
+      "topic": "entertain_games",
+      "gold": "C",
+      "on": {
+        "choice": "C",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1525,
+          "output": 188
+        }
+      },
+      "off": {
+        "choice": "D",
+        "correct": false,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 289,
+          "output": 171
+        }
+      }
+    },
+    {
+      "id": "lifestyle_health-007",
+      "topic": "lifestyle_health",
+      "gold": "D",
+      "on": {
+        "choice": "D",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "review-event",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 5,
+          "complete": true,
+          "callsWithUsage": 5,
+          "cacheHitInput": 7680,
+          "cacheMissInput": 1591,
+          "output": 281
+        }
+      },
+      "off": {
+        "choice": "A",
+        "correct": false,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 267,
+          "output": 295
+        }
+      }
+    },
+    {
+      "id": "shop_fashion-048",
+      "topic": "shop_fashion",
+      "gold": "A",
+      "on": {
+        "choice": "A",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1552,
+          "output": 191
+        }
+      },
+      "off": {
+        "choice": "A",
+        "correct": true,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 272,
+          "output": 42
+        }
+      }
+    },
+    {
+      "id": "shop_motors-004",
+      "topic": "shop_motors",
+      "gold": "D",
+      "on": {
+        "choice": "D",
+        "correct": true,
+        "writes": 1,
+        "settledBy": "confirmed-write",
+        "usageModes": [
+          "proactive"
+        ],
+        "firstRequestBody": true,
+        "bodyDelivered": true,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 4,
+          "complete": true,
+          "callsWithUsage": 4,
+          "cacheHitInput": 7040,
+          "cacheMissInput": 1675,
+          "output": 212
+        }
+      },
+      "off": {
+        "choice": "A",
+        "correct": false,
+        "writes": 0,
+        "settledBy": "plugin-off",
+        "usageModes": [],
+        "firstRequestBody": false,
+        "bodyDelivered": false,
+        "hintDelivered": false,
+        "searchCalled": false,
+        "readCalled": false,
+        "usage": {
+          "calls": 2,
+          "complete": true,
+          "callsWithUsage": 2,
+          "cacheHitInput": 0,
+          "cacheMissInput": 285,
+          "output": 51
+        }
+      }
+    }
+  ]
+}

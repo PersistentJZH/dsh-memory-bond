@@ -176,6 +176,14 @@ dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/en"
 
 使用期间请保留源码目录及其中的 `node_modules`。重启 DeepSeek Harness 后运行 `/project-memory status`，查看 `embeddingLanguages` 中已识别的语言。插件会在后台为已有记忆建立索引。
 
+## PrefEval 跨会话偏好评测
+
+500 道英文选择题中，DeepSeek Flash 开启 Memory Bond 后答对 **473/500（94.6%）**，关闭时答对 **274/500（54.8%）**，提高了 **39.8 个百分点**。用户在一个会话中表达偏好，模型在新会话中作答，中间没有填充对话。两组看到的题目和选项顺序相同。
+
+![同一批 500 道 PrefEval 选择题，开启组正确率 94.6%，关闭组 54.8%](./docs/benchmarks/prefeval-explicit/results-500.png)
+
+[评测方法、配对结果与分主题成绩](docs/benchmarks/prefeval-explicit/report-500.zh-CN.md) · [逐题结果](docs/benchmarks/prefeval-explicit/results-500.json)
+
 <a id="实测结果"></a>
 
 ## 仓库任务基准
