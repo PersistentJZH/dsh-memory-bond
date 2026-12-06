@@ -1,13 +1,17 @@
-## Carry agreements into a new session
+## Automatic recall and on-demand search
 
-Tell the assistant, “For this project, lead release notes with user-visible changes.” The next time you ask it to draft release notes in a new chat in that project, it can follow the same convention. A fact like “We release on Thursdays” can stay out of the conversation until you ask about the release schedule.
+Memory Bond uses the current chat model to identify lasting preferences, facts and project agreements. It stores each memory in a local SQLite database with its source and conditions. Global preferences carry across projects. For project agreements, the plugin checks the project, branch and relevant file paths before recall.
 
-## Review and manage memories
+The assistant searches saved memories locally by keyword. An optional Chinese or English embedding model adds semantic search, so it can find related entries even when the wording differs.
 
-Open **Settings → Memory**. The **All memories** view includes global entries and projects with accessible sessions. Select a project or the global scope to narrow the list. You can check where an entry came from, correct it, or withdraw it. The assistant can recall global memories across projects and project memories within their own project.
+## Hand off unfinished work
 
-Turning memory off pauses saving and recall. When you turn it back on, existing entries are available again. Conversations from the time it was off are skipped.
+Choose **Hand off current task** in a project chat to capture the goal, progress, blockers and next steps in a handoff card. You can edit the card, attach command results and relevant agreements, then load it in a new chat in the same project. If the branch or commit has changed, the plugin prompts you to recheck earlier results.
 
-## Search locally
+## Memory sources and revisions
 
-Keyword search is ready when you install Memory Bond. You can add the English or Chinese model package to search by meaning in that language. Run `/project-memory status` to see which languages are installed.
+Open **Settings → Memory** to check an entry’s source, revise or withdraw it, or pause saving and recall. Each revision creates a new version. In a chat, open **Memory receipts for this turn** to see what was saved and which versions reached the model.
+
+## Backups and encrypted transfers
+
+In **Settings → Memory → Snapshots and transfers**, you can take a local snapshot of global or project memories, schedule backups or restore from a snapshot. To move memories to another device, export a passphrase-encrypted `.bondbackup` file. You can map project folders, preview changes and resolve conflicts before importing.

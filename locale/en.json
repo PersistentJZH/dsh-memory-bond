@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DSH Memory Bond",
-    "description": "Carry your preferences and project conventions into new chats. The assistant can look up details you've shared when it needs them.",
+    "description": "Local-first memory for DeepSeek Harness. Bring preferences and project agreements into new chats automatically and resume unfinished work with handoff cards.",
     "detail": "locale/detail.en.md"
   },
   "ui": {
