@@ -6,6 +6,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
   let opened = null
   let version = 0
   const listeners = new Set()
+  const unconfirmedInputs = new WeakMap()
   function subscribe(listener) {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -296,13 +297,36 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       return value
     }
     async function fillComposer(value, signal) {
-      const selection = {id:value.card.id, position:value.position, acceptDiff:value.mismatch}
-      const {text, firstSeq, ticket} = await rpc('input', selection, signal)
-      if (signal.aborted) return
       const binding = ctx.sessions.binding(sessionId)
-      const outcome = binding && ctx.conversation.input.requestDraftInitialization(binding, {prompt:text, whenDraftExists:'keep'})
-      if (outcome !== 'applied') throw Object.assign(Error(), {code:'handoff_draft_busy'})
-      await rpc('confirm', {...selection, firstSeq, ticket})
+      if (!binding) throw Object.assign(Error(), {code:'unavailable'})
+      const input = ctx.conversation.input
+      const state = input.for(binding.ctx).state
+      let applied = unconfirmedInputs.get(binding)
+      if (!applied || applied.text !== value.text || !state.getSnapshot().draft.includes(applied.text)) {
+        const selection = {id:value.card.id, position:value.position, acceptDiff:value.mismatch}
+        const {text, firstSeq, ticket} = await rpc('input', selection, signal)
+        if (signal.aborted) return
+        if (input.requestDraftInitialization(binding, {prompt:text, whenDraftExists:'keep'}) !== 'applied')
+          throw Object.assign(Error(), {code:'handoff_draft_busy'})
+        applied = {text, revision:state.getSnapshot().draftRev, confirmation:{...selection, firstSeq, ticket}}
+        unconfirmedInputs.set(binding, applied)
+      }
+      try {
+        await rpc('confirm', applied.confirmation)
+      } catch (error) {
+        if (ctx.sessions.binding(sessionId) === binding && unconfirmedInputs.get(binding) === applied) {
+          const now = state.getSnapshot()
+          // Only retire the exact draft we installed. A changed draft can retry its
+          // original acknowledgement without replacing the user's text or attachments.
+          const untouched = now.draftRev === applied.revision && now.draft === applied.text && !now.attachmentIds.length
+          const retired = untouched && input.requestDraftInitialization(binding, {prompt:'', whenDraftExists:'replace'}) === 'applied'
+          if (retired) unconfirmedInputs.delete(binding)
+          if (!signal.aborted && error.code === 'handoff_changed') await readCard(value.card.id, signal)
+          if (!retired && now.draft.includes(applied.text)) throw Object.assign(Error(), {code:'handoff_draft_unconfirmed'})
+        }
+        throw error
+      }
+      if (unconfirmedInputs.get(binding) === applied) unconfirmedInputs.delete(binding)
       if (!signal.aborted) close()
     }
     function visit(nextPage, id, {autoLoad = false, refresh = false} = {}) {

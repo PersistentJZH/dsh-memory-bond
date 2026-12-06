@@ -7,7 +7,7 @@ import { candidateRows, parseCandidate, planSemantic, semanticDraft, targetMisma
 import { isDeepStrictEqual } from 'node:util'
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { isHandoffMessage, refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory } from './automatic.ts'
+import { handoffBlocks, refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory } from './automatic.ts'
 import { resolveDomainCached, type AccessDomain } from './domain.ts'
 import {
   MemoryStore,
@@ -32,7 +32,7 @@ import {
   sameRule,
   validateRule,
 } from './policy.ts'
-import { bindSource, boundSourceDomain, loadedGuidance, sources, sourceStore } from './sources.ts'
+import { bindSource, boundSourceDomain, boundTurnSources, loadedGuidance, sources, sourceStore } from './sources.ts'
 import { questionForm, selectedAction, type SelectionEvidence } from './question-answers.ts'
 import { proposalReceipts } from './proposal-receipts.ts'
 import { ToolExperienceEvidence } from './tool-experience.ts'
@@ -178,8 +178,8 @@ export class ProjectMemory {
     if (domain.id === this.personal.id) return
     const source = this.bashEvidence.source(agent, domain, generation, this.storeId(agent.session), callId)
     if (!source) return
-    const blocks = sources(agent.session, domain, source.storeId, source.turnId)
-    if (!blocks.some(b => !b.question && b.memoryGeneration === generation) ||
+    const {blocks, userGenerations} = boundTurnSources(agent.session, domain, source.storeId, source.turnId)
+    if (!userGenerations.has(generation) ||
         blocks.some(b => b.refused || refusesAutomaticMemory(b.text))) return
     return { domain, source }
   }
@@ -373,9 +373,9 @@ export class ProjectMemory {
       const e = events[i]
       if (e.type !== 'user/message' || e.data.source?.kind !== 'user') continue
       const input = messageText(e.data)
-      if (!isHandoffMessage(input)) continue
-      const used = this.store.handoffs.received(domain.id, session.id, store, e.seq, input)
-      if (used && this.ctx.get('remoteAccess')?.allows({kind: 'session', id: used.source}) !== false) {
+      for (const block of handoffBlocks(input)) {
+        const used = this.store.handoffs.received(domain.id, session.id, store, e.seq, input.slice(block.start, block.end))
+        if (!used || this.ctx.get('remoteAccess')?.allows({kind:'session', id:used.source}) === false) continue
         const agreements = used.agreements.map(ref => {
           const rule = this.current(domain, ref.id, ref.rev)
           return { ...ref, topic: rule && !rule.sensitive ? rule.semanticTopic : undefined }

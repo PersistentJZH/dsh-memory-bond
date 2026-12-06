@@ -75,6 +75,7 @@
     "error.handoff_generation_timeout": "The model is taking longer than expected. Try again in a moment.",
     "error.handoff_model_unavailable": "There’s no model available in this chat. Go back and select a model, then try again.",
     "error.handoff_draft_busy": "The composer already contains a draft or is busy. Finish it and load the card again.",
+    "error.handoff_draft_unconfirmed": "Your edits are still in the composer. Review the checkout and load the card again to confirm it. If the card changed, remove its old text first.",
     "error.invalid_portable_resolution": "The selected conflicts changed. Return to the project list and preview again.",
     "error.portable_relocation_conflict": "The destination and original project contain conflicting memory. Check the linked project and destination.",
     "error.invalid_portable_project": "The memory package contains invalid project data.",

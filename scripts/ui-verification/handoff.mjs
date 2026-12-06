@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
-export async function verifyHandoff({page, repo, t, seed, beginTask, command, screenshot, holdSummary}) {
+export async function verifyHandoff({page, mode, repo, t, seed, beginTask, command, screenshot, holdSummary}) {
   await seed()
   const zh = t('language') === 'zh'
   const goal = zh ? '修复导出后残留临时目录的问题' : 'Repair temporary directory cleanup after export'
@@ -40,6 +40,56 @@ export async function verifyHandoff({page, repo, t, seed, beginTask, command, sc
     if (!await summary.evaluate(el => el.parentElement.open)) await summary.click()
   }
   async function pick(title) { await dialog.getByRole('button', {name:title, exact:true}).click() }
+
+  // Playwright can pause the Web HTTP request. Desktop routes the same RPC through native IPC.
+  async function verifyConfirmationRecovery(saved) {
+    const confirm = '**/api/project-memory-ui/handoff-confirm'
+    const changeCheckout = async route => {
+      execFileSync('git', ['-C', repo, 'switch', '-qc', 'handoff-verification-retry'])
+      await route.continue()
+    }
+    await page.route(confirm, changeCheckout, {times:1})
+    await click('loadDiff')
+    await dialog.getByText(t('error.handoff_changed'), {exact:false}).waitFor()
+    assert.equal((await editor.innerText()).trim(),'','a rejected, untouched draft was retired')
+    assert.match(await dialog.locator('.bh-warning').innerText(), /handoff-verification-retry/)
+
+    const hold = Promise.withResolvers()
+    await page.route(confirm, async route => {
+      await hold.promise
+      const packet = route.request().postDataJSON()
+      await route.continue({postData:JSON.stringify({...packet,payload:{...packet.payload,ticket:'invalid'}})})
+    }, {times:1})
+    const started = page.waitForRequest(confirm), failed = page.waitForResponse(confirm)
+    const addition = ' Please keep my note.'
+    try {
+      await click('loadDiff')
+      await started
+      await click('close')
+      await editor.click()
+      await editor.evaluate(el => {
+        const range = document.createRange()
+        range.selectNodeContents(el); range.collapse(false)
+        const selection = getSelection()
+        selection.removeAllRanges(); selection.addRange(range)
+      })
+      await page.keyboard.insertText(addition)
+    } finally { hold.resolve() }
+    await failed
+    assert.ok((await editor.innerText()).includes(addition.trim()),'a failed acknowledgement preserves later edits')
+    await saved.click()
+    await pick(goal)
+    const writes = []
+    const track = req => { if (/\/handoff-(input|confirm)$/.test(req.url())) writes.push(req.url().split('-').at(-1)) }
+    page.on('request',track)
+    try {
+      await click('loadDiff')
+      await dialog.waitFor({state:'detached'})
+    } finally { page.off('request',track) }
+    assert.deepEqual(writes,['confirm'],'retry confirms the existing draft without a second initialization')
+    const content = await editor.innerText()
+    assert.ok(content.includes('handoff-verification-retry') && content.includes(addition.trim()))
+  }
 
   await openFromMenu()
   await verifyLogo(dialog.getByRole('heading', {name:t('handoff.menu'), exact:true}).locator('svg'))
@@ -254,8 +304,11 @@ export async function verifyHandoff({page, repo, t, seed, beginTask, command, sc
     await page.waitForFunction(() => document.querySelector('[data-composer-input][contenteditable=true]')?.innerText.trim() === '')
     await saved.click()
     await pick(goal)
-    await click('loadDiff')
-    await dialog.waitFor({state:'detached'})
+    if (mode === 'web') await verifyConfirmationRecovery(saved)
+    else {
+      await click('loadDiff')
+      await dialog.waitFor({state:'detached'})
+    }
     const content = await editor.innerText()
     for (const part of [command, goal, next, attempts, 'handoff-verification']) assert.ok(content.includes(part), part)
     await editor.press('Enter')

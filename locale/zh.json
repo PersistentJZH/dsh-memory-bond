@@ -75,6 +75,7 @@
     "error.handoff_generation_timeout": "等模型回复的时间有点长，可以稍后再试。",
     "error.handoff_model_unavailable": "这个会话暂时没有可用的模型。回到会话选好模型，就能再试。",
     "error.handoff_draft_busy": "输入框已有草稿或正在使用。请处理后重新载入。",
+    "error.handoff_draft_unconfirmed": "你的修改已保留在输入框。请核对代码位置，再次载入以确认交接；如果卡片内容已变化，请先移出旧卡文字。",
     "error.invalid_portable_resolution": "所选的冲突项已变化。请返回项目选择并重新预览。",
     "error.portable_relocation_conflict": "当前目标和原项目已有不同的记忆。请选择原绑定项目或人工核对目标。",
     "error.invalid_portable_project": "记忆包内的项目数据有误。",

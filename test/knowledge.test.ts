@@ -143,6 +143,21 @@ test('an experience proposal requires an original turn-local native Bash receipt
   }
 })
 
+test('a handoff-only user turn authorizes a fresh bash observation without supplying an authored quote', async t => {
+  const f = experience(t)
+  const input = '# Task handoff\n\nGoal: Verify packaging.\n\n<!-- dsh-memory-bond:handoff 84b71243-5920-491d-a557-b977b212a992 -->'
+  f.events[1].data.content![0].text = input
+  assert.deepEqual(f.memory.proposalSources(f.agent,f.agent,f.d,'1',f.generation).events, [])
+  await f.finish()
+  f.events[2].data.memoryGeneration = null
+  assert.throws(() => f.propose(), {code:'invalid_source'})
+  f.events[2].data.memoryGeneration = f.generation
+  const {proposalId} = f.propose()
+  const card = f.memory.store.proposal(f.d.id,f.agent.id,proposalId)!
+  assert.equal(card.source.origin,'tool')
+  assert.equal(card.source.toolResult?.command,'make verify')
+})
+
 test('assistant experience cannot provide evidence fields, copy secrets or reopen a rejected receipt', async t => {
   const f = experience(t)
   await f.finish(2)

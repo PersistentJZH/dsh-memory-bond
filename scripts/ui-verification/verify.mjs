@@ -2001,7 +2001,7 @@ try {
     await openExample(page)
     await setHostLanguage(page)
     if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1') {
-      await verifyHandoff({page, repo, t, screenshot, command:receiptCommand,
+      await verifyHandoff({page, mode, repo, t, screenshot, command:receiptCommand,
         beginTask:() => submitPrompt(page, handoffRequest, 'The comparison is still pending.'),
         holdSummary:hold => hold ? writeFileSync(join(temp, 'hold-handoff'), hold === 'fail' ? 'fail' : '') : rmSync(join(temp, 'hold-handoff'), {force:true}),
         async seed() {

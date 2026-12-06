@@ -1,4 +1,4 @@
-import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
+import { hasProtectedContent, isHandoffMessage, refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
 import { messageText, type HostEvent, type Session } from './host.ts'
 
 interface QuestionAnswer {
@@ -25,7 +25,8 @@ export function selectedAction(directive: string, label: string) {
   return directive + '\n' + label.replace(/\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/iu, '').trim()
 }
 
-interface QuestionForm { custom: QuestionAnswer[]; selected: SubmittedOption[]; refusedBy?: number }
+export interface SubmittedAnswer { question: string; selected: string[]; custom?: string }
+interface QuestionForm { custom: QuestionAnswer[]; selected: SubmittedOption[]; submitted: SubmittedAnswer[]; refusedBy?: number }
 
 /** Both reviewers use the same reference into the native form. Unrelated
  * options require an explicit null decision before saving a standing rule. */
@@ -46,9 +47,10 @@ export function resolveSelectedDirective(action: string, index: unknown, choices
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function eligiblePrompt(text: string) {
+function eligiblePrompt(text: string, allowHandoff = false) {
   // Unlabelled answers like "123456" cannot identify an OTP by themselves.
-  return !skipsAutomaticMemory(text) && !/\b(?:otp|pin|one[- ]time (?:code|password)|token)\b|令牌|密码/iu.test(text)
+  const excluded = allowHandoff && isHandoffMessage(text) ? hasProtectedContent(text) : skipsAutomaticMemory(text)
+  return !excluded && !/\b(?:otp|pin|one[- ]time (?:code|password)|token)\b|令牌|密码/iu.test(text)
 }
 
 /** Keep user-typed text and submitted option labels distinct. */
@@ -56,20 +58,21 @@ function submittedForm(args: unknown, result: unknown, userSeq: number, callSeq:
   if (!record(args) || !Array.isArray(args.questions) || !record(result) ||
       Object.keys(result).some(key => key !== 'answers') || !Array.isArray(result.answers) ||
       !args.questions.length || result.answers.length !== args.questions.length) return undefined
-  const questions = new Map<string, { text: string; eligible: boolean; options: unknown }>()
+  const questions = new Map<string, { text: string; eligible: boolean; options: unknown; multi: boolean }>()
   for (const field of args.questions) {
     if (!record(field) || typeof field.id !== 'string' || !field.id.trim() || questions.has(field.id) ||
         typeof field.question !== 'string' || !field.question.trim() ||
         (field.header !== undefined && typeof field.header !== 'string')) return undefined
     const fieldName = field.id.replace(/([a-z])([A-Z])/gu, '$1 $2').replace(/[_-]/gu, ' ')
     questions.set(field.id, {
-      text: field.question, options: field.options,
+      text: field.question, options: field.options, multi: field.multi_select === true,
       eligible: field.question.length <= 1024 && eligiblePrompt([fieldName, field.header, field.question].join(' ')),
     })
   }
   let offset = 0
   const answers: QuestionAnswer[] = []
   const selected: SubmittedOption[] = []
+  const submitted: SubmittedAnswer[] = []
   let refusedBy: number | undefined
   for (const [block, answer] of result.answers.entries()) {
     if (!record(answer) || typeof answer.id !== 'string' || !Array.isArray(answer.selected) ||
@@ -79,23 +82,28 @@ function submittedForm(args: unknown, result: unknown, userSeq: number, callSeq:
     const question = questions.get(answer.id)
     if (!question) return undefined
     questions.delete(answer.id)
-    if (typeof answer.custom !== 'string' || !answer.custom.trim()) {
-      const label = answer.selected.length === 1 ? answer.selected[0] : undefined
-      if (typeof label === 'string' && label.trim() && label.length <= 480 && Array.isArray(question.options) &&
-          question.options.filter(option => record(option) && option.label === label).length === 1) {
-        if (refusesAutomaticMemory(label)) refusedBy = userSeq
-        else if (question.eligible && !skipsAutomaticMemory(label))
-          selected.push({ userSeq, callSeq, resultSeq, questionId: answer.id, question: question.text, label })
-      }
-      continue
+    const custom = typeof answer.custom === 'string' && answer.custom.trim() ? answer.custom : undefined
+    const options = question.options
+    const labels: string[] = answer.selected
+    const valid = (question.multi || labels.length <= 1 && !(labels.length && custom)) &&
+      new Set(labels).size === labels.length && labels.every(label => label.trim() && label.length <= 480 &&
+        Array.isArray(options) && options.filter(option => record(option) && option.label === label).length === 1)
+    if (valid && labels.some(refusesAutomaticMemory)) refusedBy = userSeq
+    if (question.eligible && valid && (labels.length || custom) &&
+        !labels.some(skipsAutomaticMemory) && !(custom && skipsAutomaticMemory(custom))) {
+      submitted.push({ question: question.text, selected: labels, ...(custom && {custom}) })
+      // Long-term memory only attaches an unambiguous single choice to the original directive.
+      if (labels.length === 1 && !custom)
+        selected.push({ userSeq, callSeq, resultSeq, questionId: answer.id, question: question.text, label:labels[0] })
     }
+    if (!custom) continue
     // Offsets refer to the decoded custom answers joined by newlines, so escaped
     // characters and surrogate pairs have the same UTF-16 positions during rechecking.
-    if (question.eligible || refusesAutomaticMemory(answer.custom))
-      answers.push({ question: question.text, text: answer.custom, block, offset, userSeq })
-    offset += answer.custom.length + 1
+    if (question.eligible || refusesAutomaticMemory(custom))
+      answers.push({ question: question.text, text:custom, block, offset, userSeq })
+    offset += custom.length + 1
   }
-  return { custom: answers, selected, refusedBy }
+  return { custom: answers, selected, submitted, refusedBy }
 }
 
 /** Only a native submitted result can supply a custom answer or an option selection. */
@@ -109,7 +117,8 @@ export function questionAnswers(session: Session, published: HostEvent): Questio
 }
 
 /** Accepts a full session snapshot or a contiguous slice of its original event sequence. */
-export function verifiedQuestionForm(events: readonly HostEvent[], cut: number, published: HostEvent): QuestionForm | undefined {
+export function verifiedQuestionForm(events: readonly HostEvent[], cut: number, published: HostEvent,
+  handoffCheckout?: (cwd: string | undefined) => boolean): QuestionForm | undefined {
   if (published.type !== 'tool/result') return undefined
   const offset = events[0]?.seq ?? 0
   const at = (seq: number) => events[seq - offset]
@@ -139,10 +148,10 @@ export function verifiedQuestionForm(events: readonly HostEvent[], cut: number, 
       if (e.seq < event.seq) return undefined
       break
     }
-    if (e.seq <= event.seq && e.type === 'working-directory/change' && userSeq !== undefined) return undefined
+    if (e.seq <= event.seq && e.type === 'working-directory/change' && userSeq !== undefined && !handoffCheckout?.(e.data.cwd)) return undefined
     if (e.seq > callSeq && e.seq < event.seq && (e.type === 'step/start' || e.type === 'step/end')) return undefined
     if (e.seq < event.seq && e.type === 'user/message' && e.data.source?.kind === 'user') {
-      if ((e.surfaceOp && e.surfaceOp !== 'append') || !eligiblePrompt(messageText(e.data))) return undefined
+      if ((e.surfaceOp && e.surfaceOp !== 'append') || !eligiblePrompt(messageText(e.data), !!handoffCheckout)) return undefined
       if (e.seq < callSeq) userSeq = e.seq
     }
     if (e.data.turn !== turn || e.data.step !== step) continue

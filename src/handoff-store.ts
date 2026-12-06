@@ -87,17 +87,11 @@ export class HandoffStore {
     if (!inserted.changes) throw new StoreError('not_found')
   }
   received(domain: string, session: string, stream: string, seq: number, text: string) {
-    // Extra instructions after the intact handoff block are allowed. An edited or discarded
-    // card must never produce a receipt for the original snapshot.
-    const rows = this.db.prepare(`SELECT h.id,h.source,json_extract(h.card,'$.notes.goal') AS goal,i.agreements,
-      i.chars,i.digest FROM handoff_card_inputs i JOIN handoff_cards h USING(domain,id)
-      WHERE i.domain=? AND i.session=? AND i.stream=? AND i.first_seq<=? AND i.chars<=? ORDER BY i.first_seq DESC`)
-      .iterate(domain, session, stream, seq, text.length)
-    for (const row of rows) {
-      const length = Number(row.chars)
-      if (text.length > length && !/\s/u.test(text[length])) continue
-      if (row.digest === hash(text.slice(0, length))) return {id: String(row.id), source: String(row.source),
-        goal: String(row.goal), agreements: JSON.parse(String(row.agreements)) as Ref[]}
-    }
+    const row = this.db.prepare(`SELECT h.id,h.source,json_extract(h.card,'$.notes.goal') AS goal,i.agreements
+      FROM handoff_card_inputs i JOIN handoff_cards h USING(domain,id)
+      WHERE i.domain=? AND i.session=? AND i.stream=? AND i.first_seq<=? AND i.chars=? AND i.digest=?
+      ORDER BY i.first_seq DESC LIMIT 1`).get(domain, session, stream, seq, text.length, hash(text))
+    if (row) return {id:String(row.id), source:String(row.source), goal:String(row.goal),
+      agreements:JSON.parse(String(row.agreements)) as Ref[]}
   }
 }
