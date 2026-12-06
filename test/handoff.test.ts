@@ -76,11 +76,16 @@ test('a draft uses observed commands across local turns, excludes other projects
   await f.call('save',origin.agent,input)
   await f.call('save',origin.agent,input)
   const list = await f.call('list',target.agent)
-  assert.deepEqual(list.cards?.map(row => ({...row})),[{id:draft.id,source:'origin',goal:'Check the exports'}])
+  assert.deepEqual(list.cards?.map(({saved, ...row}) => row), [{
+    id:draft.id, source:'origin', goal:'Check the exports', next:draft.notes.next, branch:'main',
+  }])
+  assert.ok(list.cards![0].saved > 0)
+  assert.deepEqual(await f.call('list',target.agent,{countOnly:true}),{count:1})
   assert.deepEqual(await f.call('list',foreign.agent),{cards:[]})
   await assert.rejects(f.call('read',foreign.agent,input),{code:'not_found'})
   f.access.blocked=origin.agent.id
   assert.deepEqual(await f.call('list',target.agent),{cards:[]})
+  assert.deepEqual(await f.call('list',target.agent,{countOnly:true}),{count:0})
   await assert.rejects(f.call('read',target.agent,input),{code:'unavailable'})
   f.access.blocked='';f.access.readOnly=true
   await assert.rejects(f.call('archive',target.agent,input),{code:'read_only'})
@@ -103,6 +108,44 @@ test('a draft uses observed commands across local turns, excludes other projects
   await f.call('archive',target.agent,input)
   await f.call('archive',target.agent,input)
   assert.deepEqual(await f.call('list',target.agent),{cards:[]})
+})
+
+test('an interrupted operation is disclosed as a command record and a draft can be copied without saving', async t => {
+  const f = fixture(t), source = f.session('source'), receiver = f.session('receiver')
+  source.turn(1, 'A personal introduction.', 'Welcome.')
+  const empty = await f.call('draft', source.agent)
+  assert.equal(empty.notes?.goal, '')
+  source.append('turn/start', {turn:2})
+  function record(command: string, output: string, isError: boolean) {
+    const callId = 'call-' + source.events.length
+    const seq = source.append('tool/call', {name:'bash', turn:2, step:1, callId, arguments:JSON.stringify({command})})
+    source.append('tool/result', {turn:2, step:1, message:{role:'tool', source:{kind:'tool',callId},
+      toolCallId:callId, isError, content:[{type:'text',text:output}]}}, {surfaceOp:'append',sourceEventSeqs:[seq]})
+  }
+  record('npm test', 'Assertion failed. Expected the following log line:\nError: tool call aborted', true)
+  record('echo diagnostic', 'Error: tool call aborted', false)
+  record('git push origin main', 'Error: tool call aborted', true)
+  source.append('turn/end', {turn:2})
+  const draft = await f.call('draft', source.agent)
+  assert.deepEqual(draft.checks?.map(check => check.outcome), ['interrupted', 'returned', 'failed'])
+  assert.equal(draft.checkSeq, draft.checks![0].seq)
+  const payload = {id:draft.id, basis:draft.basis, checkSeq:draft.checkSeq, agreements:[],
+    notes:{goal:'Publish the fix', next:'Check the remote ref first', blocker:'', attempts:''}}
+  f.access.readOnly = true
+  const preview = await f.call('preview', source.agent, payload)
+  assert.match(preview.text!, /Recorded command: git push origin main/)
+  assert.match(preview.text!, /Command output \(interrupted\)/)
+  assert.doesNotMatch(preview.text!, /Last verification/)
+  const without = await f.call('preview', source.agent, {...payload, checkSeq:null})
+  assert.doesNotMatch(without.text!, /git push/)
+  assert.deepEqual(await f.call('list', receiver.agent, {countOnly:true}), {count:0})
+  await assert.rejects(f.call('save', source.agent, payload), {code:'read_only'})
+  await assert.rejects(f.call('preview', source.agent, {...payload, basis:'stale'}), {code:'handoff_changed'})
+  f.access.readOnly = false
+  await f.call('save', source.agent, payload)
+  const saved = await f.call('read', receiver.agent, {id:payload.id, language:'zh'})
+  assert.match(saved.text!, /命令输出（已中止）/)
+  assert.equal(saved.card?.check?.outcome, 'interrupted')
 })
 
 test('the turn receipt follows the submitted card and its exact session instead of draft preparation', async t => {

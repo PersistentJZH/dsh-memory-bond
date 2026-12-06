@@ -74,9 +74,9 @@ Suppose you tell your assistant, “For this project, lead release notes with us
 
 ## Hand off an unfinished task
 
-Open **… → Hand off current task** in a project session. Review the goal, attempts, blocker and next step. Select a command and its recorded output, and optionally attach a project agreement delivered in an earlier turn. Saving keeps the card in this project's local profile. **Copy handoff card** gives you Markdown you can paste into a message or another chat.
+Open **… → Hand off current task** in a project session to see the goal and next step. Choose **Edit details** to revise the draft, add a blocker or record previous attempts. Expand **Command record** to choose or omit a recorded command and its output. You can also select project agreements delivered in earlier turns. Browse **Saved** or close the dialog to consult the current conversation. Reopen it to pick up your edits while the session evidence and checkout still match.
 
-Choose **Continue in a new session**, or **Continue a saved task** in an empty session in the same project. Compare the branch and commit, load the card into the composer, then send it. The receiving turn's memory receipt identifies an intact card submitted this way. **Complete and archive** removes it from the active list.
+Choose **Copy handoff card** to share a draft as Markdown, **Save only** to keep it locally for later, or **Save & continue in a new session** to put it in a fresh project session's composer. Review a changed branch or commit before loading the card, then send it when ready. The receiving turn's memory receipt identifies the intact card you sent. **Complete and archive** removes it from the active list.
 
 ## Manage memories
 

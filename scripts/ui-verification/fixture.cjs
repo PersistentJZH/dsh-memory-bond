@@ -54,6 +54,9 @@ exports.apply = (ctx, config) => {
     async resolveModel(provider, id) { return { provider, id, name: id } }
     async *stream(req) {
       if (req.messages[0]?.source?.kind === 'project-memory-handoff') {
+        const deadline = Date.now() + 10_000
+        while (spec.handoffHold && existsSync(spec.handoffHold) && Date.now() < deadline)
+          await new Promise(resolve => setTimeout(resolve, 40))
         const evidence = JSON.parse(req.messages[0].content[0].text)
         const notes = { goal:'Review the export check', attempts:'', blocker:'', next:'Inspect both test cases.' }
         if (evidence.checks.some(c => c.command === spec.receiptCommand) &&
@@ -154,7 +157,7 @@ exports.apply = (ctx, config) => {
         }
         let text = 'UI fixture completed.'
         if (/^# (Task handoff|任务交接)\n/.test(message ?? '') && message.includes(spec.receiptCommand) &&
-            message.includes('Compare temporary directory cleanup.') &&
+            (message.includes('Compare temporary directory cleanup.') || message.includes('核对临时目录的清理顺序')) &&
             req.messages.filter(m => m.source?.kind === 'user').length === 1) text = 'Resumed from verified handoff.'
         if (releaseNotes && message === releaseNotes.quote) text = releaseNotes.savedReply
         if (releaseNotes && message === releaseNotes.recallPrompt) {

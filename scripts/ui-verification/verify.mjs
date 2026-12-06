@@ -1917,7 +1917,7 @@ try {
   copyFileSync(join(root, 'scripts/ui-verification/fixture.cjs'), fixture)
   copyFileSync(join(root, 'test/scripted-memory-review.cjs'),join(temp,'scripted-memory-review.cjs'))
   writeFileSync(spec, JSON.stringify({ repo, secondRepo, otherWorkspace, runtime: join(resources, 'app.asar/dsh'), sideTrace:join(temp,'side-model.jsonl'), items, marker, guidanceEvidence, release, docsRule, projectCode, reviseCode, reviseDocs, nameMessage, displayName, recallMessage, preferenceMessage, birthday, onceOnly, duplicateFacts, consolidationTrace,
-    importPrompt, receiptSeed, receiptHint, receiptRun, receiptCommand, settingsDemo,
+    importPrompt, receiptSeed, receiptHint, receiptRun, receiptCommand, settingsDemo, handoffHold:join(temp, 'hold-handoff'),
     heldItem: { user_quote:'以后在这个仓库里，design review 后请记录未决问题', when:'design review', action:'记录未决问题',
       exceptions:'', paths:[], conflicts_with_repo_guidance:false } }))
   const overlay = [
@@ -2000,14 +2000,16 @@ try {
     await openExample(page)
     await setHostLanguage(page)
     if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1') {
-      await verifyHandoff({page, repo, t, screenshot, command:receiptCommand, async seed() {
+      await verifyHandoff({page, repo, t, screenshot, command:receiptCommand,
+        holdSummary:hold => hold ? writeFileSync(join(temp, 'hold-handoff'), '') : rmSync(join(temp, 'hold-handoff'), {force:true}),
+        async seed() {
         await promptInNewSession(page, receiptSeed, 'UI fixture completed.')
         const entry = await openSavedEntry(page, 'receiptprobe')
         const ref = (await entry.getAttribute('data-memory-saved-entry')) + '@1'
         await promptInNewSession(page, receiptHint, 'Checked the index.')
         await submitPrompt(page, receiptRun, 'Verified ' + ref)
       }})
-      console.log('Verified session handoff menu, confirmed card, copy, source, new session, checkout drift, input receipt and archive in ' + mode)
+      console.log('Verified editable handoff preview, copy without saving, saved-card navigation, direct continuation, drift, receipt and archive in ' + mode)
     } else if (backupOnly) {
       await verifyBackupSettings(page)
       console.log('Verified snapshot history, modal actions, schedules, encrypted export and multi-project import in ' + mode)

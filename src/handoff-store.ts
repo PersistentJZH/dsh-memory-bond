@@ -46,8 +46,16 @@ export class HandoffStore {
     }
   }
   list(domain: string) {
-    return this.db.prepare(`SELECT id,source,json_extract(card,'$.notes.goal') AS goal FROM task_handoffs
-      WHERE domain=? AND archived=0 ORDER BY saved DESC,id`).all(domain) as {id: string; source: string; goal: string}[]
+    return this.db.prepare(`SELECT id,source,saved,json_extract(card,'$.notes.goal') AS goal,
+      json_extract(card,'$.notes.next') AS next,json_extract(card,'$.position.branch') AS branch
+      FROM task_handoffs WHERE domain=? AND archived=0 ORDER BY saved DESC,id`)
+      .all(domain) as {id: string; source: string; saved: number; goal: string; next: string; branch: string | null}[]
+  }
+  count(domain: string, allows: (session: string) => boolean) {
+    const rows = this.db.prepare('SELECT source,count(*) AS n FROM task_handoffs WHERE domain=? AND archived=0 GROUP BY source')
+    let total = 0
+    for (const row of rows.iterate(domain)) if (allows(String(row.source))) total += Number(row.n)
+    return total
   }
   read(domain: string, id: string, includeArchived = false) {
     const row = this.db.prepare('SELECT card FROM task_handoffs WHERE domain=? AND id=? AND (archived=0 OR ?=1)').get(domain, id, Number(includeArchived))
