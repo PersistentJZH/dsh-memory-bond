@@ -2001,7 +2001,7 @@ try {
     await setHostLanguage(page)
     if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1') {
       await verifyHandoff({page, repo, t, screenshot, command:receiptCommand,
-        holdSummary:hold => hold ? writeFileSync(join(temp, 'hold-handoff'), '') : rmSync(join(temp, 'hold-handoff'), {force:true}),
+        holdSummary:hold => hold ? writeFileSync(join(temp, 'hold-handoff'), hold === 'fail' ? 'fail' : '') : rmSync(join(temp, 'hold-handoff'), {force:true}),
         async seed() {
         await promptInNewSession(page, receiptSeed, 'UI fixture completed.')
         const entry = await openSavedEntry(page, 'receiptprobe')

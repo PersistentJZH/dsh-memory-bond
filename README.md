@@ -74,7 +74,9 @@ Suppose you tell your assistant, “For this project, lead release notes with us
 
 ## Hand off an unfinished task
 
-Open **… → Hand off current task** in a project session to see the goal and next step. Choose **Edit details** to revise the draft, add a blocker or record previous attempts. Expand **Command record** to choose or omit a recorded command and its output. You can also select project agreements delivered in earlier turns. Browse **Saved** or close the dialog to consult the current conversation. Reopen it to pick up your edits while the session evidence and checkout still match.
+Choose **… → Hand off current task** in a project session. The session’s model generates the card from user requests, assistant replies and recorded commands. Completed tasks include work already done. When the conversation has no pending action, the card shows **No follow-up was identified**. Use the generated card directly or choose **Edit details** to adjust it. If generation fails, choose **Generate again**.
+
+Expand **Command record** to choose or omit a command and its output. You can also select project agreements delivered in earlier turns. Browse **Saved** or close the dialog to consult the current conversation. Reopen it to pick up your review while the session evidence and checkout still match.
 
 Choose **Copy handoff card** to share a draft as Markdown, **Save only** to keep it locally for later, or **Save & continue in a new session** to put it in a fresh project session's composer. Review a changed branch or commit before loading the card, then send it when ready. The receiving turn's memory receipt identifies the intact card you sent. **Complete and archive** removes it from the active list.
 

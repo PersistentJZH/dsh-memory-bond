@@ -8,7 +8,7 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
   const next = zh ? '核对临时目录的清理顺序，再运行导出用例，确认写入失败时也会回收临时文件。' : 'Compare temporary directory cleanup.'
   const attempts = zh ? '调整等待时间后仍能复现。已排除超时，接手时可以直接检查清理函数。' : 'Increasing the timeout did not help.'
   const blocker = zh ? '写入失败时偶尔会留下空目录，触发条件还需要确认。' : 'A failed write occasionally leaves an empty directory.'
-  const secondGoal = zh ? '检查失败路径上的重试次数' : 'Inspect retry counts on the failure path'
+  const secondGoal = zh ? '核对两轮会话中的导出检查' : 'Review the export checks across both turns'
   const chat = page.locator('[data-conversation-session]').first()
   const source = await chat.getAttribute('data-conversation-session')
   const dialog = page.getByRole('dialog', {name:t('handoff.menu')})
@@ -28,16 +28,17 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
   await entry.waitFor()
   await screenshot(page, 'handoff-menu')
   await entry.click()
-  await dialog.getByRole('heading', {name:'Verified across two turns'}).waitFor()
+  await dialog.getByRole('heading', {name:secondGoal}).waitFor()
   assert.ok(await dialog.evaluate(el => el.matches(':modal')))
   assert.equal(await dialog.getByRole('textbox').count(), 0, 'opens as a readable brief')
+  await dialog.getByText(t('handoff.noNext'), {exact:true}).waitFor()
+  assert.ok(await dialog.locator('.bh-next').evaluate(el => {
+    const css = getComputedStyle(el)
+    return css.borderLeftWidth === '0px' && css.backgroundColor === 'rgba(0, 0, 0, 0)' && !el.querySelector('svg')
+  }), 'next step uses the host text layout')
 
   await click('edit')
   await field('goal').fill(goal)
-  await field('next').fill('')
-  await click('save')
-  await dialog.getByRole('alert').filter({hasText:t('error.handoff_notes_required')}).waitFor()
-  assert.equal(await field('next').getAttribute('aria-invalid'), 'true')
   await field('next').fill(next)
   await click('addAttempts')
   await field('attempts').fill(attempts.repeat(5))
@@ -100,18 +101,24 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
   assert.equal(await dialog.getByLabel(t('handoff.copyManual')).inputValue(), exported)
   await click('close')
 
-  // Start a second draft while the summarizer is paused, then take over editing.
-  holdSummary(true)
+  // The user can retry and browse saved cards during generation, then continue without editing.
+  holdSummary('fail')
   try {
     await openFromMenu()
+    await dialog.getByText(t('error.handoff_generation_failed'), {exact:true}).waitFor()
+    assert.equal(await dialog.getByRole('textbox').count(), 0)
+    holdSummary(true)
+    await click('retry')
     await dialog.getByText(t('handoff.suggesting'), {exact:true}).waitFor()
+    assert.equal(await dialog.getByRole('button', {name:t('handoff.edit'), exact:true}).count(), 0)
+    assert.equal(await dialog.locator('footer').count(), 0)
     await click('library')
     await dialog.getByRole('button', {name:goal, exact:true}).waitFor()
     await click('current')
-    await click('edit')
-    await field('goal').fill(secondGoal)
-    await field('next').fill(zh ? '检查重试计数是否在写入失败后重置。' : 'Check the retry counter.')
+    await dialog.getByText(t('handoff.suggesting'), {exact:true}).waitFor()
   } finally { holdSummary(false) }
+  await dialog.getByRole('heading', {name:secondGoal}).waitFor()
+  await dialog.getByText(t('handoff.noNext'), {exact:true}).waitFor()
   await click('continue')
   await page.waitForFunction(({source, secondGoal}) =>
     document.querySelector('[data-conversation-session]')?.dataset.conversationSession !== source &&

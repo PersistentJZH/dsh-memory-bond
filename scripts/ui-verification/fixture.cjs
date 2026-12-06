@@ -55,12 +55,16 @@ exports.apply = (ctx, config) => {
     async *stream(req) {
       if (req.messages[0]?.source?.kind === 'project-memory-handoff') {
         const deadline = Date.now() + 10_000
+        if (spec.handoffHold && existsSync(spec.handoffHold) && readFileSync(spec.handoffHold, 'utf8') === 'fail')
+          throw Error('The fixture model is unavailable')
         while (spec.handoffHold && existsSync(spec.handoffHold) && Date.now() < deadline)
           await new Promise(resolve => setTimeout(resolve, 40))
         const evidence = JSON.parse(req.messages[0].content[0].text)
-        const notes = { goal:'Review the export check', attempts:'', blocker:'', next:'Inspect both test cases.' }
+        const zh = evidence.language === 'zh'
+        const notes = {status:'task', goal:zh ? '核对导出检查记录' : 'Review the export check', attempts:'', blocker:'', next:''}
         if (evidence.checks.some(c => c.command === spec.receiptCommand) &&
-            evidence.excerpts.some(e => e.text === spec.receiptHint)) notes.goal = 'Verified across two turns'
+            evidence.excerpts.some(e => e.text === spec.receiptHint))
+          notes.goal = zh ? '核对两轮会话中的导出检查' : 'Review the export checks across both turns'
         yield { type:'block-start', blockType:'text', index:0 }
         yield { type:'block-end', index:0, block:{type:'text', text:JSON.stringify(notes)} }
         yield { type:'finish', reason:{kind:'stop'} }

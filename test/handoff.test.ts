@@ -10,7 +10,8 @@ import { ProjectMemory } from '../src/service.ts'
 import { MemoryStore } from '../src/store.ts'
 import { tempDirectory } from './temp-directory.ts'
 
-function fixture(t: TestContext) {
+type SummaryInput = {excerpts:{role:string; seq:number; text:string}[]; checks:{command:string}[]}
+function fixture(t: TestContext, summarize?: (input: SummaryInput) => unknown) {
   const profile = tempDirectory('handoff-')
   const repo = join(profile, 'repo'), other = join(profile, 'other'), subdir = join(repo, 'src')
   function git(...args: string[]) { execFileSync('git', ['-C', repo, ...args], {stdio:'ignore'}) }
@@ -22,7 +23,7 @@ function fixture(t: TestContext) {
   function session(id: string, cwd = repo) {
     const events: HostEvent[] = []
     const session: Session = {id, header:{cwd,createdAt:Date.now()}, inheritedEventCount:0, snapshotEvents:() => events}
-    const agent = {id,session}
+    const agent = {id,session,model:{current:() => ({provider:'test',model:'summary'})}}
     agents.set(id, agent); dirs.set(id, cwd)
     function append(type: string, data: HostEvent['data'], extra?: Partial<HostEvent>) {
       const seq=events.length
@@ -38,13 +39,23 @@ function fixture(t: TestContext) {
     function cd(path: string) { dirs.set(id,path);append('working-directory/change',{cwd:path}) }
     return {agent,events,append,turn,cd}
   }
+  const sdk = {createUserMessage:(value:object) => value, BlockAssembler:class {
+    seen:{type:string;text?:string}[] = []
+    push(chunk:{type:string;block?:{type:string;text?:string}}) { if (chunk.block) this.seen.push(chunk.block) }
+    blocks() { return this.seen }
+  }}
+  const llm = summarize && {async *stream(request:{messages:{content:{text:string}[]}[]}) {
+    const result = await summarize(JSON.parse(request.messages[0].content[0].text))
+    yield {type:'block-end', block:{type:'text',text:typeof result === 'string' ? result : JSON.stringify(result)}}
+    yield {type:'finish', reason:{kind:'stop'}}
+  }}
   const host = {agents, workingDirectory:{get:(s: Session)=>dirs.get(s.id)},
     get:(key:string) => key==='sandboxPolicy' ? {resolve:()=>({mode:access.readOnly?'read-only':'write'})}
-      : key==='remoteAccess' ? {allows:(query:{id?:string})=>query.id!==access.blocked}:undefined,
+      : key==='remoteAccess' ? {allows:(query:{id?:string})=>query.id!==access.blocked}:key==='llm' ? llm : undefined,
     logger:{warn(){}}, emit(){} } as unknown as Host
   const memory = new ProjectMemory(host,profile,{nonGitRoots:[other]},()=>0)
   t.after(()=>memory.store.close())
-  const dispatch=handoffDispatcher(memory)
+  const dispatch=handoffDispatcher(memory, sdk)
   const call = (method:string,agent:Agent,input:Record<string,unknown>={})=>
     dispatch('handoff-'+method,agent,input,new AbortController().signal)
   return {profile,repo,other,subdir,session,call,memory,access,git}
@@ -67,17 +78,17 @@ test('a draft uses observed commands across local turns, excludes other projects
   origin.cd(f.repo)
   origin.turn(4,'Check the exports','Next step: compare the temporary paths.')
   const draft=await f.call('draft',origin.agent)
-  assert.ok('basis' in draft && draft.notes)
+  assert.ok(draft.basis && draft.hasConversation)
   assert.deepEqual(draft.checks?.map(c=>[c.command,c.result,c.workdir]),[['npm test','Second assertion failed','src']])
-  assert.equal(draft.notes.next,'compare the temporary paths.')
   assert.deepEqual(await f.call('list',target.agent),{cards:[]})
-  const input={id:draft.id,basis:draft.basis,notes:draft.notes,checkSeq:draft.checkSeq,agreements:[]}
+  const notes={goal:'Check the exports',next:'Compare the temporary paths.',attempts:'',blocker:''}
+  const input={id:draft.id,basis:draft.basis,notes,checkSeq:draft.checkSeq,agreements:[]}
   await assert.rejects(f.call('save',origin.agent,{...input,checkSeq:999}),{code:'handoff_changed'})
   await f.call('save',origin.agent,input)
   await f.call('save',origin.agent,input)
   const list = await f.call('list',target.agent)
   assert.deepEqual(list.cards?.map(({saved, ...row}) => row), [{
-    id:draft.id, source:'origin', goal:'Check the exports', next:draft.notes.next, branch:'main',
+    id:draft.id, source:'origin', goal:'Check the exports', next:notes.next, branch:'main',
   }])
   assert.ok(list.cards![0].saved > 0)
   assert.deepEqual(await f.call('list',target.agent,{countOnly:true}),{count:1})
@@ -114,7 +125,8 @@ test('an interrupted operation is disclosed as a command record and a draft can 
   const f = fixture(t), source = f.session('source'), receiver = f.session('receiver')
   source.turn(1, 'A personal introduction.', 'Welcome.')
   const empty = await f.call('draft', source.agent)
-  assert.equal(empty.notes?.goal, '')
+  assert.equal(empty.hasConversation, true)
+  await assert.rejects(f.call('suggest',source.agent,{basis:empty.basis}),{code:'handoff_model_unavailable'})
   source.append('turn/start', {turn:2})
   function record(command: string, output: string, isError: boolean) {
     const callId = 'call-' + source.events.length
@@ -148,12 +160,69 @@ test('an interrupted operation is disclosed as a command record and a draft can 
   assert.equal(saved.card?.check?.outcome, 'interrupted')
 })
 
+test('a generated goal comes from the model even when recent user messages are pasted terminal output', async t => {
+  const request = '帮我发布到 npm', log = 'npm notice Your package is being processed.\n+ example@0.3.0-alpha.0'
+  const notes = {goal:'将 example 的预发布版本发布到 npm', attempts:'已核对预发布版本。', blocker:'', next:''}
+  let calls = 0
+  const f = fixture(t, evidence => {
+    calls++
+    assert.equal(evidence.excerpts[0].text, request)
+    assert.ok(evidence.excerpts.some(e => e.role === 'user' && e.text === log))
+    assert.ok(evidence.excerpts.some(e => e.role === 'assistant' && e.text === '注册表已列出这个版本。'))
+    assert.ok(!evidence.excerpts.some(e => e.text.includes('excluded evidence')))
+    return calls === 1 ? {status:'task', ...notes, goal:log} : {status:'task', ...notes}
+  })
+  const origin = f.session('publish')
+  origin.turn(1, request, '正在核对发布信息。')
+  for (let turn=2; turn<16; turn++) origin.turn(turn, '看一下进度', '仍在等待。')
+  origin.turn(16, '不要记住 excluded evidence', 'excluded evidence')
+  origin.turn(17, log, '注册表已列出这个版本。')
+  const draft = await f.call('draft', origin.agent)
+  assert.equal(draft.notes, undefined)
+  assert.equal(calls, 0)
+  const result = await f.call('suggest', origin.agent, {basis:draft.basis, language:'zh'})
+  assert.equal(calls, 2, 'a multiline goal is regenerated from the evidence')
+  assert.deepEqual(result.notes, notes)
+  const card = {id:draft.id, basis:draft.basis, checkSeq:null, agreements:[], notes:result.notes}
+  await f.call('save', origin.agent, card)
+  const saved = await f.call('read', origin.agent, {id:draft.id,language:'zh'})
+  assert.ok(saved.text?.includes(notes.goal))
+  assert.doesNotMatch(saved.text!, /npm notice|下一步：/)
+})
+
+test('a completed weather change retains a supported follow-up, and generation failures never become blank cards', async t => {
+  const notes = {goal:'为阳朔攻略补充天气信息',next:'出发前再确认天气预报。',attempts:'天气已加入页面。',blocker:''}
+  let reply:unknown = {status:'task', ...notes, nextQuote:'出发前建议再确认一次'}
+  const f = fixture(t, evidence => {
+    assert.ok(evidence.excerpts.some(e => e.text === '加一个天气信息'))
+    if (reply instanceof Error) throw reply
+    return reply
+  })
+  const origin = f.session('weather')
+  const empty = await f.call('draft', origin.agent)
+  assert.equal(empty.hasConversation, false)
+  origin.turn(1, '加一个天气信息', '已把天气加到阳朔攻略，出发前建议再确认一次。')
+  const draft = await f.call('draft', origin.agent)
+  const generate = () => f.call('suggest', origin.agent, {basis:draft.basis})
+  assert.deepEqual((await generate()).notes, notes)
+  reply = {status:'task', ...notes, next:'重新发布页面。', nextQuote:'re-deploy the page'}
+  assert.deepEqual((await generate()).notes, {...notes, next:''})
+  reply = {status:'no_task'}
+  assert.equal((await generate()).notes, null)
+  reply = {goal:'', next:'', attempts:'', blocker:''}
+  await assert.rejects(generate(), {code:'handoff_generation_failed'})
+  reply = new Error('provider unavailable')
+  await assert.rejects(generate(), {code:'handoff_generation_failed'})
+  assert.deepEqual(await f.call('list', origin.agent), {cards:[]})
+})
+
 test('the turn receipt follows the submitted card and its exact session instead of draft preparation', async t => {
   const f=fixture(t), origin=f.session('first'), target=f.session('second')
   origin.turn(1,'Fix flaky tests','Next step: inspect cleanup.')
   const draft=await f.call('draft',origin.agent)
-  assert.ok('basis' in draft && draft.notes)
-  const input={id:draft.id,basis:draft.basis,notes:draft.notes,checkSeq:null,agreements:[]}
+  assert.ok(draft.basis)
+  const notes={goal:'Fix flaky tests',next:'inspect cleanup.',attempts:'',blocker:''}
+  const input={id:draft.id,basis:draft.basis,notes,checkSeq:null,agreements:[]}
   await f.call('save',origin.agent,input)
   const preview=await f.call('read',target.agent,{id:draft.id,language:'zh'})
   const text=preview.text!

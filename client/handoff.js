@@ -16,9 +16,9 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
   }
   function cardsChanged() { version++; open(opened) }
   const close = () => open(null)
-  function button(key, onClick, {variant = 'quiet', glyph, after, className = '', ...props} = {}) {
+  function button(key, onClick, {variant = 'quiet', glyph, className = '', ...props} = {}) {
     return h('button', {type:'button', onClick, className:'bh-btn bh-' + variant + ' ' + className, ...props},
-      glyph && icon(glyph, 15), word(key), after && icon(after, 15))
+      glyph && icon(glyph, 15), word(key))
   }
   function shortPosition(position) {
     return [position.branch, position.commit?.slice(0, 12)].filter(Boolean).join(' @ ') || word('noCommit')
@@ -81,7 +81,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     return h('dialog', {ref:el, className:'bond-handoff-dialog', 'aria-label':word('menu'),
       onCancel:event => { event.preventDefault(); close() }},
       h('header', {className:'bh-header'},
-        h('span', {className:'bh-symbol'}, icon('handoff', 20)), h('h2', null, word('menu')),
+        h('h2', null, word('menu')),
         h('button', {type:'button', className:'bh-btn bh-close', 'aria-label':word('close'), onClick:close}, icon('close', 18))),
       context?.projectKey ? h(Workspace, {key:JSON.stringify([context.projectKey, context.cwd, context.root, request.page, request.id]),
         context, controller, request, draftCache}) : h('p', {className:'bh-status', role:'status'}, current.error ||
@@ -99,46 +99,41 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         h('span', {className:'bh-chevron'}, icon('chevron', 13)))),
       h('div', {className:'bh-disclosure-content'}, children))
   }
-  function NoteField({name, value, onChange, focus, invalid}) {
+  function NoteField({name, value, onChange, focus, generatedGoal}) {
     const id = React.useId()
     const field = useRef(null)
     useEffect(() => { if (focus) field.current?.focus() }, [focus])
-    const placeholder = name === 'goal' || name === 'next' ? word(name + 'Placeholder') : ''
+    const placeholder = name === 'goal' ? generatedGoal : name === 'next' ? word('noNext') : ''
     return h('div', null, h('label', {className:'bh-label', htmlFor:id}, word(name)),
       h('div', {className:'bh-grow'},
         h('span', {'aria-hidden':true, className:'bh-measure'}, (value || placeholder) + '\u200b'),
         h('textarea', {id, ref:field, value, rows:1, maxLength:2048, placeholder,
-          required:name === 'goal' || name === 'next', 'aria-invalid':invalid || undefined,
           'data-handoff-field':name, onChange:event => onChange(name, event.target.value)})))
   }
-  function NotesEditor({notes, onChange, focus, missing, finish}) {
+  function NotesEditor({notes, generatedGoal, onChange, focus, finish}) {
     const [optional, setOptional] = useState(() => ['attempts','blocker'].filter(name => notes[name]))
     const [focusField, setFocusField] = useState(focus)
-    useEffect(() => { setFocusField(focus) }, [focus, missing])
     const hidden = ['attempts','blocker'].filter(name => !optional.includes(name))
     return h('div', {className:'bh-stack'},
       h('div', {className:'bh-titlerow'}, h('span', {className:'bh-kicker'}, word('edit')),
         button('preview', finish, {glyph:'eye'})),
       ...['goal','next',...optional].map(name => h(NoteField, {key:name, name, value:notes[name], onChange,
-        focus:name === focusField, invalid:missing === name})),
-      missing && h('p', {className:'bh-muted', role:'alert'}, t('error.handoff_notes_required')),
+        focus:name === focusField, generatedGoal})),
       hidden.length > 0 && h('div', {className:'bh-inline-actions'}, hidden.map(name =>
         button(name === 'attempts' ? 'addAttempts' : 'addBlocker', () => {
           setFocusField(name); setOptional([...optional, name])
         }, {key:name, variant:'secondary'}))))
   }
-  function Brief({notes, position, edit, suggesting}) {
+  function Brief({notes, position, edit}) {
     return h(Fragment, null,
       h('section', null,
         h('div', {className:'bh-titlerow'}, h('span', {className:'bh-kicker'}, word('goal')),
-          h('div', {className:'bh-row'},
-            suggesting && h('span', {className:'bh-muted', role:'status'}, word('suggesting')),
-            edit && button('edit', () => edit('goal'), {glyph:'edit'}))),
-        notes.goal ? h('h3', {className:'bh-goal'}, notes.goal) : button('addGoal', () => edit('goal'), {variant:'link'}),
+          edit && button('edit', () => edit('goal'), {glyph:'edit'})),
+        h('h3', {className:'bh-goal'}, notes.goal),
         h(Position, {position})),
       h('section', {className:'bh-next'},
-        h('div', {className:'bh-kicker'}, icon('forward', 14), word('next')),
-        notes.next ? h('p', {className:'bh-prose'}, notes.next) : button('addNext', () => edit('next'), {variant:'link'})),
+        h('div', {className:'bh-kicker'}, word('next')),
+        h('p', {className:notes.next ? 'bh-prose' : 'bh-muted'}, notes.next || word('noNext'))),
       notes.blocker && h('div', {className:'bh-blocker'}, h('span', {className:'bh-kicker'}, word('blocker')),
         h('p', {className:'bh-prose'}, notes.blocker)))
   }
@@ -168,7 +163,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         'aria-label':word('search'), onChange:event => setQuery(event.target.value)}),
       rows.length ? h('div', {className:'bh-list'}, rows.map(card =>
         h('button', {key:card.id, type:'button', onClick:() => pick(card.id), 'aria-label':card.goal},
-          h('strong', null, card.goal), h('span', {className:'bh-muted bh-excerpt'}, card.next),
+          h('strong', null, card.goal), h('span', {className:'bh-muted bh-excerpt'}, card.next || word('noNext')),
           h('small', {className:'bh-muted'}, [card.branch, date.format(card.saved)].filter(Boolean).join(' · ')),
           icon('chevron', 15)))) : h('p', {className:'bh-muted'}, word(cards.length ? 'noMatches' : 'empty')))
   }
@@ -178,16 +173,14 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     const [location, setLocation] = useState(request)
     const [draft, setDraft] = useState(null), [detail, setDetail] = useState(null)
     const [cards, setCards] = useState(null), [query, setQuery] = useState('')
-    const [editField, setEditField] = useState(null), [suggesting, setSuggesting] = useState(false)
-    const [missing, setMissing] = useState(null)
+    const [editField, setEditField] = useState(null), [generation, setGeneration] = useState(null)
     const [busy, setBusy] = useState(''), [error, setError] = useState(null)
     const [copied, setCopied] = useState(false), [manualCopy, setManualCopy] = useState('')
     const pending = useRef(null), suggestion = useRef(null), manual = useRef(null)
-    const edited = useRef(false)
     useEffect(() => {
-      if (!draft || !edited.current) return
-      const {id, basis, notes, checkSeq, selected} = draft
-      draftCache.current = {sessionId, cwd:context.cwd, basis, fields:{id, notes, checkSeq, selected}}
+      if (!draft?.notes) return
+      const {id, basis, notes, generatedGoal, checkSeq, selected} = draft
+      draftCache.current = {sessionId, cwd:context.cwd, basis, fields:{id, notes, generatedGoal, checkSeq, selected}}
     }, [draft, draftCache, sessionId, context.cwd])
     const availability = useSyncExternalStore(subscribeSourceLinks,
       () => detail ? sourceLinkState(detail.card.session) : 'unavailable')
@@ -199,7 +192,6 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       return controller.call('handoff-' + method, {...args, language:t('language'), expectedContext:context}, signal)
     }
     function resetFeedback() { setCopied(false); setManualCopy(''); setError(null) }
-    function stopSuggestion() { suggestion.current?.abort(); setSuggesting(false) }
     async function run(kind, work) {
       if (pending.current?.kind === 'action') return
       pending.current?.abort.abort()
@@ -215,35 +207,31 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     async function suggest(packet) {
       const abort = new AbortController()
       suggestion.current = abort
-      setSuggesting(true)
+      setGeneration('suggesting')
       try {
         const {notes} = await rpc('suggest', {basis:packet.basis}, abort.signal)
-        if (notes && !abort.signal.aborted) setDraft(old => old?.id === packet.id ? {...old, notes} : old)
-      } catch { /* The local draft stays editable without the model. */ }
-      finally { if (!abort.signal.aborted) setSuggesting(false) }
+        if (abort.signal.aborted) return
+        if (notes) setDraft(old => old?.id === packet.id ? {...old, notes, generatedGoal:notes.goal} : old)
+        setGeneration(notes ? null : 'noTask')
+      } catch (error) {
+        if (!abort.signal.aborted) setGeneration({error})
+      }
     }
-    async function readDraft(signal, previous) {
-      stopSuggestion()
+    async function readDraft(signal) {
+      suggestion.current?.abort()
+      setGeneration(null); setEditField(null); setDraft(null)
       const packet = await rpc('draft', {}, signal)
       if (signal.aborted) return
-      if (!previous) {
-        // Reopening the dialog reauthorizes the evidence before recovering edits held in this chat.
-        const cached = draftCache.current
-        if (cached?.sessionId === sessionId && cached.cwd === context.cwd && cached.basis === packet.basis) {
-          edited.current = true
-          setDraft({...packet, ...cached.fields})
-          return
-        }
-        edited.current = false
-        draftCache.current = null
+      // A reviewed card can be reused only while the host still authorizes precisely the same source.
+      const cached = draftCache.current
+      if (cached?.sessionId === sessionId && cached.cwd === context.cwd && cached.basis === packet.basis) {
+        setDraft({...packet, ...cached.fields})
+        return
       }
-      const oldCheck = previous?.checks.find(item => item.seq === previous.checkSeq)
-      // Refresh keeps the owner's text and only carries selections that still match the new evidence.
-      const checkSeq = previous ? packet.checks.find(item => item.seq === oldCheck?.seq &&
-        item.command === oldCheck.command && item.result === oldCheck.result)?.seq ?? null : packet.checkSeq
-      const selected = previous?.selected.filter(ref => packet.agreements.some(a => a.id === ref.id && a.rev === ref.rev)) ?? []
-      setDraft({...packet, checkSeq, selected, notes:previous?.notes ?? packet.notes})
-      if (!previous && packet.canSuggest) void suggest(packet)
+      draftCache.current = null
+      setDraft({...packet, notes:null, selected:[]})
+      if (packet.hasConversation) void suggest(packet)
+      else setGeneration('noConversation')
     }
     async function readCard(id, signal) {
       const value = await rpc('read', {id}, signal)
@@ -263,7 +251,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       return run('read', async signal => {
         setLocation({page:nextPage, id})
         if (nextPage === 'draft') {
-          if (!draft || refresh) await readDraft(signal, draft)
+          if (!draft || refresh) await readDraft(signal)
         } else if (nextPage === 'list') {
           const result = await rpc('list', {}, signal)
           if (!signal.aborted) setCards(result.cards)
@@ -279,18 +267,13 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       return () => { pending.current?.abort.abort(); suggestion.current?.abort() }
     }, [])
     useEffect(() => { if (manualCopy) { manual.current?.focus(); manual.current?.select() } }, [manualCopy])
-    function edit(field) { stopSuggestion(); resetFeedback(); setEditField(field) }
+    function edit(field) { resetFeedback(); setEditField(field) }
     function updateDraft(changes) {
-      edited.current = true
-      resetFeedback(); setMissing(null); setDraft(old => ({...old, ...changes}))
+      resetFeedback(); setDraft(old => ({...old, ...changes}))
     }
-    function needsInput() {
-      const field = ['goal','next'].find(key => !draft.notes[key].trim())
-      if (field) { edit(field); setMissing(field) }
-      return Boolean(field)
-    }
+    const draftNotes = draft?.notes && {...draft.notes, goal:draft.notes.goal.trim() || draft.generatedGoal}
     function draftPayload() {
-      return {id:draft.id, basis:draft.basis, notes:draft.notes, checkSeq:draft.checkSeq, agreements:draft.selected}
+      return {id:draft.id, basis:draft.basis, notes:draftNotes, checkSeq:draft.checkSeq, agreements:draft.selected}
     }
     async function newSession(id, signal) {
       const items = ctx.workspaces.list.getSnapshot().items
@@ -303,23 +286,18 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       ctx.uiWorkspace.openSession(destination)
     }
     function save(continueNow) {
-      if (needsInput()) return
       return run('action', async signal => {
-        stopSuggestion()
         const {id} = await rpc('save', draftPayload(), signal)
         if (signal.aborted) return
-        edited.current = false
         draftCache.current = null
-        cardsChanged(); setDraft(null); setEditField(null); setMissing(null); setDetail(null); setLocation({page:'card', id, saved:true})
+        cardsChanged(); setDraft(null); setEditField(null); setDetail(null); setLocation({page:'card', id, saved:true})
         // The saved card remains usable here if the workspace cannot create a destination.
         const value = await readCard(id, signal)
         if (value && continueNow) await newSession(id, signal)
       })
     }
     function copy() {
-      if (isDraft && needsInput()) return
       return run('action', async signal => {
-        if (isDraft) stopSuggestion()
         const {text} = isDraft ? await rpc('preview', draftPayload(), signal) : await rpc('read', {id:detail.card.id}, signal)
         if (signal.aborted) return
         try { await navigator.clipboard.writeText(text); if (!signal.aborted) setCopied(true) }
@@ -343,7 +321,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         if (!signal.aborted) setCards(result.cards)
       })
     }
-    const item = isDraft ? draft : isCard ? detail?.card : null
+    const item = isDraft ? (draftNotes && draft) : isCard ? detail?.card : null
     const check = isDraft ? draft?.checks.find(c => c.seq === draft.checkSeq) : detail?.card.check
     const agreements = isDraft ? draft?.agreements : detail?.agreements
     const unavailable = isCard && detail && detail.card.agreements.length > agreements.length
@@ -372,15 +350,21 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         h('button', {key:view, type:'button', disabled:exclusive, 'aria-current':(view === 'draft' ? isDraft : !isDraft) ? 'page' : undefined,
           onClick:() => visit(view)}, word(label)))),
       h('div', {className:'bh-body', 'aria-busy':busy === 'read', inert:exclusive || undefined},
-        busy === 'read' && !item && (page !== 'list' || !cards) && h('p', {className:'bh-muted', role:'status'}, word('loading')),
+        busy === 'read' && !item && (!isDraft || !generation) && (page !== 'list' || !cards) && h('p', {className:'bh-muted', role:'status'}, word('loading')),
+        isDraft && generation && h('div', {className:'bh-generation'},
+          h('p', {role:generation.error ? 'alert' : 'status'},
+            generation === 'suggesting' && h('span', {className:'bh-spinner', 'aria-hidden':true}),
+            generation.error ? uiError(generation.error) : word(generation)),
+          (generation.error || generation === 'noTask') && button('retry', () => visit('draft', null, {refresh:true}), {variant:'secondary'})),
         page === 'list' && cards && h(Library, {cards, query, setQuery, pick:id => visit('card', id)}),
         item && h('div', {className:'bh-stack'},
           isCard && detail.mismatch && h('p', {className:'bh-warning', role:'status'},
             word('drift', {from:shortPosition(item.position), to:shortPosition(detail.position)})),
           location.saved && h('span', {className:'bh-muted bh-row', role:'status'}, icon('check', 14), word('saved')),
-          isDraft && editField ? h(NotesEditor, {notes:item.notes, focus:editField, missing, finish:() => setEditField(null),
+          isDraft && editField ? h(NotesEditor, {notes:item.notes, generatedGoal:draft.generatedGoal, focus:editField,
+            finish:() => { updateDraft({notes:draftNotes}); setEditField(null) },
             onChange:(name, value) => updateDraft({notes:{...draft.notes, [name]:value}})}) :
-            h(Brief, {notes:item.notes, position:item.position, edit:isDraft && edit, suggesting:isDraft && suggesting}),
+            h(Brief, {notes:isDraft ? draftNotes : item.notes, position:item.position, edit:isDraft && edit}),
           h('div', null,
             !(isDraft && editField) && item.notes.attempts && h(Disclosure, {title:word('attempts'), glyph:'history'},
               h('p', {className:'bh-prose'}, item.notes.attempts)),
@@ -400,10 +384,10 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       item && h('footer', {className:'bh-footer'},
         button(copied ? 'copied' : 'copy', copy, {className:'bh-copy', glyph:copied ? 'check' : 'copy', disabled, 'aria-live':'polite'}),
         isDraft && button('save', () => save(false), {variant:'secondary', disabled:disabled || readOnly}),
-        isDraft ? button('continue', () => save(true), {variant:'primary', after:'forward', disabled:disabled || readOnly}) :
+        isDraft ? button('continue', () => save(true), {variant:'primary', disabled:disabled || readOnly}) :
           button(item.session === sessionId ? 'new' : detail.mismatch ? 'loadDiff' : 'load', () => run('action',
             signal => item.session === sessionId ? newSession(item.id, signal) : fillComposer(detail, signal)),
-          {variant:'primary', after:'forward', disabled:disabled || readOnly})))
+          {variant:'primary', disabled:disabled || readOnly})))
   }
   function revealTurn(sessionId, turn, receipt) {
     // Scope to this chat even if the desktop has more than one conversation open.
