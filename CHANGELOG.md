@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.2.0...v1.2.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ui:** refresh the English and Chinese plugin listings ([#18](https://github.com/PersistentJZH/dsh-memory-bond/issues/18)) ([d347096](https://github.com/PersistentJZH/dsh-memory-bond/commit/d3470960a98326322bb10af450adef0949b32dc4))
+
 ## [1.2.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.1.0...v1.2.0) (2026-12-06)
 
 
