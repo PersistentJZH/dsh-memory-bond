@@ -53,11 +53,32 @@
 .bh-disclosure summary .bh-chevron { display: grid; place-items: center; color: var(--bh-muted) }
 .bh-disclosure[open] > summary .bh-chevron { transform: rotate(90deg) }
 .bh-disclosure-content { display: grid; gap: 8px; padding: 3px 0 12px; min-width: 0 }
-.bh-outcome { font-size: 12px; font-weight: 500; color: var(--bh-muted) }
-.bh-outcome:is([data-outcome="interrupted"],[data-outcome="failed"]) { color: var(--bh-ink); font-weight: 600 }
-.bh-record { background: var(--bh-soft); border-radius: 8px; padding: 10px 12px; min-width: 0 }
+.bh-progress { min-width: 0; border-top: 1px solid var(--bh-line); padding-top: 11px }
+.bh-progress h3 { font-size: 12px; line-height: 1.55 }
+.bh-progress-item + .bh-progress-item, .bh-progress-item + .bh-inline-actions { margin-top: 12px }
+.bh-evidence, .bh-attach { min-width: 0; margin-top: 3px }
+.bh-evidence > summary, .bh-attach > summary { display: inline-flex; align-items: center; gap: 5px; list-style: none; color: var(--bh-muted); font-size: 12px; min-height: 26px }
+.bh-evidence > summary::-webkit-details-marker, .bh-attach > summary::-webkit-details-marker { display: none }
+.bh-evidence[open] > summary svg, .bh-attach[open] > summary svg { transform: rotate(90deg) }
+.bh-records { list-style: none; margin: 4px 0 0; padding: 0 12px; border-radius: 8px; background: var(--bh-soft) }
+.bh-record { min-width: 0; padding-block: 9px }
+.bh-record + .bh-record { border-top: 1px solid var(--bh-line) }
+.bh-record-meta, .bh-picker legend { color: var(--bh-muted); font-size: 12px }
+.bh-record-meta { margin-bottom: 4px }
+.bh-turn-link { color: inherit; font: inherit; background: transparent; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 2px }
 .bh-record pre { font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
-.bh-record pre + pre { padding-top: 7px; margin-top: 7px; border-top: 1px solid var(--bh-line); color: var(--bh-muted) }
+.bh-record pre + pre { margin-top: 3px; color: var(--bh-muted) }
+.bh-picker { padding: 0; margin: 5px 0 0; border: 0; min-width: 0 }
+.bh-picker legend { padding: 0; margin-bottom: 3px }
+.bh-option { padding: 8px 0; min-width: 0 }
+.bh-option + .bh-option { border-top: 1px solid var(--bh-line) }
+.bh-choice { display: flex; align-items: baseline; gap: 8px; min-width: 0; cursor: pointer }
+.bh-choice input { flex: none; margin: 0; accent-color: var(--bh-ink) }
+.bh-choice code { min-width: 0; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.bh-attach { margin-inline-start: 22px }
+.bh-associations { min-width: 0; border: 0; padding: 0; margin: 8px 0 0 }
+.bh-attach .bh-choice { padding-block: 3px; font-size: 13px }
+.bh-attach .bh-record { background: var(--bh-soft); padding-inline: 10px; border-radius: 6px }
 .bh-agreement { display: flex; align-items: baseline; gap: 8px }
 .bh-agreement input { flex: none; accent-color: var(--bh-ink) }
 .bh-agreement small { display: block; color: var(--bh-muted) }
@@ -66,8 +87,8 @@
 .bh-grow textarea, .bh-grow .bh-measure { grid-area: 1 / 1; inline-size: 100%; min-width: 0; margin: 0; font: inherit; line-height: 1.55; padding: 7px 10px; border: 1px solid var(--bh-line); border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere }
 .bh-grow .bh-measure { visibility: hidden; pointer-events: none }
 .bh-grow textarea { height: 100%; resize: none; overflow: hidden; background: var(--bh-paper) }
-.bh-grow textarea:focus, .bh-select:focus { border-color: var(--bh-ink) }
-.bh-select, .bh-search, .bh-manual-copy { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--bh-line); border-radius: 7px; background: var(--bh-paper); color: var(--bh-ink) }
+.bh-grow textarea:focus { border-color: var(--bh-ink) }
+.bh-search, .bh-manual-copy { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--bh-line); border-radius: 7px; background: var(--bh-paper); color: var(--bh-ink) }
 .bh-inline-actions, .bh-selection { flex-wrap: wrap }
 .bh-warning { color: var(--bh-ink); background: var(--bh-soft); padding: 9px 12px; border-radius: 7px }
 .bh-error, .bh-status { padding: 10px var(--bh-pad); font-size: 13px }

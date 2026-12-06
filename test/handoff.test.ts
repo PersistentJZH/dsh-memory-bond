@@ -2,16 +2,19 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
 import { skipsAutomaticMemory } from '../src/automatic.ts'
 import { handoffDispatcher } from '../src/handoff.ts'
+import { handoffSchema } from '../src/handoff-store.ts'
 import type { Agent, Host, HostEvent, Session } from '../src/host.ts'
 import { ProjectMemory } from '../src/service.ts'
 import { MemoryStore } from '../src/store.ts'
 import { tempDirectory } from './temp-directory.ts'
 
 type SummaryInput = {excerpts:{role:string; seq:number; text:string}[]; checks:{seq:number; result:string; command:string}[]}
-function fixture(t: TestContext, summarize?: (input: SummaryInput) => unknown) {
+type SummaryRequest = {messages:{source:{kind:string};content:{text:string}[]}[]}
+function fixture(t: TestContext, summarize?: (input: SummaryInput, kind: string) => unknown) {
   const profile = tempDirectory('handoff-')
   const repo = join(profile, 'repo'), other = join(profile, 'other'), subdir = join(repo, 'src')
   function git(...args: string[]) { execFileSync('git', ['-C', repo, ...args], {stdio:'ignore'}) }
@@ -37,18 +40,35 @@ function fixture(t: TestContext, summarize?: (input: SummaryInput) => unknown) {
       return seq
     }
     function cd(path: string) { dirs.set(id,path);append('working-directory/change',{cwd:path}) }
-    return {agent,events,append,turn,cd}
+    function bash(turn:number, command:string, output:string, isError=false, bind=true) {
+      const callId = 'call-' + events.length
+      const seq = append('tool/call',{turn,step:1,name:'bash',callId,arguments:JSON.stringify({command})})
+      return append('tool/result',{turn,step:1,message:{role:'tool',toolCallId:callId,source:{kind:'tool',callId},isError,
+        content:[{type:'text',text:output}]}},{surfaceOp:'append',sourceEventSeqs:bind?[seq]:[]})
+    }
+    return {agent,events,append,turn,cd,bash}
   }
   const sdk = {createUserMessage:(value:object) => value, BlockAssembler:class {
     seen:{type:string;text?:string}[] = []
     push(chunk:{type:string;block?:{type:string;text?:string}}) { if (chunk.block) this.seen.push(chunk.block) }
     blocks() { return this.seen }
   }}
-  const llm = summarize && {async *stream(request:{messages:{content:{text:string}[]}[]}) {
-    const result = await summarize(JSON.parse(request.messages[0].content[0].text))
-    yield {type:'block-end', block:{type:'text',text:typeof result === 'string' ? result : JSON.stringify(result)}}
-    yield {type:'finish', reason:{kind:'stop'}}
-  }}
+  const llm = summarize && {
+    prepareCall() {
+      let consumed = false
+      return {stream:(request:SummaryRequest) => {
+        assert.equal(consumed, false, 'DSH prepared calls can open only one stream')
+        consumed = true
+        return this.stream(request)
+      }}
+    },
+    async *stream(request:SummaryRequest) {
+      const message = request.messages[0]
+      const result = await summarize(JSON.parse(message.content[0].text), message.source.kind)
+      yield {type:'block-end', block:{type:'text',text:typeof result === 'string' ? result : JSON.stringify(result)}}
+      yield {type:'finish', reason:{kind:'stop'}}
+    },
+  }
   const host = {agents, workingDirectory:{get:(s: Session)=>dirs.get(s.id)},
     get:(key:string) => key==='sandboxPolicy' ? {resolve:()=>({mode:access.readOnly?'read-only':'write'})}
       : key==='remoteAccess' ? {allows:(query:{id?:string})=>query.id!==access.blocked}:key==='llm' ? llm : undefined,
@@ -63,16 +83,11 @@ function fixture(t: TestContext, summarize?: (input: SummaryInput) => unknown) {
 
 test('a draft uses observed commands across local turns, excludes other projects and inherited history, and saves only after review', async t => {
   const f=fixture(t), origin=f.session('origin'), target=f.session('target'), foreign=f.session('foreign',f.other)
-  function bash(turn:number, command:string, output:string, bind=true) {
-    const callId='call-'+origin.events.length
-    const call=origin.append('tool/call',{turn,step:1,name:'bash',callId,arguments:JSON.stringify({command})})
-    origin.append('tool/result',{turn,step:1,message:{role:'tool',toolCallId:callId,source:{kind:'tool',callId},isError:true,
-      content:[{type:'text',text:output}]}},{surfaceOp:'append',sourceEventSeqs:bind?[call]:[]})
-  }
+  const {bash} = origin
   origin.append('turn/start',{turn:1});bash(1,'old inherited command','old');origin.append('turn/end',{turn:1})
   origin.agent.session.inheritedEventCount=origin.events.length
   origin.cd(f.subdir)
-  origin.append('turn/start',{turn:2});bash(2,'npm test','Second assertion failed');bash(2,'unbound','invented',false)
+  origin.append('turn/start',{turn:2});bash(2,'npm test','Second assertion failed',true);bash(2,'unbound','invented',false,false)
   origin.append('turn/end',{turn:2})
   origin.cd(f.other);origin.append('turn/start',{turn:3});bash(3,'foreign command','foreign');origin.append('turn/end',{turn:3})
   origin.cd(f.repo)
@@ -81,9 +96,9 @@ test('a draft uses observed commands across local turns, excludes other projects
   assert.ok(draft.basis && draft.hasConversation)
   assert.deepEqual(draft.checks?.map(c=>[c.command,c.result,c.workdir]),[['npm test','Second assertion failed','src']])
   assert.deepEqual(await f.call('list',target.agent),{cards:[]})
-  const notes={goal:'Check the exports',next:'Compare the temporary paths.',attempts:'',blocker:''}
-  const input={id:draft.id,basis:draft.basis,notes,checkSeq:draft.checkSeq,agreements:[]}
-  await assert.rejects(f.call('save',origin.agent,{...input,checkSeq:999}),{code:'handoff_changed'})
+  const notes={goal:'Check the exports',next:'Compare the temporary paths.',progress:[],blocker:''}
+  const input={id:draft.id,basis:draft.basis,notes,checkSeqs:[draft.checks![0].seq],agreements:[]}
+  await assert.rejects(f.call('save',origin.agent,{...input,checkSeqs:[999]}),{code:'handoff_changed'})
   await f.call('save',origin.agent,input)
   await f.call('save',origin.agent,input)
   const list = await f.call('list',target.agent)
@@ -128,52 +143,47 @@ test('an interrupted operation is disclosed as a command record and a draft can 
   assert.equal(empty.hasConversation, true)
   await assert.rejects(f.call('suggest',source.agent,{basis:empty.basis}),{code:'handoff_model_unavailable'})
   source.append('turn/start', {turn:2})
-  function record(command: string, output: string, isError: boolean) {
-    const callId = 'call-' + source.events.length
-    const seq = source.append('tool/call', {name:'bash', turn:2, step:1, callId, arguments:JSON.stringify({command})})
-    source.append('tool/result', {turn:2, step:1, message:{role:'tool', source:{kind:'tool',callId},
-      toolCallId:callId, isError, content:[{type:'text',text:output}]}}, {surfaceOp:'append',sourceEventSeqs:[seq]})
-  }
-  record('npm test', 'Assertion failed. Expected the following log line:\nError: tool call aborted', true)
-  record('echo diagnostic', 'Error: tool call aborted', false)
-  record('git push origin main', 'Error: tool call aborted', true)
+  source.bash(2, 'npm test', 'Assertion failed. Expected the following log line:\nError: tool call aborted', true)
+  source.bash(2, 'echo diagnostic', 'Error: tool call aborted')
+  const push = source.bash(2, 'git push origin main', 'Error: tool call aborted', true)
   source.append('turn/end', {turn:2})
   const draft = await f.call('draft', source.agent)
-  assert.deepEqual(draft.checks?.map(check => check.outcome), ['interrupted', 'returned', 'failed'])
-  assert.equal(draft.checkSeq, draft.checks![0].seq)
-  const payload = {id:draft.id, basis:draft.basis, checkSeq:draft.checkSeq, agreements:[],
-    notes:{goal:'Publish the fix', next:'Check the remote ref first', blocker:'', attempts:''}}
+  assert.deepEqual(draft.checks?.map(check => check.outcome), ['failed', 'returned', 'interrupted'])
+  const payload = {id:draft.id, basis:draft.basis, checkSeqs:[push], agreements:[],
+    notes:{goal:'Publish the fix', next:'Check the remote ref first', blocker:'', progress:[{text:'Push interrupted.',checkSeqs:[push]}]}}
   f.access.readOnly = true
   const preview = await f.call('preview', source.agent, payload)
-  assert.match(preview.text!, /Recorded command: git push origin main/)
-  assert.match(preview.text!, /Command output \(interrupted\)/)
+  assert.match(preview.text!, /Push interrupted\.[\s\S]+Turn 2 · Interrupted[\s\S]+git push origin main/)
   assert.doesNotMatch(preview.text!, /Last verification/)
-  const without = await f.call('preview', source.agent, {...payload, checkSeq:null})
+  const without = await f.call('preview', source.agent, {...payload, checkSeqs:[]})
   assert.doesNotMatch(without.text!, /git push/)
+  assert.match(without.text!, /Push interrupted\./)
   assert.deepEqual(await f.call('list', receiver.agent, {countOnly:true}), {count:0})
   await assert.rejects(f.call('save', source.agent, payload), {code:'read_only'})
   await assert.rejects(f.call('preview', source.agent, {...payload, basis:'stale'}), {code:'handoff_changed'})
   f.access.readOnly = false
   await f.call('save', source.agent, payload)
   const saved = await f.call('read', receiver.agent, {id:payload.id, language:'zh'})
-  assert.match(saved.text!, /命令输出（已中止）/)
-  assert.equal(saved.card?.check?.outcome, 'interrupted')
+  assert.match(saved.text!, /第 2 轮 · 已中止/)
+  assert.equal(saved.card?.checks[0].outcome, 'interrupted')
 })
 
 test('a generated goal comes from the model even when recent user messages are pasted terminal output', async t => {
   const request = '帮我发布到 npm 并核对 alpha 标签', log = 'npm notice Your package is being processed.\n+ example@0.3.0-alpha.0'
   const update = '注册表已列出这个版本，alpha 标签还未核对。'
-  const notes = {goal:'发布 example 并核对预发布标签', attempts:'注册表已列出预发布版本。', blocker:'', next:'核对 alpha 标签是否指向刚发布的版本。'}
+  const notes = {goal:'发布 example 并核对预发布标签', progress:[{text:'注册表已列出预发布版本。',checkSeqs:[]}], blocker:'', next:'核对 alpha 标签是否指向刚发布的版本。'}
   let calls = 0
-  const f = fixture(t, evidence => {
-    calls++
+  const f = fixture(t, (evidence, kind) => {
     assert.equal(evidence.excerpts[0].text, request)
     assert.ok(evidence.excerpts.some(e => e.role === 'user' && e.text === log))
     const pending = evidence.excerpts.find(e => e.role === 'assistant' && e.text === update)
     assert.ok(pending)
     assert.ok(!evidence.excerpts.some(e => e.text.includes('excluded evidence')))
-    return {status:'task', ...notes, goal:calls === 1 ? log : notes.goal,
+    const userStates = evidence.excerpts.filter(e => e.role === 'user').map(e => ({seq:e.seq, state:e.text === request ? 'open' : 'context'}))
+    if (kind === 'project-memory-handoff') return {userStates, status:'task',
       request:{seq:evidence.excerpts[0].seq, quote:request}, pending:{seq:pending.seq, quote:'alpha 标签还未核对'}}
+    calls++
+    return {...notes, goal:calls === 1 ? log : notes.goal}
   })
   const origin = f.session('publish')
   origin.turn(1, request, '正在核对发布信息。')
@@ -186,7 +196,7 @@ test('a generated goal comes from the model even when recent user messages are p
   const result = await f.call('suggest', origin.agent, {basis:draft.basis, language:'zh'})
   assert.equal(calls, 2, 'a multiline goal is regenerated from the evidence')
   assert.deepEqual(result.notes, notes)
-  const card = {id:draft.id, basis:draft.basis, checkSeq:null, agreements:[], notes:result.notes}
+  const card = {id:draft.id, basis:draft.basis, checkSeqs:[], agreements:[], notes:result.notes}
   await f.call('save', origin.agent, card)
   const saved = await f.call('read', origin.agent, {id:draft.id,language:'zh'})
   assert.ok(saved.text?.includes(notes.goal))
@@ -195,8 +205,8 @@ test('a generated goal comes from the model even when recent user messages are p
 })
 
 test('a settled request has no card, but the user can take up a suggested follow-up in a later turn', async t => {
-  const notes = {goal:'更新出发当天的行李建议',next:'用明天的预报更新行李建议。',attempts:'天气已加入页面。',blocker:''}
-  let reply:unknown = {status:'no_task'}
+  const notes = {goal:'更新出发当天的行李建议',next:'用明天的预报更新行李建议。',progress:[{text:'天气已加入页面。',checkSeqs:[]}],blocker:''}
+  let reply:unknown
   const f = fixture(t, () => {
     if (reply instanceof Error) throw reply
     return reply
@@ -204,7 +214,9 @@ test('a settled request has no card, but the user can take up a suggested follow
   const origin = f.session('weather')
   const empty = await f.call('draft', origin.agent)
   assert.equal(empty.hasConversation, false)
-  origin.turn(1, '加一个天气信息', '已把天气加到阳朔攻略，出发前建议再确认一次。')
+  const first = origin.turn(1, '加一个天气信息', '已把天气加到阳朔攻略，出发前建议再确认一次。') - 1
+  const settled = {seq:first, state:'settled'}
+  reply = {userStates:[settled], status:'no_task'}
   let draft = await f.call('draft', origin.agent)
   const generate = () => f.call('suggest', origin.agent, {basis:draft.basis})
   assert.equal((await generate()).notes, null)
@@ -213,44 +225,86 @@ test('a settled request has no card, but the user can take up a suggested follow
   await assert.rejects(generate(), {code:'handoff_changed'})
   draft = await f.call('draft', origin.agent)
   const request = {seq:answer - 1, quote:user}, pending = {seq:answer, quote:'明天更新'}
-  reply = {status:'task', ...notes, request, pending}
+  const userStates = [settled, {seq:request.seq, state:'open'}]
+  reply = {userStates, status:'task', ...notes, request, pending}
   assert.deepEqual((await generate()).notes, notes)
-  for (const invalid of [{request:pending}, {pending:{seq:answer, quote:user}}, {next:''}]) {
-    reply = {status:'task', ...notes, request, pending, ...invalid}
+  for (const incomplete of [[settled], userStates]) {
+    reply = {userStates:incomplete, status:'no_task'}
     await assert.rejects(generate(), {code:'handoff_generation_failed'})
   }
-  const blank = {id:draft.id, basis:draft.basis, checkSeq:null, agreements:[], notes:{...notes, next:'  '}}
+  for (const invalid of [{request:pending}, {pending:{seq:answer, quote:user}}, {next:''},
+    {progress:[{text:'Quoted user text as command proof',checkSeqs:[request.seq]}]}]) {
+    reply = {userStates, status:'task', ...notes, request, pending, ...invalid}
+    await assert.rejects(generate(), {code:'handoff_generation_failed'})
+  }
+  const blank = {id:draft.id, basis:draft.basis, checkSeqs:[], agreements:[], notes:{...notes, next:'  '}}
   for (const method of ['preview','save']) await assert.rejects(f.call(method, origin.agent, blank), {code:'handoff_notes_required'})
-  reply = {goal:'', next:'', attempts:'', blocker:''}
+  reply = {goal:'', next:'', progress:[], blocker:''}
   await assert.rejects(generate(), {code:'handoff_generation_failed'})
   reply = new Error('provider unavailable')
   await assert.rejects(generate(), {code:'handoff_generation_failed'})
   assert.deepEqual(await f.call('list', origin.agent), {cards:[]})
 })
 
-test('a previously saved card without an outstanding step can still be read and archived', async t => {
-  const f = fixture(t), origin = f.session('previous')
-  const draft = await f.call('draft', origin.agent)
-  const notes = {goal:'Previous release', next:'', attempts:'Verified the release.', blocker:''}
-  f.memory.store.handoffs.save(f.memory.rootDomain(origin.agent, true).id, {
-    id:draft.id!, session:origin.agent.id, stream:f.memory.storeId(origin.agent.session), anchor:null,
-    position:draft.position!, notes, check:null, agreements:[],
-  })
-  const saved = await f.call('read', origin.agent, {id:draft.id})
-  assert.deepEqual(saved.card?.notes, notes)
-  assert.doesNotMatch(saved.text!, /Next step/)
-  await f.call('archive', origin.agent, {id:draft.id})
-  assert.deepEqual(await f.call('list', origin.agent), {cards:[]})
+test('a finding keeps both observed runs in order, and only attached records can be opened in the source session', async t => {
+  const f = fixture(t), origin = f.session('publish'), target=f.session('receive')
+  origin.turn(1, 'Publish the preview and confirm its dist-tag.', 'Checking the registry.')
+  origin.append('turn/start',{turn:2})
+  const first = origin.bash(2,'npm view example@1.0.0-alpha.0 version','E404 Not Found',true)
+  origin.append('turn/end',{turn:2}); origin.append('turn/start',{turn:3})
+  const second = origin.bash(3,'npm view example@1.0.0-alpha.0 version','1.0.0-alpha.0')
+  const extra = origin.bash(3,'pwd','/fixture')
+  const omitted = origin.bash(3,'grep alpha README.md','unrelated preview note')
+  origin.append('turn/end',{turn:3})
+  const draft=await f.call('draft',origin.agent)
+  const notes={goal:'Verify release',next:'Check dist-tag',blocker:'',
+    progress:[{text:'Version became available after the initial lookup.',checkSeqs:[second,first]},{text:'Tag still pending.',checkSeqs:[]}]}
+  const payload={id:draft.id,basis:draft.basis,agreements:[],notes,checkSeqs:[second,extra,first,first]}
+  await f.call('save',origin.agent,payload)
+  const saved=await f.call('read',target.agent,{id:draft.id})
+  assert.deepEqual(saved.card?.checks.map(c=>c.seq),[first,second,extra])
+  assert.deepEqual(saved.card?.notes.progress[0].checkSeqs,[first,second])
+  assert.match(saved.text!,/Version became available[\s\S]+Turn 2 · Tool error[\s\S]+E404[\s\S]+Turn 3 · Returned[\s\S]+Tag still pending[\s\S]+Additional records[\s\S]+pwd/)
+  assert.doesNotMatch(saved.text!,/README|unrelated/)
+  assert.equal((await f.call('source',target.agent,{id:draft.id,checkSeq:first})).turn,2)
+  assert.equal((await f.call('source',target.agent,{id:draft.id,checkSeq:second})).turn,3)
+  await assert.rejects(f.call('source',target.agent,{id:draft.id,checkSeq:omitted}),{code:'not_found'})
+  assert.equal((await f.call('preview',origin.agent,payload)).text,saved.text)
+})
+
+test('initialization removes only the retired handoff tables and keeps new cards on subsequent opens', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec(`PRAGMA foreign_keys=ON;
+      CREATE TABLE task_handoffs (id TEXT PRIMARY KEY);
+      CREATE TABLE handoff_inputs (id TEXT REFERENCES task_handoffs(id));
+      CREATE TABLE agreements (value TEXT);
+      INSERT INTO agreements VALUES ('kept');
+      INSERT INTO task_handoffs VALUES ('old');
+      INSERT INTO handoff_inputs VALUES ('old');`)
+    db.exec(handoffSchema)
+    assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE name IN ('task_handoffs','handoff_inputs')").get(), undefined)
+    assert.equal(db.prepare('SELECT value FROM agreements').get()?.value, 'kept')
+    db.prepare('INSERT INTO handoff_cards(domain,id,source,saved,card) VALUES(?,?,?,?,?)').run('repo','new','origin',1,'{}')
+    db.exec(handoffSchema)
+    assert.equal(db.prepare('SELECT id FROM handoff_cards').get()?.id, 'new')
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+  } finally { db.close() }
 })
 
 test('the model can ground unfinished work in a recorded result alongside a standing agreement', async t => {
-  const notes = {goal:'Push the prepared fix', attempts:'The push was interrupted.', next:'Check whether the remote received the commit.', blocker:''}
-  const f = fixture(t, ({excerpts, checks}) => {
+  const notes = {goal:'Push the prepared fix', next:'Check whether the remote received the commit.', blocker:''}
+  let openReviews = 0
+  const f = fixture(t, ({excerpts, checks}, kind) => {
     const request = excerpts.find(e => e.text === 'Please push the prepared fix.')
-    if (!request) return {status:'no_task'}
+    const userStates = excerpts.filter(e => e.role === 'user').map(e => ({seq:e.seq, state:e === request ? 'open' : 'context'}))
+    if (!request) return {userStates, status:'no_task'}
     assert.deepEqual(checks.map(c => c.command), ['git status','git push'])
     const failure = checks[1]
-    return {status:'task', ...notes, request:{seq:request.seq, quote:request.text}, pending:{seq:failure.seq, quote:failure.result}}
+    if (kind === 'project-memory-handoff') return {userStates, status:'task',
+      request:{seq:request.seq, quote:request.text}, pending:{seq:failure.seq, quote:failure.result}}
+    openReviews++
+    return {...notes, progress:[{text:'The push was interrupted.',checkSeqs:openReviews === 1 ? [] : [failure.seq]}]}
   })
   const source = f.session('mixed')
   source.turn(1, '以后写完代码都要提交。', '已记下这个项目约定。')
@@ -258,15 +312,13 @@ test('the model can ground unfinished work in a recorded result alongside a stan
   assert.equal((await f.call('suggest', source.agent, {basis:settled.basis})).notes, null)
   source.append('turn/start', {turn:2})
   source.append('user/message', {source:{kind:'user'},content:[{type:'text',text:'Please push the prepared fix.'}]})
-  for (const [command, result, isError] of [['git status','clean',false],['git push','Error: tool call aborted',true]] as const) {
-    const callId = 'call-' + source.events.length
-    const seq = source.append('tool/call',{turn:2,step:1,name:'bash',callId,arguments:JSON.stringify({command})})
-    source.append('tool/result',{turn:2,step:1,message:{role:'tool',source:{kind:'tool',callId},toolCallId:callId,isError,
-      content:[{type:'text',text:result}]}},{surfaceOp:'append', sourceEventSeqs:[seq]})
-  }
+  source.bash(2,'git status','clean')
+  const push = source.bash(2,'git push','Error: tool call aborted',true)
   source.append('turn/end', {turn:2})
   const active = await f.call('draft', source.agent)
-  assert.deepEqual((await f.call('suggest', source.agent, {basis:active.basis})).notes, notes)
+  assert.deepEqual((await f.call('suggest', source.agent, {basis:active.basis})).notes, {
+    ...notes, progress:[{text:'The push was interrupted.',checkSeqs:[push]}]})
+  assert.equal(openReviews, 2, 'a directly cited command must be visible under the finding it supports')
   assert.deepEqual(await f.call('list', source.agent), {cards:[]})
 })
 
@@ -275,8 +327,8 @@ test('the turn receipt follows the submitted card and its exact session instead 
   origin.turn(1,'Fix flaky tests','Next step: inspect cleanup.')
   const draft=await f.call('draft',origin.agent)
   assert.ok(draft.basis)
-  const notes={goal:'Fix flaky tests',next:'inspect cleanup.',attempts:'',blocker:''}
-  const input={id:draft.id,basis:draft.basis,notes,checkSeq:null,agreements:[]}
+  const notes={goal:'Fix flaky tests',next:'inspect cleanup.',progress:[],blocker:''}
+  const input={id:draft.id,basis:draft.basis,notes,checkSeqs:[],agreements:[]}
   await f.call('save',origin.agent,input)
   const preview=await f.call('read',target.agent,{id:draft.id,language:'zh'})
   const text=preview.text!

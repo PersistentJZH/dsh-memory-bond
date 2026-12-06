@@ -1,5 +1,5 @@
 // Embedded with the host's React instance and translations by build-client.mjs.
-export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, icon, styles) {
+export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, icon, MemoryBondLogo, styles) {
   const h = React.createElement
   const {Fragment, useEffect, useRef, useState, useSyncExternalStore} = React
   const word = (key, args) => t('handoff.' + key, args)
@@ -29,12 +29,14 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     document.head.appendChild(style)
     return () => style.remove()
   })
+  const menuKey = 'dsh-memory-bond.handoff'
+  ctx.slots.inject('contextMenu.icon', () => ctx.slots.register({name:'contextMenu.icon', key:menuKey}, () => h(MemoryBondLogo, {size:16})))
   ctx.effect(() => ctx.contextMenus.register({
-    id:'dsh-memory-bond.handoff', target:'sessionHeader', order:350, observe:() => [ctx.locale, ctx.sessions.list],
+    id:menuKey, target:'sessionHeader', order:350, observe:() => [ctx.locale, ctx.sessions.list],
     resolve:({sessionId}) => {
       const session = ctx.sessions.list.getSnapshot().byId[sessionId]
       if (!session || session.origin === 'subagent') return []
-      return [{id:'handoff', label:word('menu'), run:() => open({sessionId, page:'draft'})}]
+      return [{id:'handoff', label:word('menu'), icon:{key:menuKey}, run:() => open({sessionId, page:'draft'})}]
     },
   }))
   for (const [name, id, view] of [
@@ -60,7 +62,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       return () => abort.abort()
     }, [key, change])
     return key && found === key && h('button', {type:'button', className:'bond-handoff-resume',
-      'data-handoff-resume':true, onClick:() => open({sessionId, page:'list'})}, icon('handoff', 15), word('choose'))
+      'data-handoff-resume':true, onClick:() => open({sessionId, page:'list'})}, h(MemoryBondLogo, {size:16}), word('choose'))
   }
 
   function Surface({sessionId}) {
@@ -99,29 +101,27 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         h('span', {className:'bh-chevron'}, icon('chevron', 13)))),
       h('div', {className:'bh-disclosure-content'}, children))
   }
-  function NoteField({name, value, onChange, focus, placeholder}) {
+  function NoteField({name, label, value, onChange, focus, placeholder = ''}) {
     const id = React.useId()
     const field = useRef(null)
     useEffect(() => { if (focus) field.current?.focus() }, [focus])
-    return h('div', null, h('label', {className:'bh-label', htmlFor:id}, word(name)),
+    return h('div', null, h('label', {className:'bh-label', htmlFor:id}, label || word(name)),
       h('div', {className:'bh-grow'},
         h('span', {'aria-hidden':true, className:'bh-measure'}, (value || placeholder) + '\u200b'),
         h('textarea', {id, ref:field, value, rows:1, maxLength:2048, placeholder,
           'data-handoff-field':name, onChange:event => onChange(name, event.target.value)})))
   }
   function NotesEditor({notes, generatedGoal, onChange, focus, finish}) {
-    const [optional, setOptional] = useState(() => ['attempts','blocker'].filter(name => notes[name]))
+    const [showBlocker, setShowBlocker] = useState(Boolean(notes.blocker))
     const [focusField, setFocusField] = useState(focus)
-    const hidden = ['attempts','blocker'].filter(name => !optional.includes(name))
     return h('div', {className:'bh-stack'},
       h('div', {className:'bh-titlerow'}, h('span', {className:'bh-kicker'}, word('edit')),
         button('preview', finish, {glyph:'eye'})),
-      ...['goal','next',...optional].map(name => h(NoteField, {key:name, name, value:notes[name], onChange,
+      ...['goal','next',...(showBlocker ? ['blocker'] : [])].map(name => h(NoteField, {key:name, name, value:notes[name], onChange,
         focus:name === focusField, placeholder:name === 'goal' ? generatedGoal : ''})),
-      hidden.length > 0 && h('div', {className:'bh-inline-actions'}, hidden.map(name =>
-        button(name === 'attempts' ? 'addAttempts' : 'addBlocker', () => {
-          setFocusField(name); setOptional([...optional, name])
-        }, {key:name, variant:'secondary'}))))
+      !showBlocker && h('div', {className:'bh-inline-actions'}, button('addBlocker', () => {
+        setFocusField('blocker'); setShowBlocker(true)
+      }, {variant:'secondary'})))
   }
   function Brief({notes, position, edit}) {
     return h(Fragment, null,
@@ -136,21 +136,66 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       notes.blocker && h('div', {className:'bh-blocker'}, h('span', {className:'bh-kicker'}, word('blocker')),
         h('p', {className:'bh-prose'}, notes.blocker)))
   }
-  function CommandRecord({check, checks, select}) {
-    if (!check && !checks?.length) return null
-    const outcome = check?.outcome
-    return h(Disclosure, {title:word('command'), glyph:'terminal',
-      hint:check ? h('span', {className:'bh-outcome', 'data-outcome':outcome},
-        word(outcome === 'failed' ? 'toolError' : outcome), ' · ', word('turn', {turn:check.turn})) :
-        h('span', {className:'bh-muted'}, word('noCommand'))},
-      checks && h('label', null, h('span', {className:'bh-label'}, word('selectCommand')),
-        h('select', {className:'bh-select', 'aria-label':word('selectCommand'), value:check?.seq ?? '',
-          onChange:event => select(event.target.value === '' ? null : Number(event.target.value))},
-          h('option', {value:''}, word('noCommand')), checks.map(item => h('option', {key:item.seq, value:item.seq},
-            word('turn', {turn:item.turn}), ' · ', item.command)))),
-      check && h('div', {className:'bh-record'},
-        check.workdir !== '.' && h('div', {className:'bh-muted'}, check.workdir),
-        h('pre', null, check.command), h('pre', null, check.result || word('noOutput'))))
+  const outcomeText = record => word(record.outcome === 'failed' ? 'toolError' : record.outcome)
+  function Transcript({record}) {
+    return h(Fragment, null, h('pre', null, record.command), h('pre', null, record.result || word('noOutput')))
+  }
+  function Evidence({records, openSource, extra = false}) {
+    if (!records.length) return null
+    return h('details', {className:'bh-evidence'},
+      h('summary', null, word(extra ? 'additionalCount' : 'evidenceCount', {count:records.length}), icon('chevron', 11)),
+      h('ol', {className:'bh-records'}, records.map(record => h('li', {key:record.seq, className:'bh-record'},
+        h('div', {className:'bh-record-meta'}, openSource ?
+          h('button', {type:'button', className:'bh-turn-link', onClick:() => openSource(record),
+            'aria-label':word('sourceTurn', {turn:record.turn})}, word('turn', {turn:record.turn})) : word('turn', {turn:record.turn}),
+          ' · ', outcomeText(record), record.workdir !== '.' && ' · ' + record.workdir),
+        h(Transcript, {record})))))
+  }
+  function RecordPicker({progress, checks, selected, toggle, update}) {
+    function link(seq, index, include) {
+      update(progress.map((row, i) => i !== index ? row : {...row,
+        checkSeqs:include ? [...row.checkSeqs, seq] : row.checkSeqs.filter(id => id !== seq)}))
+    }
+    return h('fieldset', {className:'bh-picker'},
+      h('legend', null, word('includedRecords'), ' · ', h('span', {'aria-live':'polite'}, word('selected', {count:selected.length}))),
+      checks.map(record => {
+        const included = selected.includes(record.seq)
+        const owners = progress.filter(row => row.checkSeqs.includes(record.seq))
+        return h('div', {key:record.seq, className:'bh-option'},
+          h('label', {className:'bh-choice'}, h('input', {type:'checkbox', checked:included,
+            'aria-label':word('turn', {turn:record.turn}) + ' · ' + record.command,
+            onChange:e => toggle(record.seq, e.target.checked)}),
+            h('code', null, record.command)),
+          h('details', {className:'bh-attach'},
+            h('summary', {title:word('inspectRecord')}, word('turn', {turn:record.turn}), ' · ', outcomeText(record),
+              included && !owners.length && ' · ' + word('additional'), icon('chevron', 10)),
+            h('div', {className:'bh-record'}, h(Transcript, {record})),
+            included && progress.length > 0 && h('fieldset', {className:'bh-associations'},
+              h('legend', null, word('linkProgress')),
+              progress.map((row, i) => h('label', {className:'bh-choice', key:i},
+                h('input', {type:'checkbox', checked:row.checkSeqs.includes(record.seq),
+                  onChange:e => link(record.seq, i, e.target.checked)}), row.text || word('progressNumber', {number:i+1}))))))
+      }))
+  }
+  function Progress({progress, checks, selected, editing, toggle, update, remove, openSource}) {
+    const [adjusting, setAdjusting] = useState(false), [focus, setFocus] = useState(-1)
+    const attached = checks.filter(record => selected.includes(record.seq))
+    const extras = attached.filter(record => !progress.some(row => row.checkSeqs.includes(record.seq)))
+    if (!progress.length && !attached.length && !editing && !adjusting) return null
+    return h('section', {className:'bh-progress', 'aria-label':word('progress')},
+      h('div', {className:'bh-titlerow'}, h('h3', {className:'bh-kicker'}, word('progress')),
+        toggle && checks.length > 0 && button(adjusting ? 'done' : 'adjustRecords', () => setAdjusting(!adjusting),
+          {'aria-expanded':adjusting})),
+      adjusting && toggle ? h(RecordPicker, {progress, checks, selected, toggle, update}) :
+        h(Fragment, null, progress.map((row, i) => h('div', {key:i, className:'bh-progress-item'},
+          editing ? h(Fragment, null, h(NoteField, {name:'progress', label:word('progressNumber', {number:i+1}),
+            value:row.text, focus:i===focus, onChange:(_, text) => update(progress.map((p,j) => j===i ? {...p, text} : p))}),
+            button('removeProgress', () => { setFocus(-1); remove(i) })) : h('p', {className:'bh-prose'}, row.text),
+          h(Evidence, {records:attached.filter(c => row.checkSeqs.includes(c.seq)), openSource}))),
+        h(Evidence, {records:extras, openSource, extra:true}),
+        editing && h('div', {className:'bh-inline-actions'}, button('addProgress', () => {
+          setFocus(progress.length); update([...progress, {text:'', checkSeqs:[]}])
+        }, {variant:'secondary', disabled:progress.length >= 12}))))
   }
   function Library({cards, query, setQuery, pick}) {
     const normalized = query.trim().toLocaleLowerCase()
@@ -178,8 +223,8 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     const pending = useRef(null), suggestion = useRef(null), manual = useRef(null)
     useEffect(() => {
       if (!draft || (!draft.notes && generation !== 'noTask')) return
-      const {id, basis, notes, generatedGoal, checkSeq, selected} = draft
-      draftCache.current = {sessionId, cwd:context.cwd, basis, fields:{id, notes, generatedGoal, checkSeq, selected}}
+      const {id, basis, notes, generatedGoal, checkSeqs, selected} = draft
+      draftCache.current = {sessionId, cwd:context.cwd, basis, fields:{id, notes, generatedGoal, checkSeqs, selected}}
     }, [draft, generation, draftCache, sessionId, context.cwd])
     const availability = useSyncExternalStore(subscribeSourceLinks,
       () => detail ? sourceLinkState(detail.card.session) : 'unavailable')
@@ -210,7 +255,8 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       try {
         const {notes} = await rpc('suggest', {basis:packet.basis}, abort.signal)
         if (abort.signal.aborted) return
-        if (notes) setDraft(old => old?.id === packet.id ? {...old, notes, generatedGoal:notes.goal} : old)
+        if (notes) setDraft(old => old?.id === packet.id ? {...old, notes, generatedGoal:notes.goal,
+          checkSeqs:[...new Set(notes.progress.flatMap(row => row.checkSeqs))]} : old)
         setGeneration(notes ? null : 'noTask')
       } catch (error) {
         if (!abort.signal.aborted) setGeneration({error})
@@ -229,7 +275,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         return
       }
       draftCache.current = null
-      setDraft({...packet, notes:null, selected:[]})
+      setDraft({...packet, notes:null, checkSeqs:[], selected:[]})
       if (packet.hasConversation) void suggest(packet)
       else setGeneration('noConversation')
     }
@@ -271,9 +317,14 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     function updateDraft(changes) {
       resetFeedback(); setDraft(old => ({...old, ...changes}))
     }
-    const draftNotes = draft?.notes && {...draft.notes, goal:draft.notes.goal.trim() || draft.generatedGoal, next:draft.notes.next.trim()}
+    const draftNotes = draft?.notes && {...draft.notes, goal:draft.notes.goal.trim() || draft.generatedGoal, next:draft.notes.next.trim(),
+      progress:draft.notes.progress.filter(row => row.text.trim()).map(row => ({...row, text:row.text.trim()}))}
+    function retainedChecks(progress) {
+      return draft.checkSeqs.filter(seq => progress.some(row => row.checkSeqs.includes(seq)) ||
+        !draft.notes.progress.some(row => row.checkSeqs.includes(seq)))
+    }
     function draftPayload() {
-      return {id:draft.id, basis:draft.basis, notes:draftNotes, checkSeq:draft.checkSeq, agreements:draft.selected}
+      return {id:draft.id, basis:draft.basis, notes:draftNotes, checkSeqs:retainedChecks(draftNotes.progress), agreements:draft.selected}
     }
     async function newSession(id, signal) {
       const items = ctx.workspaces.list.getSnapshot().items
@@ -304,9 +355,9 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         catch { if (!signal.aborted) setManualCopy(text) }
       })
     }
-    function source(agreementId) {
+    function source({agreementId, checkSeq} = {}) {
       return run('action', async signal => {
-        const {sessionId:origin, turn} = await rpc('source', {id:detail.card.id, agreementId}, signal)
+        const {sessionId:origin, turn} = await rpc('source', {id:detail.card.id, agreementId, checkSeq}, signal)
         if (signal.aborted || sourceLinkState(origin) !== 'available') return
         close(); ctx.uiWorkspace.openSession(origin)
         if (turn !== undefined) revealTurn(origin, turn, Boolean(agreementId))
@@ -322,7 +373,6 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       })
     }
     const item = isDraft ? (draftNotes && draft) : isCard ? detail?.card : null
-    const check = isDraft ? draft?.checks.find(c => c.seq === draft.checkSeq) : detail?.card.check
     const agreements = isDraft ? draft?.agreements : detail?.agreements
     const unavailable = isCard && detail && detail.card.agreements.length > agreements.length
     const missingNext = isDraft && draftNotes && !draftNotes.next
@@ -342,7 +392,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
             h('input', {type:'checkbox', checked:draft.selected.some(ref => ref.id === a.id && ref.rev === a.rev),
               onChange:event => selectAgreement(a, event.target.checked)}), h('span', null, a.text, h('small', null, label)))
             : h('div', {key:a.id}, a.text, ' ', h('button', {type:'button', className:'bh-btn bh-link',
-              disabled:exclusive || availability !== 'available', onClick:() => source(a.id)}, label))
+              disabled:exclusive || availability !== 'available', onClick:() => source({agreementId:a.id})}, label))
         }),
         unavailable && h('p', {className:'bh-muted'}, word('unavailableAgreement')))
     }
@@ -363,14 +413,20 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
             word('drift', {from:shortPosition(item.position), to:shortPosition(detail.position)})),
           location.saved && h('span', {className:'bh-muted bh-row', role:'status'}, icon('check', 14), word('saved')),
           isDraft && editField ? h(NotesEditor, {notes:item.notes, generatedGoal:draft.generatedGoal, focus:editField,
-            finish:() => { updateDraft({notes:draftNotes}); setEditField(null) },
+            finish:() => { updateDraft({notes:draftNotes, checkSeqs:retainedChecks(draftNotes.progress)}); setEditField(null) },
             onChange:(name, value) => updateDraft({notes:{...draft.notes, [name]:value}})}) :
             h(Brief, {notes:isDraft ? draftNotes : item.notes, position:item.position, edit:isDraft && edit}),
-          h('div', null,
-            !(isDraft && editField) && item.notes.attempts && h(Disclosure, {title:word('attempts'), glyph:'history'},
-              h('p', {className:'bh-prose'}, item.notes.attempts)),
-            h(CommandRecord, {check, checks:isDraft ? draft.checks : null, select:seq => updateDraft({checkSeq:seq})}),
-            agreementView()),
+          h(Progress, {key:isDraft ? 'draft' : item.id, progress:item.notes.progress, checks:item.checks,
+            selected:isDraft ? draft.checkSeqs : item.checks.map(record => record.seq), editing:isDraft && Boolean(editField),
+            toggle:isDraft && ((seq, include) => updateDraft({checkSeqs:include ? [...draft.checkSeqs, seq] : draft.checkSeqs.filter(id => id!==seq)})),
+            update:progress => updateDraft({notes:{...draft.notes, progress}}),
+            remove:index => {
+              const progress = draft.notes.progress.filter((_, i) => i !== index)
+              updateDraft({notes:{...draft.notes, progress}, checkSeqs:retainedChecks(progress)})
+            },
+            openSource:isDraft ? record => { close(); revealTurn(sessionId, record.turn, false) }
+              : availability === 'available' && (record => source({checkSeq:record.seq}))}),
+          agreementView(),
           isCard && h('div', {className:'bh-titlerow'},
             h('div', {className:'bh-selection'}, availability === 'available' ? button('source', () => source(), {glyph:'history', disabled:exclusive})
               : h('span', {className:'bh-muted'}, t(availability === 'archived' ? 'source.conversationArchived' : 'source.conversationUnavailable')),

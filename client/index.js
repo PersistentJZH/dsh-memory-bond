@@ -554,7 +554,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
       ].filter(Boolean).join(' · ')
       return h('details', { className: 'dpm-turn-panel', 'data-memory-turn-receipts': answerSeq ?? '',
         onToggle: e => setOpen(e.currentTarget.open) },
-        h('summary', null, h(MemorySettingsIcon, { size: 18 }), h('span', null, t('turnReceipts.title')),
+        h('summary', null, h(MemoryBondLogo, { size: 18 }), h('span', null, t('turnReceipts.title')),
           counts && h('span', { className: 'dpm-turn-counts' }, counts)),
         h('div', { className: 'dpm-turn-body' },
           open && answerSeq !== undefined && h(React.Fragment, null,
@@ -600,7 +600,6 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
       refresh: 'M4 9a8 8 0 0 1 14-3l2 3 M20 4v5h-5 M20 15a8 8 0 0 1-14 3l-2-3 M4 20v-5h5',
       trash: 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
       alert: 'M12 3 1.8 20h20.4z M12 9v4 M12 16v.5',
-      handoff: 'M3 6h10a4 4 0 0 1 4 4v5 M13 11l4 4 4-4 M3 12h5 M3 18h9',
       branch: 'M6 8v8 M8.5 5.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M8.5 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M20.5 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M18 9c0 6-6 6-12 7',
       edit: 'm14 5 5 5 M4 20l5-1 12-12-4-4L5 15z',
       terminal: 'm4 6 6 6-6 6 M13 18h7',
@@ -3135,10 +3134,10 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
               : h('p', { className: 'dpm-muted', role: 'status' }, list.phase === 'pending'
                 ? t('sessions.loading') : t('sessions.empty'))))))
     }
-    function MemorySettingsIcon({ size }) {
+    function MemoryBondLogo({ size }) {
       const crossing = React.useId()
       // Match the packaged memory-icon.svg while inheriting the menu text color.
-      return h('svg', { width: size, height: size, viewBox: '0 0 128 128', 'aria-hidden': true },
+      return h('svg', { width: size, height: size, viewBox: '0 0 128 128', 'aria-hidden': true, focusable: false },
         h('defs', null, h('mask', { id: crossing, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: 128, height: 128 },
           h('rect', { width: 128, height: 128, fill: 'white' }),
           h('path', { d: 'M58 68.67 70 51.33', fill: 'none', stroke: 'black', strokeWidth: 16 }))),
@@ -3163,7 +3162,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
     }
     const inject = sessionId => ({ ctl: controllerFor(sessionId), sessionId })
     ctx.inject(['contextMenus', 'conversation'], host =>
-      registerHandoffs(host, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, backupIcon, handoffStyles))
+      registerHandoffs(host, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, backupIcon, MemoryBondLogo, handoffStyles))
     for (const [name, id, component] of [
       ['conversation.chat.turnTail', 'dsh-memory-bond/review', Tail],
       ['conversation.session.header.utilities', 'dsh-memory-bond/inbox', Inbox],
@@ -3174,6 +3173,6 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
     }, MemorySettings))
     ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
       name: 'settings.section.icon', id: section,
-    }, MemorySettingsIcon))
+    }, MemoryBondLogo))
   }
 }

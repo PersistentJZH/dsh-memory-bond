@@ -53,7 +53,8 @@ exports.apply = (ctx, config) => {
     async listModels(provider) { return [await this.resolveModel(provider, 'fixture')] }
     async resolveModel(provider, id) { return { provider, id, name: id } }
     async *stream(req) {
-      if (req.messages[0]?.source?.kind === 'project-memory-handoff') {
+      const kind = req.messages[0]?.source?.kind
+      if (kind === 'project-memory-handoff' || kind === 'project-memory-handoff-notes') {
         const deadline = Date.now() + 10_000
         if (spec.handoffHold && existsSync(spec.handoffHold) && readFileSync(spec.handoffHold, 'utf8') === 'fail')
           throw Error('The fixture model is unavailable')
@@ -63,13 +64,18 @@ exports.apply = (ctx, config) => {
         const zh = evidence.language === 'zh'
         const request = evidence.excerpts.find(e => e.role === 'user' && e.text === spec.handoffRequest)
         const pending = evidence.excerpts.find(e => e.role === 'assistant' && e.text === 'The comparison is still pending.')
-        const notes = request && pending ? {
-          status:'task', goal:zh ? '核对两轮会话中的导出检查' : 'Review the export checks across both turns',
-          attempts:'', blocker:'', next:zh ? '比对两轮的导出结果。' : 'Compare the two export results.',
-          request:{seq:request.seq, quote:request.text}, pending:{seq:pending.seq, quote:pending.text},
-        } : {status:'no_task'}
+        const userStates = evidence.excerpts.filter(e => e.role === 'user')
+          .map(e => ({seq:e.seq, state:e === request && pending ? 'open' : 'settled'}))
+        const decision = request && pending ? {userStates, status:'task',
+          request:{seq:request.seq, quote:request.text}, pending:{seq:pending.seq, quote:pending.text}} : {userStates, status:'no_task'}
+        const reply = kind === 'project-memory-handoff' ? decision : {
+          goal:zh ? '核对两轮会话中的导出检查' : 'Review the export checks across both turns',
+          progress:[{text:zh ? '两轮导出检查均已返回结果。' : 'Both export checks returned a result.',
+            checkSeqs:evidence.checks.filter(c => [spec.receiptCommand,'echo handoff-second-check'].includes(c.command)).map(c => c.seq)}],
+          blocker:'', next:zh ? '比对两轮的导出结果。' : 'Compare the two export results.',
+        }
         yield { type:'block-start', blockType:'text', index:0 }
-        yield { type:'block-end', index:0, block:{type:'text', text:JSON.stringify(notes)} }
+        yield { type:'block-end', index:0, block:{type:'text', text:JSON.stringify(reply)} }
         yield { type:'finish', reason:{kind:'stop'} }
         return
       }
@@ -98,6 +104,17 @@ exports.apply = (ctx, config) => {
       }
       const user = req.messages.findLast(m => m.role === 'user' && m.source?.kind === 'user')
       const message = user?.content.map(b => b.text).join('')
+      if (spec.handoffRequest && message === spec.handoffRequest) {
+        const count = req.messages.slice(req.messages.lastIndexOf(user) + 1).filter(m => m.role === 'tool').length
+        const command = ['echo handoff-second-check', 'pwd'][count]
+        if (command) {
+          yield {type:'block-start', blockType:'tool-call', index:0}
+          yield {type:'block-end', index:0, block:{type:'tool-call', id:'handoff-observation-' + count, name:'bash',
+            arguments:JSON.stringify({description:'Inspect the export fixture', command})}}
+          yield {type:'finish', reason:{kind:'tool-calls'}}
+          return
+        }
+      }
       if (message === spec.receiptRun) {
         const results = req.messages.slice(req.messages.lastIndexOf(user) + 1).filter(m => m.role === 'tool')
         const body = results.length && JSON.parse(results[0].content[0].text)
