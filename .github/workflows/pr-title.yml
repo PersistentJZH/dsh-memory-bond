@@ -1,0 +1,34 @@
+name: Pull request title
+
+on:
+  # Read the title using the workflow on the base branch, without checking out PR code.
+  pull_request_target:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the Conventional Commits title
+        run: |
+          node <<'NODE'
+          const { readFileSync } = require('node:fs')
+          const { pull_request } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
+          const title = pull_request.title
+          const types = 'feat|fix|deps|docs|style|refactor|perf|test|build|ci|chore|revert'
+          const header = new RegExp(`^(?:${types})(?:\\([a-z0-9][a-z0-9._/-]*\\))?!?: `)
+          const description = title.replace(header, '')
+
+          if (description === title || !description || description.trim() !== description || /[\r\n]/.test(description)) {
+            console.error('::error::Use type(scope): description, for example fix: preserve snapshot restore counts. Scope is optional. Allowed types: ' + types.split('|').join(', ') + '.')
+            process.exitCode = 1
+          }
+          NODE
