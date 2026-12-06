@@ -1,6 +1,6 @@
 {
   "name": "dsh-memory-bond",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Model-guided local memory for standing agreements and on-demand recall in DeepSeek Harness",
   "license": "MIT",
   "author": "PersistentJZH",

@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.1.0...v1.2.0) (2026-12-06)
+
+
+### Features
+
+* hand off unfinished tasks between project sessions ([#12](https://github.com/PersistentJZH/dsh-memory-bond/issues/12)) ([56c26fa](https://github.com/PersistentJZH/dsh-memory-bond/commit/56c26fa2d28f27a1ea34f10c0881f3f0881ce28a))
+
+
+### Bug Fixes
+
+* **ui:** simplify memory sources and truncate collapsed titles ([#13](https://github.com/PersistentJZH/dsh-memory-bond/issues/13)) ([ee94ffe](https://github.com/PersistentJZH/dsh-memory-bond/commit/ee94ffef68c49de8243a19370509cfdf01a70147)), closes [#11](https://github.com/PersistentJZH/dsh-memory-bond/issues/11)
+
 ## 1.1.0 (2026-12-05)
 
 
