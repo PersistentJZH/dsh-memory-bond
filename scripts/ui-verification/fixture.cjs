@@ -61,10 +61,13 @@ exports.apply = (ctx, config) => {
           await new Promise(resolve => setTimeout(resolve, 40))
         const evidence = JSON.parse(req.messages[0].content[0].text)
         const zh = evidence.language === 'zh'
-        const notes = {status:'task', goal:zh ? '核对导出检查记录' : 'Review the export check', attempts:'', blocker:'', next:''}
-        if (evidence.checks.some(c => c.command === spec.receiptCommand) &&
-            evidence.excerpts.some(e => e.text === spec.receiptHint))
-          notes.goal = zh ? '核对两轮会话中的导出检查' : 'Review the export checks across both turns'
+        const request = evidence.excerpts.find(e => e.role === 'user' && e.text === spec.handoffRequest)
+        const pending = evidence.excerpts.find(e => e.role === 'assistant' && e.text === 'The comparison is still pending.')
+        const notes = request && pending ? {
+          status:'task', goal:zh ? '核对两轮会话中的导出检查' : 'Review the export checks across both turns',
+          attempts:'', blocker:'', next:zh ? '比对两轮的导出结果。' : 'Compare the two export results.',
+          request:{seq:request.seq, quote:request.text}, pending:{seq:pending.seq, quote:pending.text},
+        } : {status:'no_task'}
         yield { type:'block-start', blockType:'text', index:0 }
         yield { type:'block-end', index:0, block:{type:'text', text:JSON.stringify(notes)} }
         yield { type:'finish', reason:{kind:'stop'} }
@@ -160,6 +163,7 @@ exports.apply = (ctx, config) => {
           }
         }
         let text = 'UI fixture completed.'
+        if (spec.handoffRequest && message === spec.handoffRequest) text = 'The comparison is still pending.'
         if (/^# (Task handoff|任务交接)\n/.test(message ?? '') && message.includes(spec.receiptCommand) &&
             (message.includes('Compare temporary directory cleanup.') || message.includes('核对临时目录的清理顺序')) &&
             req.messages.filter(m => m.source?.kind === 'user').length === 1) text = 'Resumed from verified handoff.'

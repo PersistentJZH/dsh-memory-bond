@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 
-export async function verifyHandoff({page, repo, t, seed, command, screenshot, holdSummary}) {
+export async function verifyHandoff({page, repo, t, seed, beginTask, command, screenshot, holdSummary}) {
   await seed()
   const zh = t('language') === 'zh'
   const goal = zh ? '修复导出后残留临时目录的问题' : 'Repair temporary directory cleanup after export'
@@ -9,6 +9,7 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
   const attempts = zh ? '调整等待时间后仍能复现。已排除超时，接手时可以直接检查清理函数。' : 'Increasing the timeout did not help.'
   const blocker = zh ? '写入失败时偶尔会留下空目录，触发条件还需要确认。' : 'A failed write occasionally leaves an empty directory.'
   const secondGoal = zh ? '核对两轮会话中的导出检查' : 'Review the export checks across both turns'
+  const generatedNext = zh ? '比对两轮的导出结果。' : 'Compare the two export results.'
   const chat = page.locator('[data-conversation-session]').first()
   const source = await chat.getAttribute('data-conversation-session')
   const dialog = page.getByRole('dialog', {name:t('handoff.menu')})
@@ -24,6 +25,18 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
   }
   async function pick(title) { await dialog.getByRole('button', {name:title, exact:true}).click() }
 
+  await openFromMenu()
+  await dialog.getByText(t('handoff.noTask'), {exact:true}).waitFor()
+  assert.equal(await dialog.locator('footer, textarea').count(), 0)
+  assert.equal(await dialog.getByRole('button', {name:t('handoff.retry')}).count(), 0)
+  await screenshot(dialog, 'handoff-no-task')
+  await click('library')
+  await dialog.getByText(t('handoff.empty'), {exact:true}).waitFor()
+  await click('close')
+  await openFromMenu()
+  await dialog.getByText(t('handoff.noTask'), {exact:true}).waitFor()
+  await click('close')
+  await beginTask()
   await menu()
   await entry.waitFor()
   await screenshot(page, 'handoff-menu')
@@ -31,7 +44,7 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
   await dialog.getByRole('heading', {name:secondGoal}).waitFor()
   assert.ok(await dialog.evaluate(el => el.matches(':modal')))
   assert.equal(await dialog.getByRole('textbox').count(), 0, 'opens as a readable brief')
-  await dialog.getByText(t('handoff.noNext'), {exact:true}).waitFor()
+  await dialog.getByText(generatedNext, {exact:true}).waitFor()
   assert.ok(await dialog.locator('.bh-next').evaluate(el => {
     const css = getComputedStyle(el)
     return css.borderLeftWidth === '0px' && css.backgroundColor === 'rgba(0, 0, 0, 0)' && !el.querySelector('svg')
@@ -39,6 +52,8 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
 
   await click('edit')
   await field('goal').fill(goal)
+  await field('next').fill('')
+  assert.ok(await dialog.getByRole('button', {name:t('handoff.save'), exact:true}).isDisabled())
   await field('next').fill(next)
   await click('addAttempts')
   await field('attempts').fill(attempts.repeat(5))
@@ -60,7 +75,12 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
   assert.equal(await dialog.locator('.bh-record pre').first().innerText(), command)
   await select.selectOption('')
   await expand('agreements')
-  await dialog.getByRole('checkbox').first().check()
+  const agreement = dialog.locator('label.bh-agreement').first()
+  const receiptLabel = await agreement.locator('small').innerText()
+  const turnIds = await chat.locator('[data-chat-turn]').evaluateAll(rows => rows.map(row => row.dataset.chatTurn))
+  const receiptTurn = turnIds.find(turn => t('handoff.receipt', {turn, rev:1}) === receiptLabel)
+  assert.ok(receiptTurn, 'the selected agreement refers to a turn in this session')
+  await agreement.getByRole('checkbox').check()
 
   // Draft text and evidence selections survive navigation. Copying does not create a card.
   await click('library')
@@ -118,7 +138,7 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
     await dialog.getByText(t('handoff.suggesting'), {exact:true}).waitFor()
   } finally { holdSummary(false) }
   await dialog.getByRole('heading', {name:secondGoal}).waitFor()
-  await dialog.getByText(t('handoff.noNext'), {exact:true}).waitFor()
+  await dialog.getByText(generatedNext, {exact:true}).waitFor()
   await click('continue')
   await page.waitForFunction(({source, secondGoal}) =>
     document.querySelector('[data-conversation-session]')?.dataset.conversationSession !== source &&
@@ -166,8 +186,8 @@ export async function verifyHandoff({page, repo, t, seed, command, screenshot, h
     await click('library')
     await pick(goal)
     await expand('agreements')
-    await dialog.getByRole('button', {name:t('handoff.receipt', {turn:2, rev:1})}).click()
-    await chat.locator('[data-project-memory-turn="2"] details[open]').waitFor()
+    await dialog.getByRole('button', {name:receiptLabel, exact:true}).click()
+    await chat.locator('[data-project-memory-turn="' + receiptTurn + '"] details[open]').waitFor()
     assert.equal(await chat.getAttribute('data-conversation-session'), source)
     await openFromMenu()
     await click('library')

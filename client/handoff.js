@@ -99,11 +99,10 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         h('span', {className:'bh-chevron'}, icon('chevron', 13)))),
       h('div', {className:'bh-disclosure-content'}, children))
   }
-  function NoteField({name, value, onChange, focus, generatedGoal}) {
+  function NoteField({name, value, onChange, focus, placeholder}) {
     const id = React.useId()
     const field = useRef(null)
     useEffect(() => { if (focus) field.current?.focus() }, [focus])
-    const placeholder = name === 'goal' ? generatedGoal : name === 'next' ? word('noNext') : ''
     return h('div', null, h('label', {className:'bh-label', htmlFor:id}, word(name)),
       h('div', {className:'bh-grow'},
         h('span', {'aria-hidden':true, className:'bh-measure'}, (value || placeholder) + '\u200b'),
@@ -118,7 +117,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       h('div', {className:'bh-titlerow'}, h('span', {className:'bh-kicker'}, word('edit')),
         button('preview', finish, {glyph:'eye'})),
       ...['goal','next',...optional].map(name => h(NoteField, {key:name, name, value:notes[name], onChange,
-        focus:name === focusField, generatedGoal})),
+        focus:name === focusField, placeholder:name === 'goal' ? generatedGoal : ''})),
       hidden.length > 0 && h('div', {className:'bh-inline-actions'}, hidden.map(name =>
         button(name === 'attempts' ? 'addAttempts' : 'addBlocker', () => {
           setFocusField(name); setOptional([...optional, name])
@@ -131,9 +130,9 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
           edit && button('edit', () => edit('goal'), {glyph:'edit'})),
         h('h3', {className:'bh-goal'}, notes.goal),
         h(Position, {position})),
-      h('section', {className:'bh-next'},
+      notes.next && h('section', {className:'bh-next'},
         h('div', {className:'bh-kicker'}, word('next')),
-        h('p', {className:notes.next ? 'bh-prose' : 'bh-muted'}, notes.next || word('noNext'))),
+        h('p', {className:'bh-prose'}, notes.next)),
       notes.blocker && h('div', {className:'bh-blocker'}, h('span', {className:'bh-kicker'}, word('blocker')),
         h('p', {className:'bh-prose'}, notes.blocker)))
   }
@@ -163,7 +162,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         'aria-label':word('search'), onChange:event => setQuery(event.target.value)}),
       rows.length ? h('div', {className:'bh-list'}, rows.map(card =>
         h('button', {key:card.id, type:'button', onClick:() => pick(card.id), 'aria-label':card.goal},
-          h('strong', null, card.goal), h('span', {className:'bh-muted bh-excerpt'}, card.next || word('noNext')),
+          h('strong', null, card.goal), card.next && h('span', {className:'bh-muted bh-excerpt'}, card.next),
           h('small', {className:'bh-muted'}, [card.branch, date.format(card.saved)].filter(Boolean).join(' · ')),
           icon('chevron', 15)))) : h('p', {className:'bh-muted'}, word(cards.length ? 'noMatches' : 'empty')))
   }
@@ -178,10 +177,10 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     const [copied, setCopied] = useState(false), [manualCopy, setManualCopy] = useState('')
     const pending = useRef(null), suggestion = useRef(null), manual = useRef(null)
     useEffect(() => {
-      if (!draft?.notes) return
+      if (!draft || (!draft.notes && generation !== 'noTask')) return
       const {id, basis, notes, generatedGoal, checkSeq, selected} = draft
       draftCache.current = {sessionId, cwd:context.cwd, basis, fields:{id, notes, generatedGoal, checkSeq, selected}}
-    }, [draft, draftCache, sessionId, context.cwd])
+    }, [draft, generation, draftCache, sessionId, context.cwd])
     const availability = useSyncExternalStore(subscribeSourceLinks,
       () => detail ? sourceLinkState(detail.card.session) : 'unavailable')
     const {page} = location
@@ -226,6 +225,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       const cached = draftCache.current
       if (cached?.sessionId === sessionId && cached.cwd === context.cwd && cached.basis === packet.basis) {
         setDraft({...packet, ...cached.fields})
+        if (!cached.fields.notes) setGeneration('noTask')
         return
       }
       draftCache.current = null
@@ -271,7 +271,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     function updateDraft(changes) {
       resetFeedback(); setDraft(old => ({...old, ...changes}))
     }
-    const draftNotes = draft?.notes && {...draft.notes, goal:draft.notes.goal.trim() || draft.generatedGoal}
+    const draftNotes = draft?.notes && {...draft.notes, goal:draft.notes.goal.trim() || draft.generatedGoal, next:draft.notes.next.trim()}
     function draftPayload() {
       return {id:draft.id, basis:draft.basis, notes:draftNotes, checkSeq:draft.checkSeq, agreements:draft.selected}
     }
@@ -325,7 +325,8 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     const check = isDraft ? draft?.checks.find(c => c.seq === draft.checkSeq) : detail?.card.check
     const agreements = isDraft ? draft?.agreements : detail?.agreements
     const unavailable = isCard && detail && detail.card.agreements.length > agreements.length
-    const disabled = Boolean(busy)
+    const missingNext = isDraft && draftNotes && !draftNotes.next
+    const disabled = Boolean(busy || missingNext)
     function selectAgreement(ref, include) {
       const selected = include ? [...draft.selected, {id:ref.id, rev:ref.rev}]
         : draft.selected.filter(a => a.id !== ref.id || a.rev !== ref.rev)
@@ -355,7 +356,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
           h('p', {role:generation.error ? 'alert' : 'status'},
             generation === 'suggesting' && h('span', {className:'bh-spinner', 'aria-hidden':true}),
             generation.error ? uiError(generation.error) : word(generation)),
-          (generation.error || generation === 'noTask') && button('retry', () => visit('draft', null, {refresh:true}), {variant:'secondary'})),
+          generation.error && button('retry', () => visit('draft', null, {refresh:true}), {variant:'secondary'})),
         page === 'list' && cards && h(Library, {cards, query, setQuery, pick:id => visit('card', id)}),
         item && h('div', {className:'bh-stack'},
           isCard && detail.mismatch && h('p', {className:'bh-warning', role:'status'},
@@ -380,6 +381,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       error && h('div', {className:'bh-error', role:'alert'}, uiError(error),
         error.code !== 'handoff_draft_busy' && h('button', {type:'button', className:'bh-btn bh-link',
           onClick:() => visit(page, location.id, {refresh:true})}, t('reload'))),
+      missingNext && h('p', {className:'bh-status', role:'status'}, t('error.handoff_notes_required')),
       readOnly && item && h('p', {className:'bh-status'}, t('error.read_only')),
       item && h('footer', {className:'bh-footer'},
         button(copied ? 'copied' : 'copy', copy, {className:'bh-copy', glyph:copied ? 'check' : 'copy', disabled, 'aria-live':'polite'}),

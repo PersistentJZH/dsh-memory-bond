@@ -74,7 +74,7 @@ Suppose you tell your assistant, “For this project, lead release notes with us
 
 ## Hand off an unfinished task
 
-Choose **… → Hand off current task** in a project session. The session’s model generates the card from user requests, assistant replies and recorded commands. Completed tasks include work already done. When the conversation has no pending action, the card shows **No follow-up was identified**. Use the generated card directly or choose **Edit details** to adjust it. If generation fails, choose **Generate again**.
+Choose **… → Hand off current task** in a project session. The session’s model checks user requests against later replies and command results. When specific work remains, it generates a card with the goal and next step. Use the card directly or choose **Edit details** to adjust it. A session that only sets a standing agreement or has already finished the work shows **There’s no unfinished task to hand off.** If generation fails, choose **Generate again**.
 
 Expand **Command record** to choose or omit a command and its output. You can also select project agreements delivered in earlier turns. Browse **Saved** or close the dialog to consult the current conversation. Reopen it to pick up your review while the session evidence and checkout still match.
 

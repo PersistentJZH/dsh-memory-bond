@@ -10,7 +10,7 @@ import { ProjectMemory } from '../src/service.ts'
 import { MemoryStore } from '../src/store.ts'
 import { tempDirectory } from './temp-directory.ts'
 
-type SummaryInput = {excerpts:{role:string; seq:number; text:string}[]; checks:{command:string}[]}
+type SummaryInput = {excerpts:{role:string; seq:number; text:string}[]; checks:{seq:number; result:string; command:string}[]}
 function fixture(t: TestContext, summarize?: (input: SummaryInput) => unknown) {
   const profile = tempDirectory('handoff-')
   const repo = join(profile, 'repo'), other = join(profile, 'other'), subdir = join(repo, 'src')
@@ -161,22 +161,25 @@ test('an interrupted operation is disclosed as a command record and a draft can 
 })
 
 test('a generated goal comes from the model even when recent user messages are pasted terminal output', async t => {
-  const request = '帮我发布到 npm', log = 'npm notice Your package is being processed.\n+ example@0.3.0-alpha.0'
-  const notes = {goal:'将 example 的预发布版本发布到 npm', attempts:'已核对预发布版本。', blocker:'', next:''}
+  const request = '帮我发布到 npm 并核对 alpha 标签', log = 'npm notice Your package is being processed.\n+ example@0.3.0-alpha.0'
+  const update = '注册表已列出这个版本，alpha 标签还未核对。'
+  const notes = {goal:'发布 example 并核对预发布标签', attempts:'注册表已列出预发布版本。', blocker:'', next:'核对 alpha 标签是否指向刚发布的版本。'}
   let calls = 0
   const f = fixture(t, evidence => {
     calls++
     assert.equal(evidence.excerpts[0].text, request)
     assert.ok(evidence.excerpts.some(e => e.role === 'user' && e.text === log))
-    assert.ok(evidence.excerpts.some(e => e.role === 'assistant' && e.text === '注册表已列出这个版本。'))
+    const pending = evidence.excerpts.find(e => e.role === 'assistant' && e.text === update)
+    assert.ok(pending)
     assert.ok(!evidence.excerpts.some(e => e.text.includes('excluded evidence')))
-    return calls === 1 ? {status:'task', ...notes, goal:log} : {status:'task', ...notes}
+    return {status:'task', ...notes, goal:calls === 1 ? log : notes.goal,
+      request:{seq:evidence.excerpts[0].seq, quote:request}, pending:{seq:pending.seq, quote:'alpha 标签还未核对'}}
   })
   const origin = f.session('publish')
   origin.turn(1, request, '正在核对发布信息。')
   for (let turn=2; turn<16; turn++) origin.turn(turn, '看一下进度', '仍在等待。')
   origin.turn(16, '不要记住 excluded evidence', 'excluded evidence')
-  origin.turn(17, log, '注册表已列出这个版本。')
+  origin.turn(17, log, update)
   const draft = await f.call('draft', origin.agent)
   assert.equal(draft.notes, undefined)
   assert.equal(calls, 0)
@@ -187,14 +190,14 @@ test('a generated goal comes from the model even when recent user messages are p
   await f.call('save', origin.agent, card)
   const saved = await f.call('read', origin.agent, {id:draft.id,language:'zh'})
   assert.ok(saved.text?.includes(notes.goal))
-  assert.doesNotMatch(saved.text!, /npm notice|下一步：/)
+  assert.ok(saved.text?.includes(notes.next))
+  assert.doesNotMatch(saved.text!, /npm notice/)
 })
 
-test('a completed weather change retains a supported follow-up, and generation failures never become blank cards', async t => {
-  const notes = {goal:'为阳朔攻略补充天气信息',next:'出发前再确认天气预报。',attempts:'天气已加入页面。',blocker:''}
-  let reply:unknown = {status:'task', ...notes, nextQuote:'出发前建议再确认一次'}
-  const f = fixture(t, evidence => {
-    assert.ok(evidence.excerpts.some(e => e.text === '加一个天气信息'))
+test('a settled request has no card, but the user can take up a suggested follow-up in a later turn', async t => {
+  const notes = {goal:'更新出发当天的行李建议',next:'用明天的预报更新行李建议。',attempts:'天气已加入页面。',blocker:''}
+  let reply:unknown = {status:'no_task'}
+  const f = fixture(t, () => {
     if (reply instanceof Error) throw reply
     return reply
   })
@@ -202,18 +205,69 @@ test('a completed weather change retains a supported follow-up, and generation f
   const empty = await f.call('draft', origin.agent)
   assert.equal(empty.hasConversation, false)
   origin.turn(1, '加一个天气信息', '已把天气加到阳朔攻略，出发前建议再确认一次。')
-  const draft = await f.call('draft', origin.agent)
+  let draft = await f.call('draft', origin.agent)
   const generate = () => f.call('suggest', origin.agent, {basis:draft.basis})
-  assert.deepEqual((await generate()).notes, notes)
-  reply = {status:'task', ...notes, next:'重新发布页面。', nextQuote:'re-deploy the page'}
-  assert.deepEqual((await generate()).notes, {...notes, next:''})
-  reply = {status:'no_task'}
   assert.equal((await generate()).notes, null)
+  const user = '那就明天用新预报更新行李建议。'
+  const answer = origin.turn(2, user, '明天更新，今天的行程页已完成。')
+  await assert.rejects(generate(), {code:'handoff_changed'})
+  draft = await f.call('draft', origin.agent)
+  const request = {seq:answer - 1, quote:user}, pending = {seq:answer, quote:'明天更新'}
+  reply = {status:'task', ...notes, request, pending}
+  assert.deepEqual((await generate()).notes, notes)
+  for (const invalid of [{request:pending}, {pending:{seq:answer, quote:user}}, {next:''}]) {
+    reply = {status:'task', ...notes, request, pending, ...invalid}
+    await assert.rejects(generate(), {code:'handoff_generation_failed'})
+  }
+  const blank = {id:draft.id, basis:draft.basis, checkSeq:null, agreements:[], notes:{...notes, next:'  '}}
+  for (const method of ['preview','save']) await assert.rejects(f.call(method, origin.agent, blank), {code:'handoff_notes_required'})
   reply = {goal:'', next:'', attempts:'', blocker:''}
   await assert.rejects(generate(), {code:'handoff_generation_failed'})
   reply = new Error('provider unavailable')
   await assert.rejects(generate(), {code:'handoff_generation_failed'})
   assert.deepEqual(await f.call('list', origin.agent), {cards:[]})
+})
+
+test('a previously saved card without an outstanding step can still be read and archived', async t => {
+  const f = fixture(t), origin = f.session('previous')
+  const draft = await f.call('draft', origin.agent)
+  const notes = {goal:'Previous release', next:'', attempts:'Verified the release.', blocker:''}
+  f.memory.store.handoffs.save(f.memory.rootDomain(origin.agent, true).id, {
+    id:draft.id!, session:origin.agent.id, stream:f.memory.storeId(origin.agent.session), anchor:null,
+    position:draft.position!, notes, check:null, agreements:[],
+  })
+  const saved = await f.call('read', origin.agent, {id:draft.id})
+  assert.deepEqual(saved.card?.notes, notes)
+  assert.doesNotMatch(saved.text!, /Next step/)
+  await f.call('archive', origin.agent, {id:draft.id})
+  assert.deepEqual(await f.call('list', origin.agent), {cards:[]})
+})
+
+test('the model can ground unfinished work in a recorded result alongside a standing agreement', async t => {
+  const notes = {goal:'Push the prepared fix', attempts:'The push was interrupted.', next:'Check whether the remote received the commit.', blocker:''}
+  const f = fixture(t, ({excerpts, checks}) => {
+    const request = excerpts.find(e => e.text === 'Please push the prepared fix.')
+    if (!request) return {status:'no_task'}
+    assert.deepEqual(checks.map(c => c.command), ['git status','git push'])
+    const failure = checks[1]
+    return {status:'task', ...notes, request:{seq:request.seq, quote:request.text}, pending:{seq:failure.seq, quote:failure.result}}
+  })
+  const source = f.session('mixed')
+  source.turn(1, '以后写完代码都要提交。', '已记下这个项目约定。')
+  const settled = await f.call('draft', source.agent)
+  assert.equal((await f.call('suggest', source.agent, {basis:settled.basis})).notes, null)
+  source.append('turn/start', {turn:2})
+  source.append('user/message', {source:{kind:'user'},content:[{type:'text',text:'Please push the prepared fix.'}]})
+  for (const [command, result, isError] of [['git status','clean',false],['git push','Error: tool call aborted',true]] as const) {
+    const callId = 'call-' + source.events.length
+    const seq = source.append('tool/call',{turn:2,step:1,name:'bash',callId,arguments:JSON.stringify({command})})
+    source.append('tool/result',{turn:2,step:1,message:{role:'tool',source:{kind:'tool',callId},toolCallId:callId,isError,
+      content:[{type:'text',text:result}]}},{surfaceOp:'append', sourceEventSeqs:[seq]})
+  }
+  source.append('turn/end', {turn:2})
+  const active = await f.call('draft', source.agent)
+  assert.deepEqual((await f.call('suggest', source.agent, {basis:active.basis})).notes, notes)
+  assert.deepEqual(await f.call('list', source.agent), {cards:[]})
 })
 
 test('the turn receipt follows the submitted card and its exact session instead of draft preparation', async t => {
