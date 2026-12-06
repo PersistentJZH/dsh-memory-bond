@@ -12,6 +12,7 @@ import { isMemorySlot, isPersonalSlot, isSemanticSlot, semanticSlot, type Memory
 
 import { isImportScaffolding, type ImportFile } from './file-import.ts'
 import { FileImportStore, fileImportSchema } from './file-import-store.ts'
+import { HandoffStore, handoffSchema } from './handoff-store.ts'
 
 import type { SubmittedOption } from './question-answers.ts'
 
@@ -366,6 +367,7 @@ export class MemoryStore {
   readonly directory: string
   private readonly searchIndex: SearchIndex
   readonly portable: PortableStore
+  readonly handoffs: HandoffStore
   readonly fileImports: FileImportStore
   readonly turnReviews: ReviewLedger
   readonly consolidation: ConsolidationStore
@@ -440,11 +442,13 @@ export class MemoryStore {
           domain,session,json_extract(meta,'$.store'),json_extract(meta,'$.turn'),json_extract(meta,'$.step')
         ) WHERE ${requestEvents}`)
         this.db.exec(portableSchema)
+        this.db.exec(handoffSchema)
         this.db.exec(knowledgeHookIndexes)
         this.maintenance.reconcileConsent(version === 0)
         this.searchIndex.ensureTopicLabels()
         this.searchIndex.syncVectorFormat()
       })
+      this.handoffs = new HandoffStore(this.db, work => this.tx(work))
       this.portable = new PortableStore(this.db, this.maintenance, {
         tx: work => this.tx(work),
         list: domain => this.list(domain),

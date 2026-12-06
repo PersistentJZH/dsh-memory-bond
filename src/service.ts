@@ -7,7 +7,7 @@ import { candidateRows, parseCandidate, planSemantic, semanticDraft, targetMisma
 import { isDeepStrictEqual } from 'node:util'
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
+import { refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory, submittedHandoffCards } from './automatic.ts'
 import { resolveDomainCached, type AccessDomain } from './domain.ts'
 import {
   MemoryStore,
@@ -32,7 +32,7 @@ import {
   sameRule,
   validateRule,
 } from './policy.ts'
-import { bindSource, boundSourceDomain, loadedGuidance, sources, sourceStore } from './sources.ts'
+import { bindSource, boundSourceDomain, boundTurnSources, loadedGuidance, sources, sourceStore } from './sources.ts'
 import { questionForm, selectedAction, type SelectionEvidence } from './question-answers.ts'
 import { proposalReceipts } from './proposal-receipts.ts'
 import { ToolExperienceEvidence } from './tool-experience.ts'
@@ -178,8 +178,8 @@ export class ProjectMemory {
     if (domain.id === this.personal.id) return
     const source = this.bashEvidence.source(agent, domain, generation, this.storeId(agent.session), callId)
     if (!source) return
-    const blocks = sources(agent.session, domain, source.storeId, source.turnId)
-    if (!blocks.some(b => !b.question && b.memoryGeneration === generation) ||
+    const {blocks, userGenerations} = boundTurnSources(agent.session, domain, source.storeId, source.turnId)
+    if (!userGenerations.has(generation) ||
         blocks.some(b => b.refused || refusesAutomaticMemory(b.text))) return
     return { domain, source }
   }
@@ -367,7 +367,21 @@ export class ProjectMemory {
     const writes = proposalReceipts(events.slice(start + 1, answerSeq), turn, domain.id, store,
       cwd => (resolveDomainCached(this.profile, cwd, this.config.nonGitRoots) ?? this.personal).id === domain.id,
       knownWriteReason)
-    return { ...(writes && { writes }), requests: this.store.turnReceipts(scopes.map(scope => scope.id), session.id,
+    // Preparing a composer draft is not delivery. Match the block in this answer's actual user input.
+    let handoff
+    for (let i = start + 1; i < answerSeq; i++) {
+      const e = events[i]
+      for (const card of submittedHandoffCards(e)) {
+        const used = this.store.handoffs.received(domain.id, session.id, store, e.seq, card)
+        if (!used || this.ctx.get('remoteAccess')?.allows({kind:'session', id:used.source}) === false) continue
+        const agreements = used.agreements.map(ref => {
+          const rule = this.current(domain, ref.id, ref.rev)
+          return { ...ref, topic: rule && !rule.sensitive ? rule.semanticTopic : undefined }
+        })
+        handoff = { id: used.id, goal: used.goal, agreements }
+      }
+    }
+    return { ...(handoff && { handoff }), ...(writes && { writes }), requests: this.store.turnReceipts(scopes.map(scope => scope.id), session.id,
       store, String(turn), step, (domainId, ref) => {
         const key = JSON.stringify([domainId, ref.id, ref.rev])
         if (!labels.has(key)) {
@@ -952,7 +966,7 @@ export class ProjectMemory {
     const authorized = blocks.filter(block => block.memoryGeneration === generation)
     if (blocks.length && !authorized.length) return { events: [], records, reason: 'source_unavailable' }
     const events = authorized.filter(block => (root === agent || !block.question) && !skipsAutomaticMemory(block.text) &&
-      !skipsAutomaticMemory(messageText(records.get(block.seq)?.data)))
+      !skipsUserMemory(messageText(records.get(block.seq)?.data)))
     return { events: agent === root ? events : events.map(({formSelections, ...block}) => block), records }
   }
   private applyProposals(root: Agent, agent: Agent, d: AccessDomain, turnId: string, input: unknown,

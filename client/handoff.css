@@ -1,0 +1,133 @@
+.bond-handoff-dialog {
+  --bh-ink: var(--dsw-alias-label-primary, CanvasText);
+  --bh-muted: var(--dsw-alias-label-secondary, GrayText);
+  --bh-paper: var(--dsw-alias-bg-l1, Canvas);
+  --bh-line: var(--dsw-alias-border-l1, color-mix(in srgb, var(--bh-ink) 13%, var(--bh-paper)));
+  --bh-soft: color-mix(in srgb, var(--bh-ink) 4%, var(--bh-paper));
+  --bh-pad: clamp(16px, 4vw, 26px);
+  position: fixed; inset: 0; margin: auto; padding: 0; box-sizing: border-box;
+  inline-size: min(38rem, calc(100% - 24px)); max-inline-size: none;
+  max-block-size: min(85dvh, 48rem); overflow: hidden;
+  border: 1px solid var(--bh-line); border-radius: 16px;
+  box-shadow: 0 14px 52px #0002, 0 2px 8px #0001;
+  background: var(--bh-paper); color: var(--bh-ink); font: inherit;
+  font-size: 14px; line-height: 1.55; text-align: start;
+}
+.bond-handoff-dialog[open] { display: flex; flex-direction: column }
+.bond-handoff-dialog::backdrop { background: #0004 }
+.bond-handoff-dialog *, .bond-handoff-dialog *::before { box-sizing: border-box }
+.bond-handoff-dialog :is(h2,h3,p,pre) { margin: 0 }
+.bond-handoff-dialog :is(button,input,textarea,select) { font: inherit; color: inherit }
+.bond-handoff-dialog button, .bond-handoff-dialog summary { cursor: pointer }
+.bond-handoff-dialog button:disabled { cursor: default; opacity: .5 }
+.bond-handoff-dialog :is(button,input,textarea,select,summary):focus-visible,
+.bond-handoff-resume:focus-visible { outline: 2px solid currentColor; outline-offset: 2px }
+.bond-handoff-dialog svg { flex: none }
+.bh-header, .bh-nav, .bh-footer { flex: none; padding-inline: var(--bh-pad) }
+.bh-header { display: flex; align-items: center; gap: 10px; min-height: 58px; padding-block: 12px 6px }
+.bh-header h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 650; line-height: 1.4 }
+.bh-header .bh-close { margin-inline-start: auto; padding: 6px; min-width: 32px }
+.bh-nav { display: flex; gap: 21px; border-bottom: 1px solid var(--bh-line) }
+.bh-nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 9px 1px 8px; color: var(--bh-muted); font-size: 13px }
+.bh-nav button[aria-current="page"] { color: var(--bh-ink); border-bottom-color: currentColor; font-weight: 600 }
+.bh-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 20px var(--bh-pad); overflow-wrap: anywhere }
+.bh-stack { display: grid; gap: 16px; min-width: 0 }
+.bh-row, .bh-titlerow, .bh-code-position, .bh-inline-actions, .bh-selection { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.bh-titlerow { justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 4px }
+.bh-kicker, .bh-muted, .bh-code-position { color: var(--bh-muted); font-size: 12px }
+.bh-kicker { font-weight: 550 }
+.bh-code-position { gap: 5px; flex-wrap: wrap; margin-top: 7px }
+.bh-code-position code { font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere }
+.bh-code-position .bh-sha { color: var(--bh-muted); border-inline-start: 1px solid var(--bh-line); padding-inline-start: 7px; margin-inline-start: 2px }
+.bh-goal { font-size: 19px; line-height: 1.45; font-weight: 600; letter-spacing: -.015em; white-space: pre-wrap }
+.bh-next { padding-block: 3px }
+.bh-next .bh-kicker { margin-bottom: 5px }
+.bh-prose { white-space: pre-wrap; overflow-wrap: anywhere }
+.bh-blocker { display: grid; grid-template-columns: auto 1fr; gap: 7px; align-items: baseline }
+.bh-blocker .bh-kicker { color: var(--bh-ink) }
+.bh-disclosure { min-width: 0; border-bottom: 1px solid var(--bh-line) }
+.bh-disclosure:last-child { border-bottom: 0 }
+.bh-disclosure summary { display: flex; align-items: center; gap: 8px; min-height: 38px; list-style: none; font-weight: 550; font-size: 13px }
+.bh-disclosure summary::-webkit-details-marker { display: none }
+.bh-disclosure summary .bh-trailing { margin-inline-start: auto; display: flex; align-items: center; gap: 8px }
+.bh-disclosure summary .bh-chevron { display: grid; place-items: center; color: var(--bh-muted) }
+.bh-disclosure[open] > summary .bh-chevron { transform: rotate(90deg) }
+.bh-disclosure-content { display: grid; gap: 8px; padding: 3px 0 12px; min-width: 0 }
+.bh-progress { min-width: 0; border-top: 1px solid var(--bh-line); padding-top: 11px }
+.bh-progress h3 { font-size: 12px; line-height: 1.55 }
+.bh-progress-empty { color: var(--bh-muted) }
+.bh-progress-item + .bh-progress-item, .bh-progress-item + .bh-inline-actions { margin-top: 12px }
+.bh-evidence, .bh-attach { min-width: 0; margin-top: 3px }
+.bh-evidence > summary, .bh-attach > summary { display: inline-flex; align-items: center; gap: 5px; list-style: none; color: var(--bh-muted); font-size: 12px; min-height: 26px }
+.bh-evidence > summary::-webkit-details-marker, .bh-attach > summary::-webkit-details-marker { display: none }
+.bh-evidence[open] > summary svg, .bh-attach[open] > summary svg { transform: rotate(90deg) }
+.bh-records { list-style: none; margin: 4px 0 0; padding: 0 12px; border-radius: 8px; background: var(--bh-soft) }
+.bh-record { min-width: 0; padding-block: 9px }
+.bh-record + .bh-record { border-top: 1px solid var(--bh-line) }
+.bh-record-meta, .bh-picker legend { color: var(--bh-muted); font-size: 12px }
+.bh-record-meta { margin-bottom: 4px }
+.bh-turn-link { color: inherit; font: inherit; background: transparent; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 2px }
+.bh-record pre { font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+.bh-record pre + pre { margin-top: 3px; color: var(--bh-muted) }
+.bh-picker { padding: 0; margin: 5px 0 0; border: 0; min-width: 0 }
+.bh-picker legend { padding: 0; margin-bottom: 3px }
+.bh-option { padding: 8px 0; min-width: 0 }
+.bh-option + .bh-option { border-top: 1px solid var(--bh-line) }
+.bh-choice { display: flex; align-items: baseline; gap: 8px; min-width: 0; cursor: pointer }
+.bh-choice input { flex: none; margin: 0; accent-color: var(--bh-ink) }
+.bh-choice code { min-width: 0; font: 13px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.bh-attach { margin-inline-start: 22px }
+.bh-associations { min-width: 0; border: 0; padding: 0; margin: 8px 0 0 }
+.bh-attach .bh-choice { padding-block: 3px; font-size: 13px }
+.bh-attach .bh-record { background: var(--bh-soft); padding-inline: 10px; border-radius: 6px }
+.bh-agreement { display: flex; align-items: baseline; gap: 8px }
+.bh-agreement input { flex: none; accent-color: var(--bh-ink) }
+.bh-agreement small { display: block; color: var(--bh-muted) }
+.bh-label { display: block; font-size: 13px; font-weight: 550; margin-bottom: 4px }
+.bh-grow { display: grid; min-width: 0 }
+.bh-grow textarea, .bh-grow .bh-measure { grid-area: 1 / 1; inline-size: 100%; min-width: 0; margin: 0; font: inherit; line-height: 1.55; padding: 7px 10px; border: 1px solid var(--bh-line); border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere }
+.bh-grow .bh-measure { visibility: hidden; pointer-events: none }
+.bh-grow textarea { height: 100%; resize: none; overflow: hidden; background: var(--bh-paper) }
+.bh-grow textarea:focus { border-color: var(--bh-ink) }
+.bh-search, .bh-manual-copy { width: 100%; min-width: 0; padding: 7px 10px; border: 1px solid var(--bh-line); border-radius: 7px; background: var(--bh-paper); color: var(--bh-ink) }
+.bh-inline-actions, .bh-selection { flex-wrap: wrap }
+.bh-warning { color: var(--bh-ink); background: var(--bh-soft); padding: 9px 12px; border-radius: 7px }
+.bh-error, .bh-status { padding: 10px var(--bh-pad); font-size: 13px }
+.bh-error { color: var(--bh-ink); display: flex; align-items: center; gap: 8px }
+.bh-status { color: var(--bh-muted) }
+.bh-generation { display: grid; justify-items: start; align-content: center; gap: 12px; min-height: 96px }
+.bh-generation p { color: var(--bh-muted) }
+.bh-generation-error h3, .bh-delete-dialog h3 { font-size: 16px; line-height: 1.5; font-weight: 600 }
+.bh-generation-error p { margin-top: 4px }
+.bh-wait { justify-items: center; gap: 7px; min-height: 112px; text-align: center }
+.bh-wait-logo { display: grid; place-items: center; color: var(--bh-ink); animation: bh-turn 2s linear infinite }
+@keyframes bh-turn { to { transform: rotate(1turn) } }
+@media (prefers-reduced-motion: reduce) { .bh-wait-logo { animation: none } }
+.bh-btn, .bond-handoff-resume { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: inherit; padding: 6px 10px; line-height: 1.4; cursor: pointer }
+.bh-btn.bh-quiet { font-size: 13px; color: var(--bh-muted); padding: 4px 6px }
+.bh-btn.bh-link { color: var(--bh-ink); text-decoration: underline; text-underline-offset: 3px; padding: 2px 0 }
+.bh-btn.bh-secondary { border-color: var(--bh-line); background: var(--bh-paper) }
+.bh-btn.bh-primary { color: var(--dsw-alias-label-primary-inverted, var(--bh-paper)); background: var(--bh-ink); font-weight: 550; padding-inline: 14px }
+.bh-btn:not(:disabled):hover, .bh-nav button:hover, .bh-open-card:hover { background: var(--bh-soft) }
+.bh-btn.bh-primary:not(:disabled):hover { background: color-mix(in srgb, var(--bh-ink) 88%, var(--bh-paper)) }
+.bh-footer { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; padding-block: 12px; border-top: 1px solid var(--bh-line) }
+.bh-footer .bh-copy { margin-inline-end: auto }
+.bh-footer .bh-btn { min-height: 34px; font-size: 13px }
+.bh-list { display: grid; gap: 5px }
+.bh-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; padding-inline-end: 5px; border: 1px solid var(--bh-line); border-radius: 9px }
+.bh-open-card { display: grid; gap: 2px; min-width: 0; text-align: start; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent }
+.bh-list strong, .bh-list .bh-muted { min-width: 0; overflow-wrap: anywhere }
+.bh-list .bh-excerpt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.bh-trash { min-width: 32px; min-height: 32px }
+.bh-body .bh-deleted { margin-block-end: 8px; color: var(--bh-muted); font-size: 13px }
+.bond-handoff-dialog.bh-delete-dialog { inline-size: min(24rem, calc(100% - 32px)); padding: 20px; overflow: auto; gap: 8px }
+.bh-delete-goal { overflow-wrap: anywhere; font-weight: 550 }
+.bh-delete-help { color: var(--bh-muted) }
+.bh-delete-dialog .bh-inline-actions { justify-content: flex-end; padding-top: 8px }
+.bond-handoff-resume { font: inherit; font-size: .9em; color: var(--dsw-alias-label-secondary, GrayText); border-color: var(--dsw-alias-border-l1, GrayText) }
+@media (max-width: 500px) {
+  .bond-handoff-dialog { max-block-size: calc(100dvh - 20px) }
+  .bh-header { min-height: 48px }
+  .bh-body { padding-block: 15px }
+  .bh-footer { gap: 5px }
+}

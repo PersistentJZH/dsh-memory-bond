@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { backupDispatcher, backupMethods } from './backup-ui.ts'
 import { snapshotsChanged } from './backup-schedule.ts'
+import { handoffMethods, type handoffDispatcher } from './handoff.ts'
 import type { Host } from './host.ts'
 import type { ProjectMemory, publicRule } from './service.ts'
 import type { Ref } from './store.ts'
@@ -101,7 +102,7 @@ function waitForChange(watches: Watch[], version: string | undefined, signal: Ab
 }
 
 /** The browser receives a newly authorized projection on connect, notification and lease renewal. */
-export function registerUI(ctx: Host, api: MemoryUI) {
+export function registerUI(ctx: Host, api: MemoryUI, handoff?: ReturnType<typeof handoffDispatcher>) {
   ctx.inject(['connection', 'agents'], (host: UIHost) => {
     const watches = new WeakMap<object, Watch>()
     // Receipts contain no rule bodies. Keep at most one per visible projection per session.
@@ -209,6 +210,13 @@ export function registerUI(ctx: Host, api: MemoryUI) {
         const boundContext = args.expectedContext === undefined ? undefined : context()
         if (signal.aborted || (boundContext && !matchesContext(args.expectedContext, boundContext)))
           return failure('unavailable')
+        if (handoff && handoffMethods.includes(method)) {
+          const before = boundContext ?? context()
+          if (!before.projectKey || (!boundContext && method !== 'handoff-list')) return failure('unavailable')
+          const value = await handoff(method, agent, args, signal)
+          if (!stillAllowed() || !matchesContext(before, context())) return failure('unavailable')
+          return { ok: true, value }
+        }
         if (method === 'context') {
           const live = boundContext ?? context()
           return { ok: true, value: { ...live, ...(args.includePending && live.projectKey && {
@@ -357,7 +365,7 @@ export function registerUI(ctx: Host, api: MemoryUI) {
       }
     }
     // The panel reads, reviews and manages. Saving a new statement by hand is the /project-memory remember command.
-    for (const method of [...backupMethods, 'get-settings', 'set-memory-enabled', 'set-consolidation',
+    for (const method of [...backupMethods, ...(handoff ? handoffMethods : []), 'get-settings', 'set-memory-enabled', 'set-consolidation',
       'context', 'view', 'turn-receipts', 'review', 'manage', 'consolidation-suggestions', 'decide-consolidation']) {
       connection.fetch.register({
         path: '/api/' + endpoint + method,

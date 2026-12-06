@@ -14,6 +14,7 @@ import { MemoryStore } from '../../src/store.ts'
 import { resolveDomain } from '../../src/domain.ts'
 import { encryptPortablePackage } from '../../src/portable-package.ts'
 import { settingsExamples } from './settings-demo.mjs'
+import { verifyHandoff } from './handoff.mjs'
 import { verifySnapshotHistoryEdges } from './snapshot-history.mjs'
 
 const mode = process.argv[2] ?? 'web'
@@ -48,6 +49,7 @@ const receiptCommand = 'echo receipt-check'
 const receiptSeed = '本项目以后做 receiptprobe 核对时运行 ' + receiptCommand + '。'
 const receiptHint = 'Which receiptprobe convention applies?'
 const receiptRun = 'Run the receiptprobe convention.'
+const handoffRequest = 'Compare the export results from both turns in the next session.'
 const spec = join(temp, 'spec.json')
 const release = join(temp, 'finish-turn')
 const area = join(temp, 'electron')
@@ -1932,6 +1934,8 @@ try {
   mkdirSync(repo, {recursive:true}); mkdirSync(secondRepo)
   execFileSync('git', ['init', '-q', '-b', 'main', repo])
   execFileSync('git', ['init', '-q', '-b', 'main', secondRepo])
+  if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1')
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'Fixture', '--allow-empty'])
   if (backupOnly) execFileSync('git', ['init', '-q', '-b', 'main', otherWorkspace])
   if (!settingsDemo) writeFileSync(join(repo, 'AGENTS.md'), [
     'code review 默认填写评审表，允许本机等效替代。',
@@ -1942,7 +1946,7 @@ try {
   copyFileSync(join(root, 'scripts/ui-verification/fixture.cjs'), fixture)
   copyFileSync(join(root, 'test/scripted-memory-review.cjs'),join(temp,'scripted-memory-review.cjs'))
   writeFileSync(spec, JSON.stringify({ repo, secondRepo, otherWorkspace, runtime: join(resources, 'app.asar/dsh'), sideTrace:join(temp,'side-model.jsonl'), items, marker, guidanceEvidence, release, docsRule, projectCode, reviseCode, reviseDocs, nameMessage, displayName, recallMessage, preferenceMessage, birthday, onceOnly, duplicateFacts, consolidationTrace,
-    importPrompt, receiptSeed, receiptHint, receiptRun, receiptCommand, settingsDemo,
+    importPrompt, receiptSeed, receiptHint, receiptRun, receiptCommand, handoffRequest, settingsDemo, handoffHold:join(temp, 'hold-handoff'),
     heldItem: { user_quote:'以后在这个仓库里，design review 后请记录未决问题', when:'design review', action:'记录未决问题',
       exceptions:'', paths:[], conflicts_with_repo_guidance:false } }))
   const overlay = [
@@ -2024,7 +2028,19 @@ try {
   try {
     await openExample(page)
     await setHostLanguage(page)
-    if (backupOnly) {
+    if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1') {
+      await verifyHandoff({page, mode, repo, t, screenshot, command:receiptCommand,
+        beginTask:() => submitPrompt(page, handoffRequest, 'The comparison is still pending.'),
+        holdSummary:hold => hold ? writeFileSync(join(temp, 'hold-handoff'), hold === 'fail' ? 'fail' : '') : rmSync(join(temp, 'hold-handoff'), {force:true}),
+        async seed() {
+        await promptInNewSession(page, receiptSeed, 'UI fixture completed.')
+        const entry = await openSavedEntry(page, 'receiptprobe')
+        const ref = (await entry.getAttribute('data-memory-saved-entry')) + '@1'
+        await promptInNewSession(page, receiptHint, 'Checked the index.')
+        await submitPrompt(page, receiptRun, 'Verified ' + ref)
+      }})
+      console.log('Verified handoff generation, animated logo, empty progress, retry, copy, continuation, drift, receipt and permanent deletion in ' + mode)
+    } else if (backupOnly) {
       await verifyBackupSettings(page)
       console.log('Verified snapshot history, modal actions, schedules, encrypted export and multi-project import in ' + mode)
     } else if (settingsDemo) {

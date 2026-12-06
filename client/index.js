@@ -1,5 +1,5 @@
 // The host loads a single browser script. The build supplies both locale dictionaries.
-export function loadMemoryClient(dictionaries) {
+export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) {
   window.__ModuleLoader__.load({
     id: 'dsh-memory-bond',
     factory(require) {
@@ -515,8 +515,8 @@ export function loadMemoryClient(dictionaries) {
       useEffect(() => {
         const abort = new AbortController()
         ctl.call('turn-receipts', { answerSeq }, abort.signal)
-          .then(({ requests, writes }) => {
-            if (!abort.signal.aborted) setReply({ ctl, answerSeq, view, requests, writes })
+          .then(({ requests, writes, handoff }) => {
+            if (!abort.signal.aborted) setReply({ ctl, answerSeq, view, requests, writes, handoff })
           })
           .catch(error => {
             if (!abort.signal.aborted) setReply({ ctl, answerSeq, view, error })
@@ -530,6 +530,9 @@ export function loadMemoryClient(dictionaries) {
           h('button', { type: 'button', onClick: () => setReload(i => i + 1) }, t('reload')))
       const writes = reply.writes
       return h(React.Fragment, null,
+        reply.handoff && h('section', { 'data-handoff-received': reply.handoff.id },
+          h('strong', null, t('handoff.received')), h('div', null, reply.handoff.goal),
+          reply.handoff.agreements.map(ref => h('div', {key:ref.id}, ref.topic || ref.id, ' · ', t('turnReceipts.version', {rev:ref.rev})))),
         writes && h('section', { 'data-memory-write-attempts': writes.attempts },
           h('strong', null, t('turnReceipts.attempts', { count: writes.attempts })),
           writes.measured > 0 && h('div', null, t('turnReceipts.comparisons', {
@@ -551,7 +554,7 @@ export function loadMemoryClient(dictionaries) {
       ].filter(Boolean).join(' · ')
       return h('details', { className: 'dpm-turn-panel', 'data-memory-turn-receipts': answerSeq ?? '',
         onToggle: e => setOpen(e.currentTarget.open) },
-        h('summary', null, h(MemorySettingsIcon, { size: 18 }), h('span', null, t('turnReceipts.title')),
+        h('summary', null, h(MemoryBondLogo, { size: 18 }), h('span', null, t('turnReceipts.title')),
           counts && h('span', { className: 'dpm-turn-counts' }, counts)),
         h('div', { className: 'dpm-turn-body' },
           open && answerSeq !== undefined && h(React.Fragment, null,
@@ -597,6 +600,10 @@ export function loadMemoryClient(dictionaries) {
       refresh: 'M4 9a8 8 0 0 1 14-3l2 3 M20 4v5h-5 M20 15a8 8 0 0 1-14 3l-2-3 M4 20v-5h5',
       trash: 'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
       alert: 'M12 3 1.8 20h20.4z M12 9v4 M12 16v.5',
+      branch: 'M6 8v8 M8.5 5.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M8.5 18.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M20.5 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M18 9c0 6-6 6-12 7',
+      edit: 'm14 5 5 5 M4 20l5-1 12-12-4-4L5 15z',
+      terminal: 'm4 6 6 6-6 6 M13 18h7',
+      copy: 'M8 8h12v13H8z M16 5V3H4v14h1',
     }
     function backupIcon(name, size = 18) {
       return h('svg', { width:size, height:size, viewBox:'0 0 24 24', fill:'none', stroke:'currentColor',
@@ -2081,7 +2088,7 @@ export function loadMemoryClient(dictionaries) {
       return task.error ? h('p', { role: 'alert' }, task.error) :
         task.busy ? h('p', { className: 'dpm-meta', role: 'status' }, t('backup.working')) : null
     }
-    function SnapshotDialog({ title, children, onCancel, busy, returnFocus }) {
+    function ActionDialog({ title, children, onCancel, busy, returnFocus, className = 'mb-dialog' }) {
       const titleId = React.useId()
       const dialog = React.useRef(null)
       const fallback = React.useRef(null)
@@ -2122,7 +2129,7 @@ export function loadMemoryClient(dictionaries) {
           next?.focus()
         }
       }
-      return h('dialog', {className:'mb-dialog', ref:dialog, 'aria-labelledby':titleId,
+      return h('dialog', {className, ref:dialog, 'aria-labelledby':titleId,
         onCancel:e => { e.preventDefault(); e.stopPropagation(); if (!busy) onCancel() },
         onKeyDown:dialogKey,
         onPointerDown:e => { backdropPress.current = outside(e) },
@@ -2242,7 +2249,7 @@ export function loadMemoryClient(dictionaries) {
                   onClick:() => open(mode, target)}, t('backup.schedule.' + mode)))))
         })),
         notice && h('p', {className:'mb-hint', role:notice.error ? 'alert' : 'status'}, notice.text),
-        dialog?.mode === 'remove' ? h(SnapshotDialog, {title:t('backup.schedule.deleteTitle'), busy:task.busy,
+        dialog?.mode === 'remove' ? h(ActionDialog, {title:t('backup.schedule.deleteTitle'), busy:task.busy,
           onCancel:() => setDialog(null), returnFocus},
           h('p', null, t('backup.schedule.deleteHint', {name:scopeName(dialog.target)})),
           h(BackupFeedback, {task}),
@@ -2310,7 +2317,7 @@ export function loadMemoryClient(dictionaries) {
       }
       const timeZone = currentPreview?.timeZone || hostZone
       const nextTime = currentPreview?.nextAt ? new Date(currentPreview.nextAt) : null
-      return h(SnapshotDialog, {title:t(plan ? 'backup.schedule.editTitle' : 'backup.schedule.create'), onCancel:close, busy:task.busy, returnFocus}, h('form', {onSubmit:save},
+      return h(ActionDialog, {title:t(plan ? 'backup.schedule.editTitle' : 'backup.schedule.create'), onCancel:close, busy:task.busy, returnFocus}, h('form', {onSubmit:save},
         h('div', {className:'mb-schedule-fields'},
           picker('backup.schedule.scope', scope, targets.map(p =>
             h('option', {key:p.projectKey, value:p.projectKey, title:targetName(p)}, names.get(p.root) || targetName(p))),
@@ -2542,7 +2549,7 @@ export function loadMemoryClient(dictionaries) {
       function showDialog() {
         if (!dialog || !visible) return null
         const { op, target, snapshot, trigger } = dialog
-        return h(SnapshotDialog, { title: t('backup.' + op), onCancel: () => setDialog(null), busy: task.busy,
+        return h(ActionDialog, { title: t('backup.' + op), onCancel: () => setDialog(null), busy: task.busy,
           returnFocus: () => trigger?.isConnected ? trigger : (createButton.current || heading.current) },
           op === 'create'
             ? h('label', { className: 'mb-field mb-snapshot-scope' }, t('backup.scope'),
@@ -3093,10 +3100,10 @@ export function loadMemoryClient(dictionaries) {
               : h('p', { className: 'dpm-muted', role: 'status' }, list.phase === 'pending'
                 ? t('sessions.loading') : t('sessions.empty'))))))
     }
-    function MemorySettingsIcon({ size }) {
+    function MemoryBondLogo({ size }) {
       const crossing = React.useId()
       // Match the packaged memory-icon.svg while inheriting the menu text color.
-      return h('svg', { width: size, height: size, viewBox: '0 0 128 128', 'aria-hidden': true },
+      return h('svg', { width: size, height: size, viewBox: '0 0 128 128', 'aria-hidden': true, focusable: false },
         h('defs', null, h('mask', { id: crossing, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: 128, height: 128 },
           h('rect', { width: 128, height: 128, fill: 'white' }),
           h('path', { d: 'M58 68.67 70 51.33', fill: 'none', stroke: 'black', strokeWidth: 16 }))),
@@ -3120,6 +3127,8 @@ export function loadMemoryClient(dictionaries) {
       return ctl
     }
     const inject = sessionId => ({ ctl: controllerFor(sessionId), sessionId })
+    ctx.inject(['contextMenus', 'conversation'], host =>
+      registerHandoffs(host, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, backupIcon, MemoryBondLogo, ActionDialog, handoffStyles))
     for (const [name, id, component] of [
       ['conversation.chat.turnTail', 'dsh-memory-bond/review', Tail],
       ['conversation.session.header.utilities', 'dsh-memory-bond/inbox', Inbox],
@@ -3130,6 +3139,6 @@ export function loadMemoryClient(dictionaries) {
     }, MemorySettings))
     ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
       name: 'settings.section.icon', id: section,
-    }, MemorySettingsIcon))
+    }, MemoryBondLogo))
   }
 }

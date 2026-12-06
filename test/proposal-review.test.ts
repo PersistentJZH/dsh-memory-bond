@@ -108,6 +108,24 @@ function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeRevi
 }
 const name = (quote: string, action: string) => ({ topic: '姓名', subject: '本人', scope: 'global', kind: 'fact', user_quote: quote, action })
 
+test('foreground review only grounds memory in authored text around a pasted handoff', async t => {
+  const prefix = 'Please continue the task below.', suffix = 'My name is Ada.'
+  const old = 'Always publish on Friday.'
+  const body = '# Task handoff\n\nGoal: Send the report.\n\nSelected project agreement (v1): '+old
+  const card = body+'\n\n<!-- dsh-memory-bond:handoff 84b71243-5920-491d-a557-b977b212a992 -->'
+  const f = fixture(t, ([row]) => {
+    assert.ok(row.source.includes(prefix) && row.source.includes(suffix))
+    assert.doesNotMatch(row.source, /publish on Friday|Task handoff|Selected project agreement/)
+    return [{index:row.index, decision:'create', kind:'fact', topic:row.proposal.topic, owner:'speaker', action:'Ada'}]
+  })
+  await f.say(prefix+'\n\n'+card+'\n\n'+suffix)
+  assert.equal((await f.submit([name(old,'Friday')])).results[0].reason, 'invalid_source')
+  assert.equal(f.calls.length,0)
+  const result = await f.submit([name(suffix,'Ada')])
+  assert.equal(result.status,'saved')
+  assert.equal(f.calls.length,1)
+})
+
 test('failed rewordings of one claim stop spending model calls while another claim and a fresh turn can save', async t => {
   const quote = 'My name is Ada.'
   const independent = 'The release label is Cedar.'

@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
+import { authoredRanges, hasProtectedContent, refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
 import { digest, projectPath, type AccessDomain } from './domain.ts'
-import { type Host, type Session, type RecordEvent } from './host.ts'
+import { messageText, type Host, type Message, type Session, type RecordEvent } from './host.ts'
 import type { LoadedGuidance, UserSource } from './policy.ts'
 import { questionForm, type SubmittedOption } from './question-answers.ts'
 
@@ -60,12 +60,29 @@ export function boundSourceDomain(session: Session, storeId: string, turnId: str
   }
   if (domains.size === 1) return { id: [...domains][0] }
 }
-export function sources(
+// Intersect authored ranges with DSH's original text blocks so every quote keeps its UTF-16 offset.
+export function authoredTextBlocks(message: Message) {
+  const ranges = authoredRanges(messageText(message))
+  const parts: {text:string; block:number; offset:number}[] = []
+  let offset = 0, first = 0
+  for (const [block, part] of (message.content ?? []).entries()) {
+    if (part.type !== 'text') continue
+    const text = part.text ?? '', limit = offset + text.length
+    while (first < ranges.length && ranges[first].end <= offset) first++
+    for (let i = first; i < ranges.length && ranges[i].start < limit; i++) {
+      const start = Math.max(offset, ranges[i].start), end = Math.min(limit, ranges[i].end)
+      if (end > start) parts.push({text:text.slice(start-offset,end-offset),block,offset:start})
+    }
+    offset += text.length + 1
+  }
+  return parts
+}
+export function boundTurnSources(
   session: Session,
   domain: Pick<AccessDomain, 'id'>,
   storeId: string,
   turnId: string,
-): UserSource[] {
+) {
   const events = session.snapshotEvents().slice(session.inheritedEventCount)
   const bindings = new Map<number, number | null>()
   for (const { type, data } of events) {
@@ -88,7 +105,8 @@ export function sources(
       choices.set(choice.userSeq, selected)
     }
   }
-  return events.filter((e) => bindings.has(e.seq)).flatMap((e): UserSource[] => {
+  const userGenerations = new Set<number>()
+  const blocks = events.filter((e) => bindings.has(e.seq)).flatMap((e): UserSource[] => {
     const identity = { domainId: domain.id, storeId, sessionId: session.id, seq: e.seq,
       memoryGeneration: bindings.get(e.seq) }
     if (e.type === 'tool/result' && String(e.data.turn) === turnId) {
@@ -101,18 +119,20 @@ export function sources(
           memoryGeneration: bindings.get(userSeq) === identity.memoryGeneration ? identity.memoryGeneration : null }))
     }
     if (e.type !== 'user/message' || e.data.source?.kind !== 'user') return []
-    let offset = 0
-    return (e.data.content ?? []).flatMap((part, block) => {
-      if (part.type !== 'text') return []
-      // Offsets use DSH's text-only message projection. Matching is per contiguous block,
-      // so text on opposite sides of an image or another content block cannot become a quote.
-      const text = part.text ?? ''
-      const formSelections = choices.get(e.seq)
-      const source = { ...identity, text, block, offset, ...(formSelections && {formSelections}) }
-      offset += text.length + 1
-      return [source]
-    })
+    const input = messageText(e.data)
+    if (refusesAutomaticMemory(input)) return [{...identity, refused:true, text:''}]
+    // The native user event can authorize a new tool observation even when its
+    // entire text was transferred and supplies no new user quote.
+    if (input.trim() && typeof identity.memoryGeneration === 'number' && !hasProtectedContent(input))
+      userGenerations.add(identity.memoryGeneration)
+    const parts = authoredTextBlocks(e.data)
+    const formSelections = choices.get(e.seq)
+    return parts.map(part => ({...identity, ...part, ...(formSelections && {formSelections})}))
   })
+  return {blocks, userGenerations}
+}
+export function sources(session: Session, domain: Pick<AccessDomain, 'id'>, storeId: string, turnId: string) {
+  return boundTurnSources(session, domain, storeId, turnId).blocks
 }
 export function loadedGuidance(session: Session, domain: AccessDomain, ctx: Host): LoadedGuidance[] {
   // DSH records paths and digests for the instructions actually admitted.

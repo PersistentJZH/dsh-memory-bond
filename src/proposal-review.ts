@@ -38,8 +38,8 @@ type ProposalSources = ReturnType<ProjectMemory['proposalSources']>
 type UserBlock = ProposalSources['events'][number]
 
 function utterance(block: UserBlock, state: ProposalSources) {
-  const record = state.records.get(block.seq)
-  return record?.type === 'user/message' ? messageText(record.data) : block.text
+  if (state.records.get(block.seq)?.type !== 'user/message') return block.text
+  return state.events.filter(part => part.seq === block.seq).map(part => part.text).join('\n')
 }
 
 function groundedProposal(value: unknown, state: ProposalSources, bind: (event: UserBlock, quote: string) => void,

@@ -100,6 +100,11 @@ export function branchOf(domain: AccessDomain): string | undefined {
   return domain.git ? gitValue(domain.root, 'symbolic-ref', '--quiet', '--short', 'HEAD') : undefined
 }
 
+export function checkoutOf(domain: AccessDomain) {
+  return { branch: branchOf(domain) ?? null,
+    commit: domain.git ? gitValue(domain.root, 'rev-parse', '--verify', 'HEAD') ?? null : null }
+}
+
 // --- Cached variants ---------------------------------------------------------------------
 // resolveDomain()/branchOf() above are kept exact and uncached: tests and maintenance-import.ts
 // rely on calling them directly for a guaranteed-fresh answer. The cached wrappers below exist

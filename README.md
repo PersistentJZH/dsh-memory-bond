@@ -72,6 +72,14 @@ Suppose you tell your assistant, “For this project, lead release notes with us
 
 ![A release-note convention is saved with its revision and source in SQLite. A later chat can receive the rule, look up details or check the original quote.](./docs/images/bond-memory-principle-en.svg)
 
+## Hand off an unfinished task
+
+Choose **… → Hand off current task** in a project session. The session’s model checks user requests against later replies and command results. When specific work remains, it generates a card with the goal and next step. Use the card directly or choose **Edit details** to adjust it. A session that only sets a standing agreement or has already finished the work shows **There’s no unfinished task to hand off.** The Memory Bond logo turns while the card is being prepared. If generation fails, choose **Try again** or return to the chat.
+
+**Task progress** shows **None** when there are no findings. Each finding can cite multiple commands. Choose **View evidence** to inspect their outputs or open the original turn. The model selects relevant records automatically. **Adjust records** lets you add or remove them, change which findings they support, or keep a text-only note. You can also select project agreements delivered in earlier turns. Browse **Saved** or close the dialog and reopen it to pick up your review while the session evidence and checkout still match.
+
+Choose **Copy handoff card** to share a draft as Markdown, **Save only** to keep it locally for later, or **Save & continue in a new session** to put it in a fresh project session's composer. Review a changed branch or commit before loading the card, then send it when ready. The receiving turn's memory receipt identifies the intact card you sent. Choose **Delete handoff card** from **Saved** or from the card details to permanently delete it. Messages already sent remain in their chats.
+
 ## Manage memories
 
 In **Settings → Memory**, you can edit or withdraw entries and review suggestions. Turning off **Enable memory** pauses saving and recall. Your existing entries remain available to manage. Optional **Cross-session review** checks for duplicates in idle project chats. If enabled, it sends at most one pair of summaries per project per hour for comparison. You choose which entries to keep.
