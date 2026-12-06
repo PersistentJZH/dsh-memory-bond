@@ -1,0 +1,94 @@
+* { box-sizing: border-box; }
+
+.stage {
+  -webkit-font-smoothing: antialiased;
+  font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+}
+.ink {
+  --text: #f7f2e7;
+  --muted: #b8c4b9;
+  --gold: #e6c48a;
+  --line: rgba(218, 224, 207, 0.20);
+  background: radial-gradient(ellipse at 81% 34%, #2b493d 0%, #1b322b 43%, #10241f 92%);
+}
+.paper {
+  --text: #1c332b;
+  --muted: #5e6b61;
+  --gold: #926b32;
+  --line: rgba(63, 66, 48, 0.20);
+  background: radial-gradient(ellipse at 28% 18%, #fbf7ec 0%, #f2eddf 65%, #e9e3d4 100%);
+}
+header {
+  position: absolute;
+  top: 48px;
+  left: 104px;
+  right: 104px;
+  height: 99px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1.5px solid var(--line);
+  padding-bottom: 17px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  font-family: Baskerville, Georgia, "Times New Roman", serif;
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.8px;
+}
+.brand-mark {
+  width: 64px;
+  height: 64px;
+  background-color: var(--gold);
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+}
+.descriptor { font-size: 24px; color: var(--muted); letter-spacing: 0.2px; }
+h1, h2 {
+  margin: 0;
+  font-family: "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", "STSong", serif;
+  font-weight: 700;
+}
+.opening-title { position: absolute; left: 108px; top: 324px; }
+.topic { font-size: 27px; font-weight: 500; color: var(--gold); letter-spacing: 3px; }
+h1 { margin-top: 27px; font-size: 106px; line-height: 1.25; letter-spacing: -4px; }
+h1 span { color: var(--gold); }
+.answer-window, .recipe-window {
+  position: absolute;
+  overflow: hidden;
+  background: white;
+  border-radius: 15px;
+}
+.answer-window {
+  left: 794px; top: 282px; width: 1022px; height: 476px;
+  box-shadow: 0 22px 63px rgba(3, 14, 10, 0.29), 0 2px 8px rgba(3, 14, 10, 0.14);
+}
+.window-header {
+  position: relative;
+  height: 68px;
+  background: #f8fafc;
+  border-bottom: 1.5px solid #dfe4e2;
+  display: flex; justify-content: flex-end; align-items: center;
+  padding-right: 32px;
+  font-size: 23px; color: #53645d;
+}
+.recorded-folder { position: absolute; left: 26px; top: 9px; width: 158px; height: 48px; overflow: hidden; }
+.dialog { position: absolute; inset: 68px 0 0; }
+.flashback-title { position: absolute; top: 205px; left: 106px; display: flex; align-items: center; gap: 25px; }
+.flashback-title svg { width: 55px; height: 49px; fill: none; stroke: var(--gold); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+h2 { font-size: 74px; line-height: 1.35; letter-spacing: -1.5px; }
+.recipe-window {
+  left: 104px; top: 357px; width: 1712px; height: 446px;
+  box-shadow: 0 12px 35px rgba(45, 52, 39, 0.10), 0 0 0 1.5px rgba(62, 69, 50, 0.13);
+}
+.subtitle {
+  position: absolute; bottom: 78px; left: 100px; right: 100px;
+  text-align: center; font-size: 41px; line-height: 1.45;
+  font-weight: 500; letter-spacing: 0.6px;
+}

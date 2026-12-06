@@ -1,0 +1,39 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "pictureHeight": 984,
+  "fps": 30,
+  "frames": 300,
+  "media": {
+    "weekly": "assets/capture/weekly.mov",
+    "original": "assets/capture/original.mov"
+  },
+  "shots": [
+    {"from": 0, "to": 84, "media": "weekly", "sourceFrame": 8, "crop": [6, 100, 2512, 1288], "project": "活动报名"},
+    {"from": 84, "to": 210, "media": "weekly", "sourceFrame": 92, "crop": [576, 92, 1984, 1016], "project": "活动报名"},
+    {"from": 210, "to": 236, "media": "original", "sourceFrame": 12, "crop": [6, 100, 2512, 1288], "project": "内容运营"},
+    {"from": 236, "to": 300, "media": "original", "sourceFrame": 38, "crop": [576, 96, 1984, 1016], "project": "内容运营"}
+  ],
+  "accents": [
+    {"from": 99, "to": 131, "rect": [874, 576, 86, 4]},
+    {"from": 138, "to": 188, "rect": [841, 610, 5, 145]}
+  ],
+  "captions": [
+    {"from": 8, "to": 99, "text": "这个插件能让你的 DSH 更聪明，"},
+    {"from": 99, "to": 132, "text": "更懂你，"},
+    {"from": 132, "to": 185, "text": "帮你把工作做得更好。"},
+    {"from": 191, "to": 210, "text": "你看，"},
+    {"from": 210, "to": 272, "text": "「小林」，我只说过一次。"}
+  ],
+  "voiceEdits": [
+    {"file": "voice/promise-157.wav", "in": 0, "out": 5.44, "at": 0.23, "speed": 0.92},
+    {"file": "voice/name-57.wav", "in": 0.29, "out": 2.68, "at": 6.35, "speed": 1}
+  ],
+  "music": {
+    "file": "assets/audio/music-38s.flac",
+    "belowVoiceDb": 15,
+    "gainPointsDb": [[0, 1.5], [0.28, 0], [8.72, 0], [9.6, 2.7], [10, 2.7]],
+    "fadeOutSeconds": 0.32
+  },
+  "master": {"lufs": -16.5, "truePeakDb": -1.8}
+}

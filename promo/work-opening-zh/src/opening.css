@@ -1,0 +1,17 @@
+.film {
+  background: #fff;
+  color: #fbfcfa;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.screen { position: relative; width: 100%; overflow: hidden; background: #fff; }
+.screen-frame { width: 100%; height: 100%; display: block; }
+.accent { position: absolute; border-radius: 3px; background: #147b6e; }
+.caption-bar {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: grid; grid-template-columns: 350px 1fr 350px; align-items: center;
+  padding: 0 49px; background: #14302f;
+  border-top: 2px solid #b5c9bf;
+}
+.brand { font-size: 29px; font-weight: 580; color: #d7e6dc; letter-spacing: -.35px; }
+.caption { text-align: center; font-size: 40px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.project { text-align: right; font-size: 24px; font-weight: 450; color: #cfdfd6; }

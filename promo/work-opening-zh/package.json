@@ -1,0 +1,18 @@
+{
+  "name": "dsh-memory-bond-work-opening-zh",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DSH Memory Bond 工作版十秒实录",
+  "scripts": {
+    "render": "node scripts/render.mjs",
+    "studio": "node scripts/render.mjs --studio"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "1.1.0",
+    "@ffprobe-installer/ffprobe": "2.1.2",
+    "@remotion/cli": "4.0.548",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "remotion": "4.0.548"
+  }
+}

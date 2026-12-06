@@ -1,0 +1,2 @@
+promo/work-opening-zh/assets/capture/*.mov filter=lfs diff=lfs merge=lfs -text
+promo/*.zip filter=lfs diff=lfs merge=lfs -text
