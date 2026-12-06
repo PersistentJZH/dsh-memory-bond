@@ -1,8 +1,8 @@
 name: Pull request title
 
 on:
-  # Read the title using the workflow on the base branch, without checking out PR code.
-  pull_request_target:
+  # This also runs after approval for Release Please PRs opened with GITHUB_TOKEN.
+  pull_request:
     branches: [main]
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
