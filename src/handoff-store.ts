@@ -37,7 +37,11 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 /** Task cards have a user-selected lifetime and never enter the memory index. */
 export class HandoffStore {
   private readonly db: DatabaseSync
-  constructor(db: DatabaseSync) { this.db = db }
+  private readonly transaction: <T>(work: () => T) => T
+  constructor(db: DatabaseSync, transaction: <T>(work: () => T) => T) {
+    this.db = db
+    this.transaction = transaction
+  }
 
   save(domain: string, card: HandoffCard) {
     const body = JSON.stringify(card)
@@ -60,13 +64,20 @@ export class HandoffStore {
     for (const row of rows.iterate(domain)) if (allows(String(row.source))) total += Number(row.n)
     return total
   }
-  read(domain: string, id: string, includeArchived = false) {
-    const row = this.db.prepare('SELECT card FROM handoff_cards WHERE domain=? AND id=? AND (archived=0 OR ?=1)').get(domain, id, Number(includeArchived))
+  read(domain: string, id: string) {
+    const row = this.db.prepare('SELECT card FROM handoff_cards WHERE domain=? AND id=? AND archived=0').get(domain, id)
     if (!row) throw new StoreError('not_found')
     return JSON.parse(String(row.card)) as HandoffCard
   }
-  archive(domain: string, id: string) {
-    this.db.prepare('UPDATE handoff_cards SET archived=1 WHERE domain=? AND id=?').run(domain, id)
+  delete(domain: string, id: string, allows: (session: string) => boolean) {
+    return this.transaction(() => {
+      const card = this.db.prepare('SELECT source FROM handoff_cards WHERE domain=? AND id=? AND archived=0').get(domain, id)
+      if (!card) return []
+      if (!allows(String(card.source))) throw new StoreError('unavailable')
+      const inputs = this.db.prepare('DELETE FROM handoff_card_inputs WHERE domain=? AND id=? RETURNING session').all(domain, id)
+      this.db.prepare('DELETE FROM handoff_cards WHERE domain=? AND id=?').run(domain, id)
+      return [...new Set(inputs.map(row => String(row.session)))]
+    })
   }
   prepareInput(domain: string, session: string, stream: string, firstSeq: number, id: string, text: string, agreements: Ref[]) {
     const inserted = this.db.prepare(`INSERT INTO handoff_card_inputs(domain,session,stream,first_seq,digest,chars,agreements,id)

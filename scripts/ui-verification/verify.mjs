@@ -2011,7 +2011,7 @@ try {
         await promptInNewSession(page, receiptHint, 'Checked the index.')
         await submitPrompt(page, receiptRun, 'Verified ' + ref)
       }})
-      console.log('Verified no-task state, generation after new work, editable handoff preview, copy, continuation, drift, receipt and archive in ' + mode)
+      console.log('Verified handoff generation, animated logo, empty progress, retry, copy, continuation, drift, receipt and permanent deletion in ' + mode)
     } else if (backupOnly) {
       await verifyBackupSettings(page)
       console.log('Verified snapshot history, modal actions, schedules, encrypted export and multi-project import in ' + mode)

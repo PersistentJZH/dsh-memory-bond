@@ -448,7 +448,7 @@ export class MemoryStore {
         this.searchIndex.ensureTopicLabels()
         this.searchIndex.syncVectorFormat()
       })
-      this.handoffs = new HandoffStore(this.db)
+      this.handoffs = new HandoffStore(this.db, work => this.tx(work))
       this.portable = new PortableStore(this.db, this.maintenance, {
         tx: work => this.tx(work),
         list: domain => this.list(domain),

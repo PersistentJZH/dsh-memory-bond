@@ -55,6 +55,7 @@
 .bh-disclosure-content { display: grid; gap: 8px; padding: 3px 0 12px; min-width: 0 }
 .bh-progress { min-width: 0; border-top: 1px solid var(--bh-line); padding-top: 11px }
 .bh-progress h3 { font-size: 12px; line-height: 1.55 }
+.bh-progress-empty { color: var(--bh-muted) }
 .bh-progress-item + .bh-progress-item, .bh-progress-item + .bh-inline-actions { margin-top: 12px }
 .bh-evidence, .bh-attach { min-width: 0; margin-top: 3px }
 .bh-evidence > summary, .bh-attach > summary { display: inline-flex; align-items: center; gap: 5px; list-style: none; color: var(--bh-muted); font-size: 12px; min-height: 26px }
@@ -95,25 +96,34 @@
 .bh-error { color: var(--bh-ink); display: flex; align-items: center; gap: 8px }
 .bh-status { color: var(--bh-muted) }
 .bh-generation { display: grid; justify-items: start; align-content: center; gap: 12px; min-height: 96px }
-.bh-generation p { display: flex; align-items: center; gap: 9px; color: var(--bh-muted) }
-.bh-spinner { width: 13px; height: 13px; border: 1.5px solid var(--bh-line); border-top-color: currentColor; border-radius: 50%; animation: bh-turn 900ms linear infinite }
+.bh-generation p { color: var(--bh-muted) }
+.bh-generation-error h3, .bh-delete-dialog h3 { font-size: 16px; line-height: 1.5; font-weight: 600 }
+.bh-generation-error p { margin-top: 4px }
+.bh-wait { justify-items: center; gap: 7px; min-height: 112px; text-align: center }
+.bh-wait-logo { display: grid; place-items: center; color: var(--bh-ink); animation: bh-turn 2s linear infinite }
 @keyframes bh-turn { to { transform: rotate(1turn) } }
-@media (prefers-reduced-motion: reduce) { .bh-spinner { animation: none } }
+@media (prefers-reduced-motion: reduce) { .bh-wait-logo { animation: none } }
 .bh-btn, .bond-handoff-resume { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: inherit; padding: 6px 10px; line-height: 1.4; cursor: pointer }
 .bh-btn.bh-quiet { font-size: 13px; color: var(--bh-muted); padding: 4px 6px }
 .bh-btn.bh-link { color: var(--bh-ink); text-decoration: underline; text-underline-offset: 3px; padding: 2px 0 }
 .bh-btn.bh-secondary { border-color: var(--bh-line); background: var(--bh-paper) }
 .bh-btn.bh-primary { color: var(--dsw-alias-label-primary-inverted, var(--bh-paper)); background: var(--bh-ink); font-weight: 550; padding-inline: 14px }
-.bh-btn:not(:disabled):hover, .bh-nav button:hover, .bh-list button:hover { background: var(--bh-soft) }
+.bh-btn:not(:disabled):hover, .bh-nav button:hover, .bh-open-card:hover { background: var(--bh-soft) }
 .bh-btn.bh-primary:not(:disabled):hover { background: color-mix(in srgb, var(--bh-ink) 88%, var(--bh-paper)) }
 .bh-footer { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-wrap: wrap; padding-block: 12px; border-top: 1px solid var(--bh-line) }
 .bh-footer .bh-copy { margin-inline-end: auto }
 .bh-footer .bh-btn { min-height: 34px; font-size: 13px }
 .bh-list { display: grid; gap: 5px }
-.bh-list button { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1px 12px; text-align: start; padding: 10px 12px; border: 1px solid var(--bh-line); border-radius: 9px; background: var(--bh-paper) }
+.bh-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; padding-inline-end: 5px; border: 1px solid var(--bh-line); border-radius: 9px }
+.bh-open-card { display: grid; gap: 2px; min-width: 0; text-align: start; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent }
 .bh-list strong, .bh-list .bh-muted { min-width: 0; overflow-wrap: anywhere }
-.bh-list .bh-excerpt { grid-column: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.bh-list svg { grid-column: 2; grid-row: 1 / span 3; color: var(--bh-muted) }
+.bh-list .bh-excerpt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.bh-trash { min-width: 32px; min-height: 32px }
+.bh-body .bh-deleted { margin-block-end: 8px; color: var(--bh-muted); font-size: 13px }
+.bond-handoff-dialog.bh-delete-dialog { inline-size: min(24rem, calc(100% - 32px)); padding: 20px; overflow: auto; gap: 8px }
+.bh-delete-goal { overflow-wrap: anywhere; font-weight: 550 }
+.bh-delete-help { color: var(--bh-muted) }
+.bh-delete-dialog .bh-inline-actions { justify-content: flex-end; padding-top: 8px }
 .bond-handoff-resume { font: inherit; font-size: .9em; color: var(--dsw-alias-label-secondary, GrayText); border-color: var(--dsw-alias-border-l1, GrayText) }
 @media (max-width: 500px) {
   .bond-handoff-dialog { max-block-size: calc(100dvh - 20px) }

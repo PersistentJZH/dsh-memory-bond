@@ -109,12 +109,14 @@ test('a draft uses observed commands across local turns, excludes other projects
   assert.deepEqual(await f.call('list',target.agent,{countOnly:true}),{count:1})
   assert.deepEqual(await f.call('list',foreign.agent),{cards:[]})
   await assert.rejects(f.call('read',foreign.agent,input),{code:'not_found'})
+  assert.deepEqual(await f.call('delete',foreign.agent,input),{cards:[]})
   f.access.blocked=origin.agent.id
   assert.deepEqual(await f.call('list',target.agent),{cards:[]})
   assert.deepEqual(await f.call('list',target.agent,{countOnly:true}),{count:0})
   await assert.rejects(f.call('read',target.agent,input),{code:'unavailable'})
+  await assert.rejects(f.call('delete',target.agent,input),{code:'unavailable'})
   f.access.blocked='';f.access.readOnly=true
-  await assert.rejects(f.call('archive',target.agent,input),{code:'read_only'})
+  await assert.rejects(f.call('delete',target.agent,input),{code:'read_only'})
   f.access.readOnly=false
   f.git('switch','-qc','other')
   await assert.rejects(f.call('save',origin.agent,input),{code:'handoff_changed'})
@@ -131,9 +133,11 @@ test('a draft uses observed commands across local turns, excludes other projects
   await assert.rejects(f.call('input',target.agent,{...input,position:changed.position,acceptDiff:true}),{code:'handoff_changed'})
   const sibling=new MemoryStore(f.profile)
   try { assert.equal(sibling.handoffs.list(f.memory.domainOf(origin.agent.session)!.id).length,1) } finally { sibling.close() }
-  await f.call('archive',target.agent,input)
-  await f.call('archive',target.agent,input)
+  assert.deepEqual(await f.call('delete',target.agent,input),{cards:[]})
+  assert.deepEqual(await f.call('delete',target.agent,input),{cards:[]})
   assert.deepEqual(await f.call('list',target.agent),{cards:[]})
+  for (const method of ['read','input','source'])
+    await assert.rejects(f.call(method,target.agent,input),{code:'not_found'})
 })
 
 test('an interrupted operation is disclosed as a command record and a draft can be copied without saving', async t => {
@@ -332,6 +336,8 @@ test('the turn receipt follows the submitted card and its exact session instead 
   await f.call('save',origin.agent,input)
   const preview=await f.call('read',target.agent,{id:draft.id,language:'zh'})
   const text=preview.text!
+  assert.match(text,/## 任务进展\n\n无(?:\n|$)/u)
+  assert.match((await f.call('preview',origin.agent,input)).text!,/## Task progress\n\nNone(?:\n|$)/)
   const before=target.turn(1,text,'Received')
   await f.call('input',target.agent,{id:draft.id,language:'zh',position:preview.position})
   assert.equal(f.memory.turnReceipts(target.agent,before).handoff,undefined)
@@ -341,8 +347,17 @@ test('the turn receipt follows the submitted card and its exact session instead 
   const receipt=f.memory.turnReceipts(target.agent,submitted)
   assert.equal(receipt.handoff?.id,draft.id)
   assert.deepEqual(receipt.requests,[])
-  await f.call('archive',target.agent,input)
-  assert.deepEqual(f.memory.turnReceipts(target.agent,submitted).handoff,receipt.handoff)
   f.access.blocked='first'
   assert.equal(f.memory.turnReceipts(target.agent,submitted).handoff,undefined)
+  f.access.blocked=''
+  const messages = JSON.stringify(target.events)
+  await f.call('delete',target.agent,input)
+  assert.equal(f.memory.turnReceipts(target.agent,submitted).handoff,undefined)
+  assert.equal(JSON.stringify(target.events),messages)
+  const db = new DatabaseSync(join(f.memory.store.directory,'memory.sqlite'), {readOnly:true})
+  try {
+    for (const table of ['handoff_cards','handoff_card_inputs'])
+      assert.equal(db.prepare('SELECT 1 FROM '+table+' WHERE id=?').get(draft.id!), undefined)
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), [])
+  } finally { db.close() }
 })

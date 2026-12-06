@@ -2122,7 +2122,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
       return task.error ? h('p', { role: 'alert' }, task.error) :
         task.busy ? h('p', { className: 'dpm-meta', role: 'status' }, t('backup.working')) : null
     }
-    function SnapshotDialog({ title, children, onCancel, busy, returnFocus }) {
+    function ActionDialog({ title, children, onCancel, busy, returnFocus, className = 'mb-dialog' }) {
       const titleId = React.useId()
       const dialog = React.useRef(null)
       const fallback = React.useRef(null)
@@ -2163,7 +2163,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
           next?.focus()
         }
       }
-      return h('dialog', {className:'mb-dialog', ref:dialog, 'aria-labelledby':titleId,
+      return h('dialog', {className, ref:dialog, 'aria-labelledby':titleId,
         onCancel:e => { e.preventDefault(); e.stopPropagation(); if (!busy) onCancel() },
         onKeyDown:dialogKey,
         onPointerDown:e => { backdropPress.current = outside(e) },
@@ -2283,7 +2283,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
                   onClick:() => open(mode, target)}, t('backup.schedule.' + mode)))))
         })),
         notice && h('p', {className:'mb-hint', role:notice.error ? 'alert' : 'status'}, notice.text),
-        dialog?.mode === 'remove' ? h(SnapshotDialog, {title:t('backup.schedule.deleteTitle'), busy:task.busy,
+        dialog?.mode === 'remove' ? h(ActionDialog, {title:t('backup.schedule.deleteTitle'), busy:task.busy,
           onCancel:() => setDialog(null), returnFocus},
           h('p', null, t('backup.schedule.deleteHint', {name:scopeName(dialog.target)})),
           h(BackupFeedback, {task}),
@@ -2351,7 +2351,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
       }
       const timeZone = currentPreview?.timeZone || hostZone
       const nextTime = currentPreview?.nextAt ? new Date(currentPreview.nextAt) : null
-      return h(SnapshotDialog, {title:t(plan ? 'backup.schedule.editTitle' : 'backup.schedule.create'), onCancel:close, busy:task.busy, returnFocus}, h('form', {onSubmit:save},
+      return h(ActionDialog, {title:t(plan ? 'backup.schedule.editTitle' : 'backup.schedule.create'), onCancel:close, busy:task.busy, returnFocus}, h('form', {onSubmit:save},
         h('div', {className:'mb-schedule-fields'},
           picker('backup.schedule.scope', scope, targets.map(p =>
             h('option', {key:p.projectKey, value:p.projectKey, title:targetName(p)}, names.get(p.root) || targetName(p))),
@@ -2583,7 +2583,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
       function showDialog() {
         if (!dialog || !visible) return null
         const { op, target, snapshot, trigger } = dialog
-        return h(SnapshotDialog, { title: t('backup.' + op), onCancel: () => setDialog(null), busy: task.busy,
+        return h(ActionDialog, { title: t('backup.' + op), onCancel: () => setDialog(null), busy: task.busy,
           returnFocus: () => trigger?.isConnected ? trigger : (createButton.current || heading.current) },
           op === 'create'
             ? h('label', { className: 'mb-field mb-snapshot-scope' }, t('backup.scope'),
@@ -3162,7 +3162,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
     }
     const inject = sessionId => ({ ctl: controllerFor(sessionId), sessionId })
     ctx.inject(['contextMenus', 'conversation'], host =>
-      registerHandoffs(host, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, backupIcon, MemoryBondLogo, handoffStyles))
+      registerHandoffs(host, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, backupIcon, MemoryBondLogo, ActionDialog, handoffStyles))
     for (const [name, id, component] of [
       ['conversation.chat.turnTail', 'dsh-memory-bond/review', Tail],
       ['conversation.session.header.utilities', 'dsh-memory-bond/inbox', Inbox],

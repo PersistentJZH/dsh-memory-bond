@@ -19,6 +19,8 @@ export async function verifyHandoff({page, repo, t, seed, beginTask, command, sc
   const field = key => dialog.getByRole('textbox', {name:t('handoff.' + key), exact:true})
   const entry = page.getByRole('menuitem', {name:t('handoff.menu')})
   const progress = dialog.getByRole('region', {name:t('handoff.progress')})
+  const confirmation = page.getByRole('dialog', {name:t('handoff.deleteTitle'), exact:true})
+  const confirmButton = confirmation.getByRole('button', {name:t('handoff.delete'), exact:true})
   const noteField = number => progress.getByRole('textbox', {name:t('handoff.progressNumber', {number}), exact:true})
   const evidence = count => progress.locator('.bh-evidence > summary').filter({hasText:t('handoff.evidenceCount', {count})})
   const option = cmd => progress.locator('.bh-option').filter({has:page.getByText(cmd, {exact:true})})
@@ -178,10 +180,29 @@ export async function verifyHandoff({page, repo, t, seed, beginTask, command, sc
   try {
     await openFromMenu()
     await dialog.getByText(t('error.handoff_generation_failed'), {exact:true}).waitFor()
+    await dialog.getByRole('alert').getByRole('heading', {name:t('handoff.generationError')}).waitFor()
     assert.equal(await dialog.getByRole('textbox').count(), 0)
+    assert.equal(await dialog.locator('.bh-wait-logo').count(), 0)
+    await screenshot(dialog, 'handoff-retry')
+    await click('backToChat')
+    await dialog.waitFor({state:'detached'})
+    await openFromMenu()
+    await dialog.getByText(t('error.handoff_generation_failed'), {exact:true}).waitFor()
     holdSummary(true)
     await click('retry')
     await dialog.getByText(t('handoff.suggesting'), {exact:true}).waitFor()
+    const mark = dialog.getByRole('status').locator('.bh-wait-logo')
+    await verifyLogo(mark.locator('svg'))
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    assert.ok(await mark.evaluate(async el => {
+      const first = getComputedStyle(el).transform
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return el.getAnimations().some(animation => animation.playState === 'running') && getComputedStyle(el).transform !== first
+    }), 'the project logo rotates during generation')
+    await screenshot(dialog, 'handoff-waiting')
+    await page.emulateMedia({reducedMotion:'reduce'})
+    assert.equal(await mark.evaluate(el => getComputedStyle(el).animationName), 'none')
+    await page.emulateMedia({reducedMotion:null})
     assert.equal(await dialog.getByRole('button', {name:t('handoff.edit'), exact:true}).count(), 0)
     assert.equal(await dialog.locator('footer').count(), 0)
     await click('library')
@@ -191,12 +212,20 @@ export async function verifyHandoff({page, repo, t, seed, beginTask, command, sc
   } finally { holdSummary(false) }
   await dialog.getByRole('heading', {name:secondGoal}).waitFor()
   await dialog.getByText(generatedNext, {exact:true}).waitFor()
+  await click('edit')
+  await click('removeProgress')
+  await click('preview')
+  await progress.getByRole('heading', {name:t('handoff.progress')}).waitFor()
+  await progress.getByText(t('handoff.none'), {exact:true}).waitFor()
+  assert.equal(await progress.locator('.bh-record').count(), 0)
+  await screenshot(dialog, 'handoff-no-progress')
   await click('continue')
   await page.waitForFunction(({source, secondGoal}) =>
     document.querySelector('[data-conversation-session]')?.dataset.conversationSession !== source &&
     !document.querySelector('.bond-handoff-dialog') &&
     document.querySelector('[data-composer-input][contenteditable=true]')?.innerText.includes(secondGoal),
     {source, secondGoal})
+  assert.ok((await editor.innerText()).includes(t('handoff.none')))
   assert.equal(await page.locator('[data-handoff-received]').count(), 0)
 
   // A different checkout requires explicit confirmation; loading cannot replace an existing draft.
@@ -245,9 +274,26 @@ export async function verifyHandoff({page, repo, t, seed, beginTask, command, sc
     await openFromMenu()
     await click('library')
     await pick(goal)
-    await click('archive')
+    await click('delete')
+    await confirmation.getByText(goal, {exact:true}).waitFor()
+    await confirmation.getByRole('button', {name:t('cancel'), exact:true}).click()
+    await dialog.getByRole('heading', {name:goal, exact:true}).waitFor()
+    await click('delete')
+    await confirmButton.click()
+    await dialog.getByText(t('handoff.deleted'), {exact:true}).waitFor()
+    assert.equal(await dialog.getByRole('button', {name:goal, exact:true}).count(), 0)
     await pick(secondGoal)
-    await click('archive')
+    await progress.getByText(t('handoff.none'), {exact:true}).waitFor()
+    await click('library')
+    const removeSaved = dialog.getByRole('button', {name:t('handoff.deleteNamed', {goal:secondGoal}), exact:true})
+    await removeSaved.click()
+    await confirmation.getByText(secondGoal, {exact:true}).waitFor()
+    await screenshot(confirmation, 'handoff-delete')
+    await page.keyboard.press('Escape')
+    await confirmation.waitFor({state:'detached'})
+    assert.ok(await removeSaved.evaluate(el => el === document.activeElement), 'cancel restores focus to the saved card action')
+    await removeSaved.click()
+    await confirmButton.click()
     await dialog.getByText(t('handoff.empty'), {exact:true}).waitFor()
   } finally { execFileSync('git', ['-C', repo, 'switch', '-q', 'main']) }
 }

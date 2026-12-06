@@ -10,13 +10,14 @@ import { isPersonalSlot } from './personal.ts'
 import type { EnrichedItem } from './policy.ts'
 import type { ProjectMemory } from './service.ts'
 import { StoreError, type Ref } from './store.ts'
+import { notifyUI } from './ui.ts'
 
 const maxField = 2048
 const maxChecks = 16
 const maxProgress = 12
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 export const handoffMethods = ['handoff-list', 'handoff-draft', 'handoff-suggest', 'handoff-preview',
-  'handoff-save', 'handoff-read', 'handoff-input', 'handoff-archive', 'handoff-source']
+  'handoff-save', 'handoff-read', 'handoff-input', 'handoff-delete', 'handoff-source']
 type Excerpt = { role: 'user' | 'assistant'; seq: number; turn: number; text: string }
 type Agreement = Ref & { text: string; turn: number }
 
@@ -254,15 +255,16 @@ async function generateNotes(memory: ProjectMemory, agent: Agent, sdk: ReviewSdk
   try { return await Promise.race([run(sdk, route), cancelled]) }
   catch (error) {
     signal.throwIfAborted()
+    if (requestSignal.aborted) throw new StoreError('handoff_generation_timeout')
     if (error instanceof StoreError) throw error
     throw new StoreError('handoff_generation_failed')
   } finally { requestSignal.removeEventListener('abort', abort) }
 }
 
 const labels = {
-  en: {title:'Task handoff', goal:'Goal', checkout:'Code at handoff', progress:'Task progress', extra:'Additional records',
+  en: {title:'Task handoff', goal:'Goal', checkout:'Code at handoff', progress:'Task progress', none:'None', extra:'Additional records',
     blocker:'Blocker', next:'Next step', rule:'Selected project agreement', returned:'Returned', interrupted:'Interrupted', failed:'Tool error', noOutput:'No output recorded'},
-  zh: {title:'任务交接', goal:'目标', checkout:'交接时的代码位置', progress:'任务进展', extra:'补充记录',
+  zh: {title:'任务交接', goal:'目标', checkout:'交接时的代码位置', progress:'任务进展', none:'无', extra:'补充记录',
     blocker:'阻塞', next:'下一步', rule:'附带的项目约定', returned:'已返回', interrupted:'已中止', failed:'工具报错', noOutput:'没有记录命令输出'},
 }
 export function handoffText(card: HandoffCard, agreements: {text: string; rev: number}[], lang: 'en'|'zh', current?: Checkout) {
@@ -286,7 +288,8 @@ export function handoffText(card: HandoffCard, agreements: {text: string; rev: n
     }
     return lines.join('\n\n')
   }
-  if (card.notes.progress.length || card.checks.length) rows.push('## ' + words.progress)
+  rows.push('## ' + words.progress)
+  if (!card.notes.progress.length) rows.push(words.none)
   for (const note of card.notes.progress) rows.push(progressItem(note.text, card.checks.filter(c => note.checkSeqs.includes(c.seq))))
   const extra = card.checks.filter(c => !card.notes.progress.some(note => note.checkSeqs.includes(c.seq)))
   if (extra.length) rows.push(progressItem(words.extra, extra))
@@ -296,7 +299,7 @@ export function handoffText(card: HandoffCard, agreements: {text: string; rev: n
 
 export function handoffDispatcher(memory: ProjectMemory, sdk?: ReviewSdk) {
   return async (method: string, agent: Agent, input: Record<string, unknown>, signal: AbortSignal) => {
-    const writing = ['handoff-save','handoff-input','handoff-archive'].includes(method)
+    const writing = ['handoff-save','handoff-input','handoff-delete'].includes(method)
     const domain = memory.rootDomain(agent, writing)
     if (domain.id === memory.personal.id) throw new StoreError('project_required')
     const generation = memory.store.enabledGeneration()
@@ -309,9 +312,10 @@ export function handoffDispatcher(memory: ProjectMemory, sdk?: ReviewSdk) {
         throw new StoreError('unavailable')
     }
     const store = memory.store.handoffs
+    const savedCards = () => ({cards:store.list(domain.id).filter(row => access(row.source))})
     if (method === 'handoff-list') {
       if (input.countOnly === true) return {count: store.count(domain.id, access)}
-      return {cards: store.list(domain.id).filter(row => access(row.source))}
+      return savedCards()
     }
     const language = input.language === 'zh' ? 'zh' : 'en'
     const position = checkoutOf(domain)
@@ -355,9 +359,12 @@ export function handoffDispatcher(memory: ProjectMemory, sdk?: ReviewSdk) {
       return {id: card.id}
     }
     if (typeof input.id !== 'string' || !uuid.test(input.id)) throw new StoreError('invalid_input')
-    const card = store.read(domain.id, input.id, method === 'handoff-archive')
+    if (method === 'handoff-delete') {
+      for (const session of store.delete(domain.id, input.id, access)) notifyUI(memory.ctx, session)
+      return savedCards()
+    }
+    const card = store.read(domain.id, input.id)
     if (!access(card.session)) throw new StoreError('unavailable')
-    if (method === 'handoff-archive') { store.archive(domain.id, card.id); return {} }
     if (method === 'handoff-source') {
       const origin = memory.ctx.agents.get(card.session) ?? (await memory.ctx.get('sessionController')?.resolveAgent(card.session))?.agent
       live()

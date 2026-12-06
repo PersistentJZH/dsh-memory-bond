@@ -1,5 +1,5 @@
 // Embedded with the host's React instance and translations by build-client.mjs.
-export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, icon, MemoryBondLogo, styles) {
+export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, icon, MemoryBondLogo, ActionDialog, styles) {
   const h = React.createElement
   const {Fragment, useEffect, useRef, useState, useSyncExternalStore} = React
   const word = (key, args) => t('handoff.' + key, args)
@@ -70,6 +70,11 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     const draftCache = useRef(null)
     return request?.sessionId === sessionId ? h(Dialog, {key:sessionId, request, draftCache}) : null
   }
+  function Waiting({message}) {
+    return h('div', {className:'bh-generation bh-wait', role:'status'},
+      h('span', {className:'bh-wait-logo', 'aria-hidden':true}, h(MemoryBondLogo, {size:32})),
+      h('p', null, message))
+  }
   function Dialog({request, draftCache}) {
     const el = useRef(null)
     const controller = controllerFor(request.sessionId)
@@ -86,8 +91,8 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         h('h2', null, word('menu')),
         h('button', {type:'button', className:'bh-btn bh-close', 'aria-label':word('close'), onClick:close}, icon('close', 18))),
       context?.projectKey ? h(Workspace, {key:JSON.stringify([context.projectKey, context.cwd, context.root, request.page, request.id]),
-        context, controller, request, draftCache}) : h('p', {className:'bh-status', role:'status'}, current.error ||
-          (!current.ready ? word('loading') : current.memoryEnabled ? word('projectRequired') : t('error.memory_disabled'))))
+        context, controller, request, draftCache}) : !current.ready && !current.error ? h(Waiting, {message:word('loading')})
+        : h('p', {className:'bh-status', role:'status'}, current.error || (current.memoryEnabled ? word('projectRequired') : t('error.memory_disabled'))))
   }
 
   function Position({position}) {
@@ -181,11 +186,11 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     const [adjusting, setAdjusting] = useState(false), [focus, setFocus] = useState(-1)
     const attached = checks.filter(record => selected.includes(record.seq))
     const extras = attached.filter(record => !progress.some(row => row.checkSeqs.includes(record.seq)))
-    if (!progress.length && !attached.length && !editing && !adjusting) return null
     return h('section', {className:'bh-progress', 'aria-label':word('progress')},
       h('div', {className:'bh-titlerow'}, h('h3', {className:'bh-kicker'}, word('progress')),
         toggle && checks.length > 0 && button(adjusting ? 'done' : 'adjustRecords', () => setAdjusting(!adjusting),
           {'aria-expanded':adjusting})),
+      !progress.length && h('p', {className:'bh-prose bh-progress-empty'}, word('none')),
       adjusting && toggle ? h(RecordPicker, {progress, checks, selected, toggle, update}) :
         h(Fragment, null, progress.map((row, i) => h('div', {key:i, className:'bh-progress-item'},
           editing ? h(Fragment, null, h(NoteField, {name:'progress', label:word('progressNumber', {number:i+1}),
@@ -197,7 +202,7 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
           setFocus(progress.length); update([...progress, {text:'', checkSeqs:[]}])
         }, {variant:'secondary', disabled:progress.length >= 12}))))
   }
-  function Library({cards, query, setQuery, pick}) {
+  function Library({cards, query, setQuery, pick, askDelete, readOnly}) {
     const normalized = query.trim().toLocaleLowerCase()
     const rows = cards.length > 1 && normalized ? cards.filter(c =>
       [c.goal, c.next, c.branch].some(text => text?.toLocaleLowerCase().includes(normalized))) : cards
@@ -206,10 +211,13 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
       cards.length > 1 && h('input', {type:'search', className:'bh-search', value:query, placeholder:word('search'),
         'aria-label':word('search'), onChange:event => setQuery(event.target.value)}),
       rows.length ? h('div', {className:'bh-list'}, rows.map(card =>
-        h('button', {key:card.id, type:'button', onClick:() => pick(card.id), 'aria-label':card.goal},
-          h('strong', null, card.goal), card.next && h('span', {className:'bh-muted bh-excerpt'}, card.next),
-          h('small', {className:'bh-muted'}, [card.branch, date.format(card.saved)].filter(Boolean).join(' · ')),
-          icon('chevron', 15)))) : h('p', {className:'bh-muted'}, word(cards.length ? 'noMatches' : 'empty')))
+        h('div', {key:card.id, className:'bh-list-row'},
+          h('button', {type:'button', className:'bh-open-card', onClick:() => pick(card.id), 'aria-label':card.goal},
+            h('strong', null, card.goal), card.next && h('span', {className:'bh-muted bh-excerpt'}, card.next),
+            h('small', {className:'bh-muted'}, [card.branch, date.format(card.saved)].filter(Boolean).join(' · '))),
+          h('button', {type:'button', className:'bh-btn bh-quiet bh-trash', disabled:readOnly,
+            title:word('delete'), 'aria-label':word('deleteNamed', {goal:card.goal}), onClick:() => askDelete(card)}, icon('trash', 16)))))
+        : h('p', {className:'bh-muted'}, word(cards.length ? 'noMatches' : 'empty')))
   }
 
   function Workspace({context, controller, request, draftCache}) {
@@ -217,6 +225,8 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     const [location, setLocation] = useState(request)
     const [draft, setDraft] = useState(null), [detail, setDetail] = useState(null)
     const [cards, setCards] = useState(null), [query, setQuery] = useState('')
+    const [deleteTarget, setDeleteTarget] = useState(null)
+    const libraryTab = useRef(null)
     const [editField, setEditField] = useState(null), [generation, setGeneration] = useState(null)
     const [busy, setBusy] = useState(''), [error, setError] = useState(null)
     const [copied, setCopied] = useState(false), [manualCopy, setManualCopy] = useState('')
@@ -363,13 +373,17 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
         if (turn !== undefined) revealTurn(origin, turn, Boolean(agreementId))
       })
     }
-    function archive() {
+    function askDelete(card) {
+      resetFeedback()
+      setDeleteTarget({id:card.id, goal:card.goal})
+    }
+    function cancelDelete() { setDeleteTarget(null); resetFeedback() }
+    function deleteCard() {
       return run('action', async signal => {
-        await rpc('archive', {id:detail.card.id}, signal)
+        const {cards} = await rpc('delete', {id:deleteTarget.id}, signal)
         if (signal.aborted) return
-        cardsChanged(); setLocation({page:'list'}); setDetail(null); setCards(null)
-        const result = await rpc('list', {}, signal)
-        if (!signal.aborted) setCards(result.cards)
+        cardsChanged(); setDeleteTarget(null); setLocation({page:'list', deleted:true}); setDetail(null)
+        setCards(cards)
       })
     }
     const item = isDraft ? (draftNotes && draft) : isCard ? detail?.card : null
@@ -398,16 +412,17 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
     }
     return h(Fragment, null,
       h('nav', {className:'bh-nav', 'aria-label':word('menu')}, ...[['draft','current'], ['list','library']].map(([view, label]) =>
-        h('button', {key:view, type:'button', disabled:exclusive, 'aria-current':(view === 'draft' ? isDraft : !isDraft) ? 'page' : undefined,
+        h('button', {key:view, type:'button', ref:view === 'list' ? libraryTab : undefined, disabled:exclusive, 'aria-current':(view === 'draft' ? isDraft : !isDraft) ? 'page' : undefined,
           onClick:() => visit(view)}, word(label)))),
       h('div', {className:'bh-body', 'aria-busy':busy === 'read', inert:exclusive || undefined},
-        busy === 'read' && !item && (!isDraft || !generation) && (page !== 'list' || !cards) && h('p', {className:'bh-muted', role:'status'}, word('loading')),
-        isDraft && generation && h('div', {className:'bh-generation'},
-          h('p', {role:generation.error ? 'alert' : 'status'},
-            generation === 'suggesting' && h('span', {className:'bh-spinner', 'aria-hidden':true}),
-            generation.error ? uiError(generation.error) : word(generation)),
-          generation.error && button('retry', () => visit('draft', null, {refresh:true}), {variant:'secondary'})),
-        page === 'list' && cards && h(Library, {cards, query, setQuery, pick:id => visit('card', id)}),
+        busy === 'read' && !item && (!isDraft || !generation) && (page !== 'list' || !cards) && h(Waiting, {message:word('loading')}),
+        isDraft && generation && (generation === 'suggesting' ? h(Waiting, {message:word('suggesting')}) :
+          generation.error ? h('div', {className:'bh-generation bh-generation-error'},
+            h('div', {role:'alert'}, h('h3', null, word('generationError')), h('p', null, uiError(generation.error))),
+            h('div', {className:'bh-inline-actions'}, button('retry', () => visit('draft', null, {refresh:true}), {variant:'secondary', glyph:'refresh'}),
+              button('backToChat', close))) : h('div', {className:'bh-generation'}, h('p', {role:'status'}, word(generation)))),
+        page === 'list' && location.deleted && h('p', {className:'bh-deleted', role:'status'}, word('deleted')),
+        page === 'list' && cards && h(Library, {cards, query, setQuery, pick:id => visit('card', id), askDelete, readOnly}),
         item && h('div', {className:'bh-stack'},
           isCard && detail.mismatch && h('p', {className:'bh-warning', role:'status'},
             word('drift', {from:shortPosition(item.position), to:shortPosition(detail.position)})),
@@ -431,10 +446,18 @@ export function registerHandoffs(ctx, React, controllerFor, t, uiError, sourceLi
             h('div', {className:'bh-selection'}, availability === 'available' ? button('source', () => source(), {glyph:'history', disabled:exclusive})
               : h('span', {className:'bh-muted'}, t(availability === 'archived' ? 'source.conversationArchived' : 'source.conversationUnavailable')),
               item.anchor && h('span', {className:'bh-muted'}, word('turn', {turn:item.anchor.turn}))),
-            button('archive', archive, {disabled:exclusive || readOnly}))),
+            button('delete', () => askDelete({id:item.id, goal:item.notes.goal}), {glyph:'trash', disabled:exclusive || readOnly}))),
         manualCopy && h('label', {className:'bh-label'}, word('copyManual'),
           h('textarea', {className:'bh-manual-copy', ref:manual, rows:5, readOnly:true, value:manualCopy}))),
-      error && h('div', {className:'bh-error', role:'alert'}, uiError(error),
+      deleteTarget && h(ActionDialog, {className:'bond-handoff-dialog bh-delete-dialog', title:word('deleteTitle'), busy:exclusive, returnFocus:libraryTab,
+        onCancel:cancelDelete},
+        h('p', {className:'bh-delete-goal'}, deleteTarget.goal), h('p', {className:'bh-delete-help'}, word('deleteHelp')),
+        error && h('p', {role:'alert'}, uiError(error)),
+        h('div', {className:'bh-inline-actions'},
+          h('button', {type:'button', className:'bh-btn bh-secondary', 'data-autofocus':true, disabled:exclusive,
+            onClick:cancelDelete}, t('cancel')),
+          button('delete', deleteCard, {variant:'primary', disabled:exclusive || readOnly}))),
+      error && !deleteTarget && h('div', {className:'bh-error', role:'alert'}, uiError(error),
         error.code !== 'handoff_draft_busy' && h('button', {type:'button', className:'bh-btn bh-link',
           onClick:() => visit(page, location.id, {refresh:true})}, t('reload'))),
       missingNext && h('p', {className:'bh-status', role:'status'}, t('error.handoff_notes_required')),
