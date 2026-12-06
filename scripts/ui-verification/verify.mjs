@@ -860,9 +860,16 @@ async function verifyNarrowSettings(manager, expandedRow) {
     await manager.evaluate((node, previous) => { node.style.cssText = previous }, original)
   }
 }
+async function expectSourceLinkOnly(row) {
+  const source = row.locator('.dpm-source')
+  const label = t('source.openConversation')
+  const link = source.getByRole('button', { name: label, exact: true })
+  await link.waitFor()
+  assert.equal(await source.innerText(), label)
+  return link
+}
 async function verifyProjectSource(projectRows) {
   const row = projectRows.locator('[data-memory-rule]').filter({ hasText: docsRule })
-  const openSource = row.getByRole('button', { name: t('source.openConversation'), exact: true })
   const title = rowToggle(row).locator('.dpm-text')
   const titleInset = node => node.getBoundingClientRect().left - node.closest('li').getBoundingClientRect().left
   assert.equal(await title.evaluate(node => getComputedStyle(node).fontSize), '15px')
@@ -875,18 +882,7 @@ async function verifyProjectSource(projectRows) {
     const style = getComputedStyle(element)
     return style.borderInlineStartWidth === '0px' && style.borderInlineEndWidth === '0px' && style.boxShadow === 'none'
   })), 'the expanded row and its details have no enclosing border or shadow')
-  const quotation = row.locator('details').filter({ has: row.page().locator('blockquote') })
-  const excerpt = quotation.locator('blockquote')
-  const reveal = quotation.locator('summary')
-  await reveal.waitFor()
-  assert.equal(await reveal.innerText(), t('source.verifiedShort'))
-  assert.equal(await excerpt.isVisible(), false, 'an exact duplicate of the title is folded by default')
-  await reveal.press('Enter')
-  await excerpt.waitFor()
-  assert.equal(await excerpt.innerText(), docsRule)
-  await reveal.press('Space')
-  await excerpt.waitFor({state:'hidden'})
-  await openSource.waitFor()
+  const openSource = await expectSourceLinkOnly(row)
   const fields = row.locator('.dpm-detail-fields')
   const when = fields.getByText('提交前', {exact:true})
   await when.waitFor()
@@ -900,8 +896,6 @@ async function verifyProjectSource(projectRows) {
   assert.ok(whenBox && sourceBox && Math.abs(whenBox.x - sourceBox.x) <= 1,
     'the source link and applicable condition use one value column')
 
-  // Point this synthetic record at a missing source session. The UI still reads
-  // the excerpt and its verification status through the actual host endpoint.
   const { DatabaseSync } = require('node:sqlite')
   const db = new DatabaseSync(join(dshHome, 'profiles', mode, 'memory-bond/memory.sqlite'))
   try {
@@ -909,21 +903,35 @@ async function verifyProjectSource(projectRows) {
     const entry = db.prepare('SELECT rowid, source FROM evidence WHERE id=? AND quote=?').get(id, docsRule)
     assert.ok(entry, 'the project quote is present in the temporary profile')
     const update = db.prepare('UPDATE evidence SET source=? WHERE rowid=?')
-    update.run(JSON.stringify({ ...JSON.parse(entry.source), sessionId: 'missing-ui-fixture-session' }), entry.rowid)
+    const origin = JSON.parse(entry.source)
+    const formSelection = { userSeq: origin.seq, callSeq: origin.seq + 1, resultSeq: origin.seq + 2,
+      questionId: 'release', question: 'Which release notes?', label: 'Project changelog' }
     try {
+      await setRowOpen(row, false)
+      update.run(JSON.stringify({ ...origin, formSelection }), entry.rowid)
+      const read = row.page().waitForResponse(response => {
+        if (!response.url().endsWith('/api/project-memory-ui/manage')) return false
+        const payload = response.request().postDataJSON()?.payload
+        return payload?.op === 'source' && payload.args.id === id
+      })
+      await setRowOpen(row)
+      const response = await read
+      const source = (await response.json()).result.value.result
+      assert.equal(source.quote, docsRule)
+      assert.deepEqual(source.formSelection, formSelection)
+      await expectSourceLinkOnly(row)
       // The original vanishes while an already verified row is on screen.
+      update.run(JSON.stringify({ ...origin, sessionId: 'missing-ui-fixture-session' }), entry.rowid)
       await openSource.press('Enter')
       await row.getByText(t('source.conversationUnavailable'), { exact: true }).waitFor()
       await rowToggle(row).and(row.locator(':focus')).waitFor()
-      await row.locator('blockquote:visible').waitFor()
-      assert.equal(await row.locator('blockquote:visible').innerText(), docsRule)
+      assert.equal(await row.locator('.dpm-source').innerText(), t('source.conversationUnavailable'))
       await setRowOpen(row, false)
       await setRowOpen(row)
-      await row.getByText(t('source.retained'), { exact: true }).waitFor()
       await row.getByText(t('source.conversationUnavailable'), { exact: true }).waitFor()
       assert.equal(await openSource.count(), 0)
-      assert.equal(await row.locator('blockquote:visible').innerText(), docsRule)
-      assert.equal(await row.getByText(t('source.verified'), { exact: true }).count(), 0)
+      assert.equal(await row.locator('.dpm-source').innerText(), t('source.conversationUnavailable'))
+      assert.equal(db.prepare('SELECT quote FROM evidence WHERE rowid=?').get(entry.rowid).quote, docsRule)
       await setRowOpen(row, false)
     } finally {
       update.run(entry.source, entry.rowid)
@@ -940,12 +948,10 @@ async function verifySourceNavigation(page, sessionId, title, quote, number, ima
   const row = dialog.locator('[data-memory-rule]').filter({ has: page.getByRole('button', {name: title, exact: true}) })
   await setRowOpen(row)
   const source = row.locator('.dpm-source')
-  const openSource = source.getByRole('button', {name: t('source.openConversation'), exact: true})
-  await openSource.waitFor()
+  const openSource = await expectSourceLinkOnly(row)
   const turn = source.getByText(t('turn', {number}), {exact: true})
-  await turn.waitFor()
+  assert.equal(await turn.isVisible(), false)
   assert.equal(await openSource.getAttribute('aria-describedby'), await turn.getAttribute('id'))
-  assert.ok(!(await source.innerText()).includes(sessionId), 'the action replaces the opaque session ID')
   await screenshot(row, imageName)
   await moreActions(row).press('Tab')
   await openSource.and(source.locator(':focus-visible')).waitFor()
@@ -999,6 +1005,33 @@ async function verifyInterruptedSwitch(page, manager) {
     await switchState(enabled, false).waitFor()
   }
   assert.equal(await manager.getByRole('alert').count(), 0)
+}
+async function verifyLongTitle(page, projectDomain) {
+  const title = '测试'.repeat(100)
+  const store = new MemoryStore(join(dshHome, 'profiles', mode))
+  try {
+    const source = { storeId: 'ui-long-title', sessionId: 'ui-long-title', turnId: '1', seq: 1, origin: 'manual' }
+    store.commitManual(projectDomain, source.sessionId, source, { kind: 'rule', action: title, usage: 'proactive',
+      when: '', exceptions: '', user_quote: '', paths: [], conflicts_with_repo_guidance: false })
+  } finally { store.close() }
+  const dialog = await openMemorySettings(page)
+  const row = dialog.locator('[data-memory-rule]').filter({ has: page.getByRole('button', { name: title, exact: true }) })
+  const toggle = rowToggle(row)
+  const text = toggle.locator('.dpm-text')
+  await toggle.waitFor()
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  assert.ok(await text.evaluate(node => {
+    const style = getComputedStyle(node)
+    return node.clientHeight === parseFloat(style.lineHeight) && node.scrollWidth > node.clientWidth &&
+      style.overflowX === 'hidden' && style.textOverflow === 'ellipsis'
+  }), 'a long Chinese title is clipped to one line with an ellipsis')
+  await assertHeaderActions(row)
+  await screenshot(row, 'memory-settings-long-title')
+  await setRowOpen(row)
+  assert.equal(await text.textContent(), title)
+  assert.ok(await text.evaluate(node => node.clientHeight > parseFloat(getComputedStyle(node).lineHeight) &&
+    node.scrollWidth <= node.clientWidth + 1), 'the expanded title wraps to show the full text')
+  await closeSettings(dialog)
 }
 async function verifyRecordPages(page, projectDomain) {
   const store = new MemoryStore(join(dshHome, 'profiles', mode))
@@ -1193,8 +1226,7 @@ async function verifyManager(page) {
   await rowToggle(nameRow).press('Enter')
   const usage = nameRow.locator('[data-memory-usage]')
   await usage.waitFor()
-  const nameSource = nameRow.locator('.dpm-source')
-  await nameSource.getByRole('button', {name: t('source.openConversation'), exact: true}).waitFor()
+  await expectSourceLinkOnly(nameRow)
   const usageSummary = usage.locator(':scope > summary')
   await usageSummary.waitFor()
   assert.ok((await usageSummary.innerText()).includes(t('signals.details')))
@@ -1217,7 +1249,7 @@ async function verifyManager(page) {
       { time: counts.last, language: t('language') })
     await usage.getByText(date, {exact:true}).waitFor()
   } finally { db.close() }
-  await nameSource.locator('blockquote').click()
+  await usageSummary.blur()
   await verifyNarrowSettings(manager, nameRow)
   await screenshot(nameRow, 'memory-settings-usage-expanded')
   await usageSummary.press('Space')
@@ -1454,10 +1486,7 @@ async function verifyManager(page) {
   assert.equal(await pane.getByText('项目会话', { exact: true }).count(), 0)
   await search.fill(displayName)
   await setRowOpen(nameRow)
-  await nameRow.getByText(nameMessage, { exact: true }).waitFor()
-  await nameSource.getByRole('button', {name: t('source.openConversation'), exact: true}).waitFor()
-  assert.equal(await nameRow.getByText(t('source.retained'), { exact: true }).count(), 0)
-  assert.equal(await nameRow.getByText(t('source.verified'), { exact: true }).count(), 0)
+  await expectSourceLinkOnly(nameRow)
   await screenshot(nameRow, 'memory-settings-global-source')
   await chooseRowAction(nameRow, 'switchOnDemand')
   await dialog.getByText(t('notice.usage'), { exact: true }).waitFor()
@@ -1514,7 +1543,7 @@ async function verifyManager(page) {
   assert.equal(await pane.getByRole('combobox', { name: t('scope.session') }).count(), 0)
   await search.fill(displayName)
   await setRowOpen(nameRow)
-  await nameRow.getByText(nameMessage, { exact: true }).waitFor()
+  await expectSourceLinkOnly(nameRow)
   await chooseRowAction(nameRow, 'edit')
   const saveEdit = nameRow.getByRole('button', {name:t('saveEdit'), exact:true})
   assert.ok(await saveEdit.isDisabled(), 'unchanged content cannot be submitted')
@@ -1561,7 +1590,7 @@ async function verifyManager(page) {
   await search.fill('简体中文')
   const language = globalRows.locator('[data-memory-rule]').filter({ hasText: '简体中文' })
   await setRowOpen(language)
-  await language.getByText(preferenceMessage, {exact:true}).and(language.locator('blockquote')).waitFor()
+  await expectSourceLinkOnly(language)
   await setRowOpen(language, false)
   // Source erasure remains a storage operation. A later read reflects the cleanup.
   const testStore = new MemoryStore(join(dshHome, 'profiles', mode))
@@ -1878,8 +1907,7 @@ async function verifyConsolidation(page) {
   await fact.waitFor()
   assert.ok(!(await rowToggle(fact).innerText()).includes(t('usage.onDemand')))
   await setRowOpen(fact)
-  await fact.getByText(t('source.verified'), {exact:true}).waitFor()
-  await fact.getByText(duplicateFacts[0].quote, {exact:true}).and(fact.locator('blockquote:visible')).waitFor()
+  await expectSourceLinkOnly(fact)
   await assertHeaderActions(fact)
   await moreActions(fact).click()
   const actions = fact.getByRole('menu')
@@ -2028,8 +2056,7 @@ try {
       }
       const row = manager.locator('[data-memory-rule]').filter({ has: page.getByRole('button', { name: project.action, exact: true }) })
       await setRowOpen(row)
-      await row.getByText(project.quote, { exact: true }).waitFor()
-      await row.getByRole('button', { name: t('source.openConversation') }).waitFor()
+      await expectSourceLinkOnly(row)
       await page.mouse.move(0, 0)
       await screenshot(manager, 'memory-settings')
     } else {
@@ -2335,6 +2362,7 @@ try {
       assert.deepEqual(content, { action: signedOff, quote: signedOff, type: 'confirmed_wording' })
       importedDomain = domain
     } finally { importedDb.close() }
+    await verifyLongTitle(page, importedDomain)
     await verifyRecordPages(page, importedDomain)
     console.log(JSON.stringify({ profile: mode, turnReceiptsVerified: true, fileReviewCard: true, consolidationVerified: true, automaticSaveInReceipt: true, undoFromTurn: true, uncertainNameSkipped: true, birthdayWithoutCard: true, bundle: packed.version, host: hostVersion, adapter: 'scripted local model', chatManager: false,
       settingsManager: true, crossScopePagination: true, expandedRowUsageHistory: true, inlineConfirmation: true, filteredResultCounts: true, switchOnlyActivation: true, nativeSectionSwitch: true, pluginLanguage: lang, ...(mode === 'web' ? { liveLanguageSwitch: true } : {}),

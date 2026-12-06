@@ -913,6 +913,7 @@ export function loadMemoryClient(dictionaries) {
       .dpm-row-toggle .dpm-row-copy {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
       .dpm-row-toggle[aria-expanded=true] .dpm-row-copy {display:grid;grid-template-columns:minmax(0,1fr)}
       .dpm-row-toggle .dpm-text {min-width:0;font-size:15px;font-weight:500;line-height:22px}
+      .dpm-row-toggle[aria-expanded=false] .dpm-text {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .dpm-scope-meta {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 5px;font-size:12px}
       .dpm-scope-label {
         display:inline-block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -933,7 +934,6 @@ export function loadMemoryClient(dictionaries) {
         max-inline-size:7.5em;color:var(--dsw-alias-label-secondary,var(--dpm-muted));font-size:13px;font-weight:400;
       }
       .dpm-row-detail :is(.dpm-detail-fields,.dpm-usage-fields) > dd {min-width:0;margin:0}
-      .dpm-source-line {display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 16px}
       .dpm-source-origin {display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 5px;color:var(--dpm-muted);font-size:12px}
       .dpm-manager .dpm-source-link {
         min-height:24px;padding:0;border-radius:3px;background:transparent;
@@ -942,11 +942,9 @@ export function loadMemoryClient(dictionaries) {
       }
       .dpm-source-link:hover {text-decoration-thickness:2px}
       .dpm-source-link[aria-busy=true] {cursor:progress}
-      .dpm-source :is(.dpm-evidence-label,.dpm-meta), .dpm-quote-disclosure > summary {
+      .dpm-source .dpm-meta, .dpm-quote-disclosure > summary {
         color:var(--dsw-alias-label-secondary,var(--dpm-muted));font-size:13px;font-weight:400;
       }
-      .dpm-source-line + .dpm-evidence-label {display:block;margin-top:5px}
-      .dpm-quote-disclosure[open] {flex-basis:100%}
       .dpm-quote-disclosure > summary, .dpm-usage > summary {
         display:flex;align-items:center;gap:8px;min-height:24px;list-style:none;border-radius:3px;
       }
@@ -1076,7 +1074,6 @@ export function loadMemoryClient(dictionaries) {
         .dpm-memory-head {gap:6px}
         .dpm-detail-fields,.dpm-usage-fields {grid-template-columns:minmax(54px,max-content) minmax(0,1fr);column-gap:7px}
         .dpm-row-detail :is(.dpm-detail-fields,.dpm-usage-fields) > dt {max-inline-size:6em}
-        .dpm-source-line {column-gap:10px}
       }
       @container (max-width:260px) {
         .dpm-setting-row:has(select) {align-items:stretch;flex-direction:column;gap:6px}
@@ -1092,16 +1089,6 @@ export function loadMemoryClient(dictionaries) {
         .dpm-toast {background:Canvas;color:CanvasText;border:1px solid}
       }
     `
-    const evidenceLabels = {
-      verified_user_quote: 'source.verified',
-      retained_quote: 'source.retained',
-      confirmed_wording: 'source.confirmed',
-      tool_result: 'source.toolEvidence',
-      manual: 'source.manual',
-      edited: 'source.edited',
-      redacted: 'source.redacted',
-      receipt: 'source.receipt',
-    }
     const kindLabels = {
       preference: 'kind.preference',
       rule: 'kind.rule',
@@ -1218,7 +1205,8 @@ export function loadMemoryClient(dictionaries) {
         }
       }
       const available = availability === 'available' && typeof close === 'function'
-      if (profileQuote !== undefined && !available) return null
+      const historical = rev !== headRev
+      if (historical && !available) return null
       return h(React.Fragment, null,
         h('span', { className: 'dpm-source-origin' },
           available ? h('button', { type: 'button', className: 'dpm-source-link', onClick: open,
@@ -1226,35 +1214,26 @@ export function loadMemoryClient(dictionaries) {
             'aria-busy': opening || undefined, 'aria-disabled': opening || undefined }, t('source.openConversation')) :
             h('span', { role: 'status' }, t(availability === 'archived' ? 'source.conversationArchived'
               : availability === 'loading' ? 'source.loading' : 'source.conversationUnavailable')),
-          source.turn != null && h(React.Fragment, null, h('span', { 'aria-hidden': true }, '·'),
-            h('span', { id: turnLabel }, t('turn', { number: source.turn })))),
+          source.turn != null && h(React.Fragment, null,
+            historical && h('span', { 'aria-hidden': true }, '·'),
+            h('span', { id: turnLabel, hidden: !historical }, t('turn', { number: source.turn })))),
         error && available && h('p', { role: 'alert' }, t('source.openFailed')))
     }
     function detailField(label, value) {
       return h(React.Fragment, null, h('dt', null, t(label)), h('dd', null, value))
     }
-    function ProfileQuote({ data, ctl, headRev = data.rev, onRead }) {
-      return h(React.Fragment, null,
-        data.evidence === 'verified_user_quote' && data.source?.session_id &&
-          h(SourceConversation, { source: data.source, id: data.id, rev: data.rev, headRev, ctl,
-            profileQuote: data.quote, onRead }),
-        h('blockquote', { className: 'dpm-profile-quote' }, data.quote))
+    function RuleSource({ data, ctl, onRead }) {
+      if (data.evidence === 'verified_user_quote' && data.source?.session_id)
+        return h(SourceConversation, { source: data.source, id: data.id, rev: data.rev, ctl, onRead,
+          profileQuote: data.scope === 'profile' ? data.quote : undefined })
+      if (data.manualEdit) return h(React.Fragment, null, h('span', null, t('source.manualEdit')), ' · ',
+        h('span', { className: 'dpm-meta' }, t('source.version', { rev: data.rev })))
+      let status = 'source.none'
+      if (data.quote || data.fileImport || data.toolResult) status = 'source.conversationUnavailable'
+      else if (data.scope === 'project' && data.hasRetainedQuote) status = 'source.historical'
+      return h('span', { className: 'dpm-muted', role: 'status' }, t(status))
     }
     function RuleDetail({ data, ctl, onRead, sourceError, sourceLoading }) {
-      const source = data.source
-      const verified = data.evidence === 'verified_user_quote'
-      const duplicate = verified && data.quote && data.quote.trim() === data.action?.trim()
-      const retainedProject = data.scope === 'project' && data.evidence === 'retained_quote'
-      const evidenceLabel = evidenceLabels[data.evidence] || (data.quote ? 'source.excerpt' : undefined)
-      let profileEvidence
-      if (data.scope === 'profile' && data.quote && (verified || data.evidence === 'retained_quote')) {
-        profileEvidence = h(ProfileQuote, { data, ctl, onRead })
-      } else if (data.scope === 'profile' && data.evidence === 'receipt') {
-        profileEvidence = data.manualEdit
-          ? h(React.Fragment, null, h('span', null, t('source.manualEdit')), ' · ',
-            h('span', { className: 'dpm-meta' }, t('source.version', { rev: data.rev })))
-          : h('span', { className: 'dpm-muted' }, t('source.none'))
-      }
       return h(React.Fragment, null,
         h('dl', { className: 'dpm-detail-fields' },
           data.when && detailField('detail.when', data.when),
@@ -1262,24 +1241,7 @@ export function loadMemoryClient(dictionaries) {
             data.paths.map(path => h('div', { key: path }, h('code', null, path)))),
           h('dt', null, t('source')), h('dd', { className: 'dpm-source' }, sourceError ?
             h('p', { role: 'alert' }, sourceError) : sourceLoading ?
-            h('p', { className: 'dpm-muted', role: 'status' }, t('source.loading')) : h(React.Fragment, null,
-            profileEvidence || h(React.Fragment, null,
-              verified && h('div', { className: 'dpm-source-line' },
-                source?.session_id && h(SourceConversation, { source, ctl, id: data.id, rev: data.rev, onRead }),
-                duplicate && h('details', { className: 'dpm-quote-disclosure', key: data.rev },
-                  h('summary', null, t('source.verifiedShort')), h('blockquote', null, data.quote))),
-              !duplicate && evidenceLabel && h('span', { className: 'dpm-evidence-label' }, t(evidenceLabel))),
-            data.fileImport && h('p', null, t('source.fileImport', data.fileImport)),
-            data.toolResult && h('p', null, t('source.toolResult', data.toolResult)),
-            !profileEvidence && !duplicate && data.quote && h('blockquote', null, data.quote),
-            !profileEvidence && !data.quote && !data.toolResult && h('p', { className: 'dpm-muted' },
-              t(data.hasRetainedQuote ? 'source.historical' : 'source.none')),
-            data.formSelection && h('p', null, t('source.formSelection', data.formSelection)),
-            retainedProject && h('p', { className: 'dpm-meta', role: 'status' }, t('source.conversationUnavailable')),
-            !profileEvidence && !verified && !retainedProject && source?.session_id && h('p', { className: 'dpm-meta' }, t('session', { id: source.session_id }),
-              source.turn == null ? '' : ' · ' + t('turn', { number: source.turn })),
-            data.scopeClarification && h('p', { className: 'dpm-meta' },
-              t('source.scopeClarification', { turn: data.scopeClarification.turnId })))),
+            h('p', { className: 'dpm-muted', role: 'status' }, t('source.loading')) : h(RuleSource, { data, ctl, onRead })),
           data.exceptions && detailField('review.exceptions', data.exceptions),
           data.localException && detailField('detail.localException', [data.localException.environment, data.localException.scope].join(' · '))),
         h(KnowledgeDetail, { knowledge: data.knowledge }))
@@ -1302,7 +1264,11 @@ export function loadMemoryClient(dictionaries) {
         if (linkHadFocus && result?.evidence !== 'verified_user_quote') focusTarget.current?.focus({ preventScroll: true })
         setSource(result || { status: 'not_found' })
       }
-      return h(ProfileQuote, { data: source, headRev, ctl, onRead: update })
+      return h(React.Fragment, null,
+        source.evidence === 'verified_user_quote' && source.source?.session_id &&
+          h(SourceConversation, { source: source.source, id, rev: sourceRev, headRev, ctl,
+            profileQuote: source.quote, onRead: update }),
+        h('blockquote', { className: 'dpm-profile-quote' }, source.quote))
     }
     function VersionSource({ ctl, rule, sourceRev, single, usageToggle }) {
       const [open, setOpen] = useState(false)
