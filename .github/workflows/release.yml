@@ -142,9 +142,22 @@ jobs:
             [[ "$(printf '%s\n' "$current" "$version" | sort -V | tail -1)" == "$version" ]]
             npm publish "$archive" --access public --tag latest --ignore-scripts
           fi
-          for attempt in {1..6}; do
-            observed=$(npm view "dsh-memory-bond@$version" dist.integrity) && [[ "$observed" == "$integrity" ]] && exit 0
-            sleep 5
+          package="dsh-memory-bond@$version"
+          wait_seconds=600
+          deadline=$((SECONDS + wait_seconds))
+          echo "Waiting up to ${wait_seconds}s for the registry to report dist.integrity for $package."
+          while (( SECONDS < deadline )); do
+            if observed=$(npm view "$package" dist.integrity --prefer-online --fetch-retries=0 --fetch-timeout=10000) && [[ -n "$observed" ]]; then
+              if [[ "$observed" == "$integrity" ]]; then
+                echo "Verified the registry tarball integrity for $package."
+                exit 0
+              fi
+              printf 'Registry tarball integrity mismatch for %s\nExpected: %s\nReceived: %s\n' "$package" "$integrity" "$observed" >&2
+              exit 1
+            fi
+            remaining=$((deadline - SECONDS))
+            (( remaining > 0 )) || break
+            sleep "$((remaining < 10 ? remaining : 10))"
           done
-          echo "The registry did not return the tested tarball integrity." >&2
+          echo "Timed out waiting for the registry to report dist.integrity for $package." >&2
           exit 1
