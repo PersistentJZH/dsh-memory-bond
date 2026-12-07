@@ -12,7 +12,9 @@
 
 Memory Bond 是 DeepSeek Harness 的本地优先记忆插件：记住你的长期偏好和项目约定，在新会话中自动带回，也能按需查细节。全局记忆跟随当前配置，项目记忆只在所属项目生效。记忆存在本机，可核对来源、修订和撤回；会话空闲时可整理重复约定，换电脑时用加密记忆包迁移。
 
-[![演示：在一个项目中保存偏好，在另一个项目中回忆该偏好](./docs/media/memory-bond-name-zh.gif)](./docs/media/memory-bond-name-zh.mp4)
+[![演示封面：大肥鱼举着记忆碗问「大肥鱼，还记得吗？」](./docs/media/memory-bond-demo-poster.jpg)](https://www.bilibili.com/video/BV1vBk9zNEhe/)
+
+[▶ 在 Bilibili 观看完整演示（4 分 41 秒，含中文解说）](https://www.bilibili.com/video/BV1vBk9zNEhe/)
 
 <a id="安装"></a>
 
@@ -108,6 +110,9 @@ DeepSeek Harness 鼓励「一切皆插件」：工具、界面和后台服务都
 
 ## 常用命令
 
+<details>
+<summary>展开完整命令参考</summary>
+
 在可写的项目对话中输入以下命令。`<…>` 表示需要替换的参数，`[…]` 表示可选参数；记忆的 `ID@版本` 可通过 `status` 查看。
 
 | 命令 | 用途 |
@@ -180,6 +185,8 @@ DeepSeek Harness 鼓励「一切皆插件」：工具、界面和后台服务都
 | `/project-memory restore [personal] <备份ID>` | 从对应作用域的本机快照恢复符合条件的记忆，并报告恢复与跳过数量。 |
 | `/project-memory clear-quote <ID@版本>` | 清除该记忆各版本的留存引文及受管备份中的对应引文，保留记忆正文。 |
 | `/project-memory clear <ID@版本>` | 清除该记忆各版本的正文与留存来源，并清理受管备份中的对应内容。 |
+
+</details>
 
 </details>
 

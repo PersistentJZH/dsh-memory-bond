@@ -37,7 +37,7 @@
     "docs/development/README*.md",
     "docs/benchmark.zh-CN.md",
     "docs/benchmarks/repository-tasks.json",
-    "docs/media/memory-bond-name-{en,zh}.{gif,mp4}",
+    "docs/media/memory-bond-demo-poster.jpg",
     "docs/images/bond-memory-principle.drawio",
     "docs/images/bond-memory-principle-{en,zh}.svg",
     "scripts/benchmark-{tasks,scenarios,bond,example,conditions,scale}.mjs",
