@@ -1,10 +1,10 @@
 // The host loads a single browser script. The build supplies both locale dictionaries.
-export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) {
+export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, createSourceNavigation, registerAnswerCitations) {
   window.__ModuleLoader__.load({
     id: 'dsh-memory-bond',
     factory(require) {
       const React = require('react')
-      return { inject: ['connection', 'slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace'], apply: ctx => apply(ctx, React) }
+      return { inject: ['connection', 'slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'uiConversation'], apply: ctx => apply(ctx, React) }
     },
   })
 
@@ -12,6 +12,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
     const section = 'dsh-memory-bond'
     ctx.effect(() => ctx.locale.register(section, dictionaries))
     const t = ctx.locale.bind(section)
+    const openSource = createSourceNavigation(ctx, t)
     const h = React.createElement
     const { useEffect, useState, useSyncExternalStore } = React
     const CloseSettings = React.createContext(null)
@@ -399,6 +400,13 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
         .dpm-receipt-history strong {font-size:12px;font-weight:600}
         .dpm-turn-body .dpm-request-ref {margin-block:4px 10px;padding-inline-start:12px}
         .dpm-turn-body code {font:inherit;font-family:ui-monospace,monospace}
+        .dpm-answer-sources {display:grid;gap:4px;margin-block:6px;color:var(--dsw-alias-label-secondary, GrayText);font:inherit;font-size:13px}
+        .dpm-answer-sources:empty {display:none}
+        .dpm-answer-sources button,.dpm-answer-sources summary {cursor:pointer}
+        .dpm-answer-sources button {border:0;background:transparent;padding:2px 0;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px}
+        .dpm-answer-sources :is(button,summary):focus-visible {outline:2px solid currentColor;outline-offset:2px}
+        .dpm-answer-sources time {margin-inline-start:.6em}
+        .dpm-answer-sources blockquote {margin:.25em 0;padding-inline-start:.75em;border-inline-start:2px solid currentColor;white-space:pre-wrap;overflow-wrap:anywhere}
       `
       document.head.append(style)
       return () => style.remove()
@@ -563,8 +571,84 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
           saved.length > 0 && h(Saved, { ctl, items: updated.concat(added), open,
             readOnly: view.context?.readOnly, memoryEnabled: view.memoryEnabled })))
     }
+    function AnswerSource({ item, reopen, multiple }) {
+      const origin = item.source
+      const sessionId = origin?.session_id
+      const availability = useSyncExternalStore(subscribeSourceLinks, () => sessionId ? sourceLinkState(sessionId) : 'unavailable')
+      const [state, setState] = useState('idle')
+      const canOpen = item.evidence === 'verified_user_quote' && availability === 'available'
+      // New answers link the model's own phrase in the host's Markdown body.
+      // An archived source can still offer its retained excerpt below.
+      if (canOpen && item.citationTarget) return null
+      const at = canOpen && !item.citationFallback && Number.isFinite(origin.time) ? new Date(origin.time) : null
+      const title = canOpen && [origin.title, item.quote].filter(Boolean).join(' · ')
+      async function open() {
+        if (state === 'opening') return
+        setState('opening')
+        try {
+          const fresh = await reopen(item)
+          if (!fresh || sourceLinkState(sessionId) !== 'available') { setState('error'); return }
+          await openSource(fresh.source, fresh.quote)
+          setState('idle')
+        } catch { setState('error') }
+      }
+      if (!canOpen) {
+        if (!item.quote || availability === 'loading' ||
+            !['verified_user_quote', 'retained_quote', 'confirmed_wording'].includes(item.evidence)) return null
+        return h('details', null, h('summary', null, t(item.evidence === 'confirmed_wording'
+          ? 'source.confirmed' : 'source.revisitExcerpt')),
+          h('blockquote', null, item.quote), h('small', null, t(availability === 'archived'
+            ? 'source.conversationArchived' : 'source.conversationUnavailable')))
+      }
+      return h('div', null,
+        h('button', { type: 'button', 'data-memory-open-source': true, title: title || undefined,
+          onClick: open, disabled: state === 'opening' },
+          multiple && origin.title ? t('source.revisitNamed', { title: origin.title }) : t('source.revisitConversation')),
+        at && h('time', {dateTime: at.toISOString()}, at.toLocaleString(t('language'), {dateStyle:'medium', timeStyle:'short'})),
+        state === 'error' && h('span', { role:'alert' }, ' ', t('source.openFailed')))
+    }
+    function AnswerSources({ ctl, answerSeq, view, tail }) {
+      const [visible, setVisible] = useState(false)
+      const [reply, setReply] = useState()
+      const active = React.useRef(null)
+      const context = view.context
+      // Only consult the sources for answers near the viewport when restoring a long chat.
+      useEffect(() => {
+        const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), {rootMargin:'300px'})
+        observer.observe(tail.current)
+        return () => observer.disconnect()
+      }, [tail])
+      useEffect(() => {
+        if (!visible || !context) return
+        const request = new AbortController()
+        active.current = request
+        ctl.call('answer-sources', { answerSeq, expectedContext: context }, request.signal)
+          .then(({ sources }) => {
+            if (!request.signal.aborted) setReply({ request, sources })
+          }).catch(() => { if (!request.signal.aborted) setReply(null) })
+        return () => { request.abort(); active.current = null }
+      }, [ctl, answerSeq, context, visible, view.version])
+      if (!visible || !reply?.sources?.length || active.current !== reply.request) return null
+      async function reopen(previous) {
+        const request = reply.request
+        const { sources } = await ctl.call('answer-sources', { answerSeq, expectedContext: context }, request.signal)
+        if (request.signal.aborted) return
+        setReply({ request, sources })
+        return sources.find(row => row.scope === previous.scope && row.id === previous.id && row.rev === previous.rev &&
+          row.evidence === 'verified_user_quote' && row.quote === previous.quote &&
+          row.source?.session_id === previous.source.session_id && row.source.seq === previous.source.seq &&
+          row.source.turn === previous.source.turn && row.source.start === previous.source.start &&
+          row.source.end === previous.source.end)
+      }
+      // Two inline phrases can point at the same revision. It needs only one
+      // footer entry if the original chat later becomes unavailable.
+      const byVersion = new Map(reply.sources.map(item => [item.scope + '/' + item.id + '@' + item.rev, item]))
+      return h('div', { className:'dpm-answer-sources', 'data-memory-answer-sources': answerSeq },
+        Array.from(byVersion, ([key, item]) => h(AnswerSource, {key, item, reopen, multiple:byVersion.size > 1})))
+    }
     function Tail({ turn, seq, ctl }) {
       const view = useSyncExternalStore(ctl.subscribe, ctl.getSnapshot)
+      const tail = React.useRef(null)
       if (!view.ready || !turn.end) return null
       const saved = (view.saved || []).filter(item => Number(item.turnId) === turn.turn)
       for (const proposal of view.proposals) {
@@ -578,7 +662,8 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
       const finalNode = turn.data?.get('turn-tail')?.closing?.finalNode
       const hasAnswer = finalNode?.messageId !== undefined && finalNode.seq === seq
       if (!saved.length && !hasAnswer) return null
-      return h('div', { 'data-project-memory-turn': turn.turn },
+      return h('div', { ref: tail, 'data-project-memory-turn': turn.turn },
+        hasAnswer && view.memoryEnabled && h(AnswerSources, {key:'sources-' + seq, ctl, answerSeq:seq, view, tail}),
         h(TurnReceipts, { key: seq, ctl, answerSeq: hasAnswer ? seq : undefined, view, saved }))
     }
     // Small monochrome interface glyphs inherit the host palette and text size.
@@ -1198,7 +1283,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
               result.source?.session_id !== sessionId || result.source.seq !== source.seq || result.source.turn !== source.turn ||
               (profileQuote !== undefined && result.quote !== profileQuote) ||
               sourceLinkState(sessionId) !== 'available') return
-          ctx.uiWorkspace.openSession(sessionId)
+          openSource(result.source, result.quote)
           close()
         } catch (err) {
           if (!request.signal.aborted) {
@@ -3126,6 +3211,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles) 
       }
       return ctl
     }
+    registerAnswerCitations(ctx, t, controllerFor, openSource, sourceLinkState, subscribeSourceLinks)
     const inject = sessionId => ({ ctl: controllerFor(sessionId), sessionId })
     ctx.inject(['contextMenus', 'conversation'], host =>
       registerHandoffs(host, React, controllerFor, t, uiError, sourceLinkState, subscribeSourceLinks, backupIcon, MemoryBondLogo, ActionDialog, handoffStyles))

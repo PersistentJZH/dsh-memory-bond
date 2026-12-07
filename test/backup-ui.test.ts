@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test'
 import { backupDispatcher } from '../src/backup-ui.ts'
 import { resolveDomain } from '../src/domain.ts'
 import { decryptPortablePackage } from '../src/portable-package.ts'
+import { semanticSlot } from '../src/personal.ts'
 import type { Host, Session } from '../src/host.ts'
 import { MemoryStore } from '../src/store.ts'
 
@@ -38,15 +39,26 @@ test('new memory packages keep retained wording on the source device, including 
   const { store, call, targets } = device(t)
   const quote = 'My original wording from the local conversation'
   const target = targets[0]
-  store.saveAutomatic(target.projectKey, target.sessionId,
+  const [ref] = store.saveAutomatic(target.projectKey, target.sessionId,
     {storeId:'local-chat', sessionId:target.sessionId, turnId:'1', seq:1, origin:'user'},
     [{action:'Check the release notes', when:'', exceptions:'', paths:[], conflicts_with_repo_guidance:false,
-      user_quote:quote, evidence:{seq:1, start:0, end:quote.length}}])
+      kind:'rule', usage:'proactive', generalAcrossTasks:true, slot:semanticSlot('project','release notes'),
+      user_quote:quote, evidence:{seq:1, start:0, end:quote.length}}]).entries
   for (const options of [{}, { includeQuotes: true }]) {
     const {file} = await call('portable-export', { targets:[targets[0]], password, ...options })
     const decoded = await decryptPortablePackage(Buffer.from(file, 'base64'), password)
     assert.ok(JSON.stringify(decoded.projects).includes('Check the release notes'))
     assert.ok(!JSON.stringify(decoded.projects).includes(quote))
+    assert.deepEqual(decoded.projects[0].generalAcrossTasks, [ref.id])
+    assert.ok(!JSON.stringify(decoded.projects[0].data).includes('generalAcrossTasks'))
+    if (!('includeQuotes' in options)) {
+      const other = device(t)
+      const {token, projects} = await other.call('portable-inspect', {targets:other.targets, file, password})
+      const {preview} = await other.call('portable-preview', {token,
+        selections:[{projectId:projects[0].projectId, target:other.targets[0]}]})
+      await other.call('portable-apply', {token,preview})
+      assert.equal(other.store.read(other.targets[0].projectKey, ref.id)?.generalAcrossTasks, true)
+    }
   }
   assert.equal(store.list(targets[0].projectKey)[0].user_quote, quote)
 })

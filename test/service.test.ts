@@ -1442,6 +1442,64 @@ test('claimed task hints apply to the active turn and generation only', (t) => {
   assert.equal(hinted(), false)
 })
 
+test('a new session only sees automatic conditional bodies on a matching task, even with ample space', async t => {
+  const { memory, agent, d, events, item } = fixture(t)
+  // Rows with a condition predate task-aware placement. Exercise the stored format directly.
+  let seq = 0
+  const save = (domain: string, action: string, when: string, fields: Partial<DraftItem> = {}) => {
+    const source = { sessionId: 'previous-chat', storeId: 'host', turnId: '1', seq: ++seq, origin: 'user' as const }
+    return memory.store.saveAutomatic(domain, source.sessionId, source, [{
+      ...item, when, action, user_quote: action, usage: 'proactive', kind: 'rule', semanticTopic: action,
+      slot: semanticSlot(domain === d.id ? 'project' : 'global', fields.semanticTopic ?? action), ...fields,
+    }]).entries[0]
+  }
+  const briefing = save(d.id, 'Lead with a customer example', 'when preparing a press briefing')
+  const handoff = save(d.id, '末尾注明交接时间', '写交接单时')
+  const release = save(d.id, 'List the affected platforms', 'when writing release notes')
+  const audience = save(d.id, '用生活案例', '本项目所有面向非技术用户的宣传片')
+  const legacy = save(d.id, '开始不要变吧', '', { semanticTopic: '视频开头保持不变', keywords: ['视频开头'] })
+  const general = save(d.id, 'Label estimates explicitly', '', { generalAcrossTasks: true })
+  const personal = save(memory.personal.id, '默认用中文回答', '')
+  const pinned = save(d.id, 'Pinned project procedure', 'for an audit')
+  memory.store.pin(d.id, pinned.id, pinned.rev, true)
+  const explicit = save(d.id, 'My chosen procedure', 'for a review')
+  memory.store.setUsage(d.id, agent.id, explicit, 'proactive')
+
+  const ids = () => memory.index(agent, d, true).included.map(row => row.id).sort()
+  const baseline = [general.id, personal.id, pinned.id, explicit.id].sort()
+  assert.deepEqual(ids(), baseline)
+  const request = (turn: number, text: string) => {
+    events.push({ seq: events.length, type: 'turn/start', data: { turn } })
+    memory.captureTask(agent, { source: { kind: 'user' }, content: [{ type: 'text', text }] }, turn)
+  }
+  request(1, 'Investigate a SQLite lock')
+  assert.deepEqual(ids(), baseline)
+  assert.ok(memory.index(agent, d, true).text.includes('project_memory_search'))
+  assert.ok((await memory.search(agent, 'customer example', 'keyword')).some(row => row.id === briefing.id))
+  request(2, 'I am preparing a migration')
+  assert.deepEqual(ids(), baseline)
+  request(3, 'I need help preparing a press briefing')
+  assert.deepEqual(ids(), [...baseline, briefing.id].sort())
+  request(4, 'Explain this deadlock')
+  assert.deepEqual(ids(), baseline)
+  request(5, '给非技术用户写一份宣传手册')
+  assert.deepEqual(ids(), baseline)
+  request(6, '给技术用户写一份宣传片')
+  assert.deepEqual(ids(), baseline)
+  request(7, '给非技术用户写一份宣传片')
+  assert.deepEqual(ids(), [...baseline, audience.id].sort())
+  request(8, '修改视频开头')
+  assert.deepEqual(ids(), [...baseline, legacy.id].sort())
+  request(9, '帮我拟一份明天数据库升级的交接单')
+  assert.deepEqual(ids(), [...baseline, handoff.id].sort())
+  request(10, '不要写交接单，只排查数据库锁')
+  assert.deepEqual(ids(), baseline)
+  request(11, 'Please write a release note')
+  assert.deepEqual(ids(), [...baseline, release.id].sort())
+  request(12, 'Do not draft a release note')
+  assert.deepEqual(ids(), baseline)
+})
+
 test('a warm prompt rechecks the filesystem and observes head changes from a second connection', t => {
   const { a, memory, agent, d, source, item } = fixture(t)
   memory.config.maxRows = 3
@@ -1516,6 +1574,49 @@ test('on-demand pointers match visible topic terms and keep values, sensitive me
   assert.match(index().text, /For missing details/)
 })
 
+test('personal preference pointers use independent choice terms without exposing the saved choice or surfacing private values', t => {
+  const {memory, agent, events, d, source, item} = fixture(t)
+  const save = (seq: number, topic: string, action: string, extra: Partial<DraftItem> = {}) => {
+    const draft = {...item, kind:'preference' as const, usage:'on_demand' as const, action, when:'', exceptions:'',
+      keywords:[], semanticTopic:topic, ...extra}
+    return memory.store.commitManual(memory.personal.id, agent.id, {...source, seq}, {
+      ...draft, slot:semanticSlot('global', topic, draft.subject),
+    }).entries[0].id
+  }
+  // A nonmatching first head prevents the generic on-demand lookup line from
+  // accidentally supplying the right candidate without the lexical shortlist.
+  save(1, 'pets', 'I like parrots')
+  const device = save(2, 'device controls', 'I dislike devices with touchscreens and prefer physical buttons.')
+  const route = save(3, 'travel mode preference', 'I dislike driving long distances and prefer trains or flights.')
+  const category = save(4, 'creative process', 'I prefer signed prints.', {keywords:['camera accessories']})
+  const privateWordings = {action:'I avoid physical buttons and touchscreens.'}
+  const ineligible = [
+    save(5, 'medical history', privateWordings.action, {sensitive:true}),
+    save(6, 'inventory', privateWordings.action, {kind:'fact'}),
+    save(7, 'coworker preferences', privateWordings.action, {subject:'Morgan'}),
+    save(8, 'owner restriction', privateWordings.action, {usageOverride:true}),
+    save(9, 'conditional choice', privateWordings.action, {when:'while on stage'}),
+  ]
+  events.push({seq:0, type:'turn/start', data:{turn:1}})
+  const query = (text: string) => {
+    memory.captureTask(agent, {source:{kind:'user'}, content:[{type:'text', text}]}, 1)
+    const planned = memory.index(agent, d, true)
+    assert.equal(planned.included.length, 0)
+    return planned.text
+  }
+  const phones = query('Would physical buttons or an all-screen design be easier to use?')
+  assert.ok(phones.includes(device))
+  assert.doesNotMatch(phones, /dislike|touchscreens|device controls|prefer|Morgan/)
+  for (const id of [...ineligible, route, category]) assert.ok(!phones.includes(id))
+  const trains = query('Should I drive or take the train from one city to another?')
+  assert.ok(trains.includes(route))
+  assert.doesNotMatch(trains, /driving|trains|flights|dislike/)
+  assert.ok(query('I need a new camera accessory.').includes(category))
+  for (const q of ['I need to train a classifier.', 'Do trains train?', 'What are your preferred options?',
+    'Draft the minutes for yesterday’s meeting.']) assert.doesNotMatch(query(q), /mem-/)
+  assert.equal(memory.store.delivered(memory.personal.id, agent.id).length, 0)
+})
+
 test('English project commands require a grounded action and the current target revision', async t => {
   const { a, memory, agent, session, events } = fixture(t)
   writeFileSync(join(a, 'Makefile'), 'river-suite:\n\t@true\nlake-suite:\n\t@true\n')
@@ -1548,4 +1649,56 @@ test('confirmation receipts use the same localized byte budget as the prompt', t
   assert.equal(receipt.entries[0].indexed, true)
   memory.config.promptLanguage = 'zh'
   assert.deepEqual(memory.index(agent, d, true).included, [])
+})
+
+test('legacy unmarked source answers require their own native call, existing exact revision and quoted excerpt', async t => {
+  const { memory, d, session, agent, source, item, events, cwd, b } = fixture(t)
+  const quote = item.user_quote
+  const writer = 'original'
+  const span = {seq:42, start:0, end:quote.length}
+  const card = memory.store.propose(d.id, writer, {...source, sessionId:writer, seq:span.seq,
+    storeId:memory.storeId(session), origin:'user'}, [{...item, evidence:span}])
+  const [ref] = memory.store.review(d.id, writer, card.id, card.revision, card.digest, [{index:0}]).entries
+  const data = {source:{kind:'user'}, content:[{type:'text', text:quote}]}
+  const remote = {id:writer, createdAt:session.header.createdAt}
+  memory.ctx.get = name => name === 'sessionQuery' ? {
+    readEvent: () => ({session:remote, inheritedEventCount:0, target:{seq:span.seq, type:'user/message', data}}),
+    readTitleSnapshot: () => ({session:{...remote, createdAt:8}, title:{title:'Other session'}}),
+  } : undefined
+  const turn = 1, step = 1
+  events.push({seq:0, type:'turn/start', data:{turn}})
+  function lookup(callId: string, native: boolean, outcome?: string) {
+    const i = events.length
+    const args = {id:ref.id, rev:ref.rev}
+    events.push({seq:i, type:'tool/call', data:{turn, step, callId, name:'project_memory_source', arguments:JSON.stringify(args)}})
+    const text = JSON.stringify({...args, scope:'project', quote, evidence:'retained_quote'})
+    events.push({seq:i+1, type:'tool/result', ...(native && {surfaceOp:'append', sourceEventSeqs:[i]}),
+      data:{turn, step, message:{role:'tool', toolCallId:callId, source:{kind:'tool', callId}, content:[{type:'text', text}]}}})
+    memory.store.audit(d.id, session.id, 'expand', {...ref, call:callId, outcome})
+  }
+  function say(text: string) {
+    const seq = events.length
+    events.push({seq, type:'assistant/message', data:{turn, step, message:{role:'assistant', content:[{type:'text', text}]}}})
+    return seq
+  }
+  lookup('first', true)
+  const exact = say('你当时说“' + quote + '”。')
+  const [old] = (await memory.answerSources(agent, exact)).sources
+  assert.deepEqual(old.source, {session_id:writer, turn:source.turnId, ...span}, 'ignore title from a different session store')
+  assert.deepEqual(await memory.answerSources(agent, say(quote)), {sources:[]}, 'do not borrow the preceding answer’s expansion')
+  lookup('paraphrase', true)
+  assert.deepEqual(await memory.answerSources(agent, say('这是你当时的安排。')), {sources:[]})
+  lookup('unbound', false)
+  assert.deepEqual(await memory.answerSources(agent, say(quote)), {sources:[]})
+  lookup('background', true, 'lookup')
+  assert.deepEqual(await memory.answerSources(agent, say(quote)), {sources:[]})
+  lookup('explicit-before-inline-upgrade', true, 'user_requested_provenance')
+  const oldExplicit = say('那是在之前的活动讨论里。')
+  memory.store.audit(d.id, session.id, 'answer_source', { ...ref, call:'explicit-before-inline-upgrade',
+    store:memory.storeId(session), turn:String(turn), step, seq:oldExplicit })
+  const [previous] = (await memory.answerSources(agent, oldExplicit)).sources
+  assert.equal(previous.source?.session_id, writer)
+  assert.equal(previous.citationTarget, undefined)
+  cwd.value = b
+  assert.deepEqual(await memory.answerSources(agent, exact), {sources:[]})
 })

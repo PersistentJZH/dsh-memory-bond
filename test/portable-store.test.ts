@@ -4,6 +4,8 @@ import { copyFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempDirectory } from './temp-directory.ts'
 import { MemoryStore, type DraftItem, type Ref } from '../src/store.ts'
+import { semanticSlot } from '../src/personal.ts'
+import { buildIndex, taskMatcher } from '../src/index-policy.ts'
 import { validatePortableProject } from '../src/portable-store.ts'
 
 const mac = 'mac-project', win = 'windows-project'
@@ -23,6 +25,29 @@ function edit(db: MemoryStore, domain: string, r: Ref, action: string) {
 function seed(db: MemoryStore, domain: string, action = 'use pnpm') {
   return db.saveAutomatic(domain, 'private-chat', source(1), [item(action)]).entries[0]
 }
+
+test('portable import preserves reviewed project-wide applicability without the source quote', t => {
+  const a = open(t), b = open(t)
+  const draft: DraftItem = { ...item('Use metric units.'), kind:'rule', usage:'proactive',
+    slot:semanticSlot('project', 'units'), semanticTopic:'units', generalAcrossTasks:true }
+  const [ref] = a.saveAutomatic(mac, 'private-chat', source(1), [draft]).entries
+  const [conditional] = a.saveAutomatic(mac, 'private-chat', source(2), [{
+    ...item('Use narration.'), kind:'rule', usage:'proactive', when:'tutorial videos',
+    slot:semanticSlot('project', 'narration'), semanticTopic:'narration',
+  }]).entries
+  const data = a.portable.exportProject(mac, false)
+  const reviewed = data.records.find(record => record.id === ref.id)!
+  assert.equal(reviewed.item.generalAcrossTasks, true)
+  assert.equal(reviewed.item.user_quote, '')
+  assert.equal(b.portable.apply(win, data, 'import').added, 2)
+  assert.equal(b.read(win, ref.id)?.generalAcrossTasks, true)
+  const placed = (task: string) => buildIndex(b.list(win), [], {}, () => taskMatcher(task)).included.map(row => row.id)
+  assert.deepEqual(placed('Investigate a database lock'), [ref.id])
+  assert.ok(placed('Plan tutorial videos').includes(conditional.id))
+  const malformed = structuredClone(data)
+  Object.assign(malformed.records[0].item, {generalAcrossTasks:'true'})
+  assert.throws(() => validatePortableProject(malformed), {code:'invalid_portable_project'})
+})
 
 test('portable snapshots preserve identity, keep session evidence private, and distinguish duplicates, updates and parallel edits', t => {
   const a = open(t), b = open(t), ref = seed(a, mac)

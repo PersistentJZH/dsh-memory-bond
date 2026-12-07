@@ -133,6 +133,7 @@ async function worker(phase,dir) {
         const items = request.excerpts.filter(excerpt => excerpt.text.includes(reviewQuote)).map(excerpt => ({
           turn:excerpt.turn, scope:'project', kind:'rule', topic:'借阅登记头部', owner:'project',
           usage:'proactive', user_quote:reviewQuote, action:'借阅登记头部统一写鸣沙二号',
+          retention:{basis:'standing_rule',cue:'今后',applicability:'conditional',when:'借阅登记'},
         }))
         reviewed += items.length
         yield {type:'block-start',index:0,blockType:'text'}
@@ -311,7 +312,8 @@ async function worker(phase,dir) {
       }
       assert.equal(reviewed, 1, 'a completed foreground turn should trigger a tool-free review on the same route')
       assert.ok(recovered, 'the independently reviewed user quote must be saved')
-      assert.ok((await step('查看登记格式。')).at(-1).includes('鸣沙二号'))
+      assert.ok((await step('查看借阅登记格式。')).at(-1).includes('鸣沙二号'))
+      assert.ok(!(await step('检查数据库写锁。')).at(-1).includes('鸣沙二号'))
       console.log('✓ 前台未调用提议工具，实际 DSH 轮末补查读取用户原话并写入，新请求收到主动约定')
     }
   } finally {if (handle) await handle.dispose(); await ctx.fiber.dispose()}

@@ -41,6 +41,21 @@ test('the model receives an explicit non-confirmation for every unverified write
   const partial = {status:'partial', confirmedIndices:[1]}
   assert.equal(proposalReply(partial, 'en'), partial)
 })
+test('skipped proposals receive recovery instructions in their own tool result', () => {
+  const partial = {status:'partial', confirmedIndices:[1], results:[
+    {index:0, status:'skipped', reason:'invalid_scope', retryScope:'global'},
+    {index:1, status:'saved', stored:{scope:'project'}},
+  ]}
+  for (const language of ['en','zh']) {
+    const reply = proposalReply(partial, language)
+    assert.deepEqual(reply.results, partial.results)
+    assert.deepEqual(reply.confirmedIndices, [1])
+    assert.equal('notice' in reply, false)
+    assert.match(reply.guidance, /retryScope/)
+    assert.match(reply.guidance, /retry_limit_reached/)
+    assert.doesNotMatch(proposalContract(language).description, /retry_limit_reached/)
+  }
+})
 test('proposal schema accepts open subjects, topics and model-selected usage',()=>{
   const current=proposalContract('en').parameters.properties.items.items
   assert.deepEqual(current.required, ['scope','action'])

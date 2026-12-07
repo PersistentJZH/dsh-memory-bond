@@ -44,6 +44,7 @@ function fixture(t: TestContext) {
       type: 'user/message',
       data: { source: { kind: 'user' }, content: [{ type: 'text', text }] },
     }
+    memory.captureTask(agent, event.data, turn)
     events.push(event)
     memory.capture(session, event)
     await Promise.resolve()
@@ -95,7 +96,7 @@ test('usage is revisioned; placement, actual delivery and original evidence rema
   const action = '标注展柜标签时用潮汐刻度'
   await say(action)
   const draft = { scope: 'global', kind: 'preference', topic: '展柜标签', subject: '展馆',
-    usage: 'proactive', action, user_quote: action, when: '制作标签', exceptions: '外借时除外' }
+    usage: 'proactive', action, user_quote: action, when: '标注展柜标签', exceptions: '外借时除外' }
   const [ref] = memory.propose(agent, { items: [draft] }).entries
   assert.ok(ref)
   const read = () => memory.view(agent).rules.find(row => row.id === ref.id)!

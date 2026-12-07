@@ -535,7 +535,8 @@ test(`a verified write through ${writerPackage} (legacy module: ${legacyModule})
   const agent = { id:session.id, session, model:{current:() => ({provider:'test', model:'review'})} }
   const llm = { async *stream() {
     const items = ['blue', 'violet'].map((action, index) => ({ index, action, topic:['theme','badge'][index],
-      decision:'create', kind:'fact', scope:'global', owner:'speaker', usage:'on_demand' }))
+      decision:'create', kind:'fact', scope:'global', owner:'speaker', usage:'on_demand',
+      retention:{basis:'stable_fact', cue:action, applicability:'general'} }))
     yield { type:'block-end', block:{ type:'text', text:JSON.stringify({items}) } }
     yield { type:'finish', reason:{kind:'stop'} }
   } }
@@ -999,3 +1000,145 @@ for (const [module, missing] of [
     }
   })
 }
+
+test('model-written inline citations bind their chosen words to verified source calls seen by this answer', async t => {
+  const { profile, repo } = workspace()
+  const anchor = stubHostModules()
+  const events: HostEvent[] = []
+  const session: Session = { id: 'viewer', header: { cwd: repo, createdAt: 1 }, inheritedEventCount: 0,
+    snapshotEvents: () => events }
+  const agent = { id: session.id, session }
+  const original = { id: 'original-session', createdAt: 1 }
+  const quotes = ['下次活动定在周三', '我平时喜欢散步']
+  const time = Date.UTC(2025, 1, 8, 12, 11)
+  let allowOriginal = true
+  let titleReads = 0
+  const { host, listeners, tools } = buildApplyHost(t, agent, repo, name => {
+    if (name === 'profileContext') return { dir: profile, installAnchor: anchor }
+    if (name === 'remoteAccess') return {allows: ({id}: {id: string}) => id !== original.id || allowOriginal}
+    if (name === 'sessionQuery') return {
+      readEvent: ({sessionId, seq}: {sessionId: string; seq: number}) => sessionId === original.id && ({
+        session:original, inheritedEventCount:0, target: { seq, time, type:'user/message',
+          data:{turn:1, source:{kind:'user'}, content:[{type:'text', text:quotes[seq]}]} },
+      }),
+      readTitleSnapshot: () => { titleReads++; return {session:original, title:{title:'线下活动'}} },
+    }
+  })
+  apply(host)
+  const manager = new ProjectMemory(host, profile, {}, () => 0)
+  t.after(() => manager.store.close())
+  const scope = manager.personal.id
+  const refs = quotes.map((quote, seq) => {
+    const p = manager.store.propose(scope, original.id, {sessionId:original.id, seq, turnId:'1',
+      storeId:manager.storeId(session), origin:'user'}, [{ action:quote, user_quote:quote, usage:'on_demand',
+      paths:[], when:'', exceptions:'', conflicts_with_repo_guidance:false, evidence:{seq, start:0, end:quote.length} }])
+    return manager.store.review(scope, original.id, p.id, p.revision, p.digest, [{index:0}]).entries[0]
+  })
+  function publish(type: string, data: HostEvent['data'], surface: Partial<HostEvent> = {}) {
+    const e = {type, data, seq:events.length, ...surface}
+    events.push(e)
+    for (const emit of listeners.get('session/event')!) emit(session, e)
+    return e.seq
+  }
+  let turn = 0, step = 0
+  const nextTurn = () => {
+    if (turn) publish('turn/end', {turn})
+    publish('turn/start', {turn:++turn})
+    step = 1
+    publish('step/start', {turn, step})
+  }
+  const say = (text: string) => publish('assistant/message', {turn, step,
+    message:{role:'assistant', content:[{type:'text', text}]}})
+  const request = (...messages: unknown[]) => listeners.get('llm/stream')![0]({sessionId:agent.id, messages}, () => {})
+  async function lookup(index: number, intent: boolean) {
+    const tool = tools.get('project_memory_source')!
+    const args = {...refs[index], ...(intent && {intent:'user_requested_provenance'})}
+    const callId = 'source-' + events.length
+    const seq = publish('tool/call', {turn, step, callId, name:tool.name, arguments:JSON.stringify(args)})
+    const text = await tool.execute(args, {name:tool.name, agent, arguments:args, callId})
+    const message = {role:'tool', toolCallId:callId, source:{kind:'tool', callId}, content:[{type:'text', text}]}
+    publish('tool/result', {turn, step, message}, {surfaceOp:'append', sourceEventSeqs:[seq]})
+    return message
+  }
+  nextTurn()
+  const background = await lookup(0, false)
+  assert.equal(JSON.parse(background.content[0].text).citation_target, undefined)
+  request(background)
+  const ordinary = say(quotes[0] + ' [' + refs[0].id + '@1]')
+  assert.deepEqual(await manager.answerSources(agent, ordinary), {sources:[]})
+  nextTurn()
+  const first = await lookup(0, true)
+  const payload = JSON.parse(first.content[0].text)
+  const target = payload.citation_target
+  assert.match(target, /^about:blank#dsh-memory-source-[0-9a-f]{10}$/)
+  const firstLink = '[上次活动讨论](' + target + ')'
+  assert.equal(payload.time, time)
+  assert.equal(payload.original_conversation_navigation, 'available_via_inline_citation')
+  assert.ok(payload.citation_template.endsWith('](' + target + ')'))
+  assert.ok(payload.citation_guidance)
+  assert.match(payload.local_time, /2025-02-0[89].*GMT|2025-02-0[89].*UTC/)
+  assert.equal(payload.source, undefined, 'no cross-project origin coordinates in the model response')
+  assert.equal(payload.title, undefined)
+  assert.equal(titleReads, 0)
+  request({...first, content:[{type:'text', text:JSON.stringify({...payload, quote:'unobserved words'})}]})
+  const forged = say(firstLink)
+  assert.deepEqual(await manager.answerSources(agent, forged), {sources:[]})
+  publish('step/start', {turn, step:++step})
+  const second = await lookup(1, true)
+  const secondTarget = JSON.parse(second.content[0].text).citation_target
+  const repeat = await lookup(0, true)
+  const repeatTarget = JSON.parse(repeat.content[0].text).citation_target
+  assert.notEqual(repeatTarget, target)
+  request(first, second, repeat)
+  for (const sentence of [target, '示例：`' + firstLink + '`',
+    '```md\n' + firstLink + '\n```', '!' + firstLink, '\\' + firstLink,
+    '[别的回复](about:blank#dsh-memory-source-0000000000)']) {
+    assert.deepEqual(await manager.answerSources(agent, say(sentence)), {sources:[]})
+  }
+  const plain = await manager.answerSources(agent, say(quotes[0]))
+  assert.equal(plain.sources.length, 2, 'one fallback for each explicitly requested memory')
+  for (const row of plain.sources) {
+    assert.equal(row.citationFallback, true)
+    assert.equal(row.citationTarget, undefined)
+    assert.equal(row.source?.session_id, original.id)
+  }
+  const both = say('这是你在' + firstLink + '和[散步时的聊天](' + secondTarget + ')中提到的。')
+  const verified = await manager.answerSources(agent, both)
+  assert.deepEqual(verified.sources.map(row => row.quote).sort(), [...quotes].sort())
+  assert.deepEqual(verified.sources.map(row => row.citationTarget).sort(), [target, secondTarget].sort())
+  const twice = say(firstLink + '、[这段原话](' + repeatTarget + ')')
+  assert.deepEqual((await manager.answerSources(agent, twice)).sources.map(row => row.citationTarget).sort(),
+    [target, repeatTarget].sort())
+  for (const row of verified.sources) {
+    assert.equal(row.evidence, 'verified_user_quote')
+    assert.equal(row.source?.title, '线下活动')
+    assert.equal(row.source?.time, time)
+    assert.equal(row.source?.session_id, original.id)
+  }
+  allowOriginal = false
+  const fallback = await manager.answerSources(agent, both)
+  assert.deepEqual(fallback.sources.map(row => [row.evidence, row.source, row.citationTarget]), [
+    ['retained_quote', undefined, undefined], ['retained_quote', undefined, undefined],
+  ])
+  const retained = await lookup(0, true)
+  const unavailable = JSON.parse(retained.content[0].text)
+  assert.equal(unavailable.citation_target, null)
+  assert.equal(unavailable.quote, quotes[0])
+  assert.equal(unavailable.local_time, undefined)
+  assert.equal(unavailable.original_conversation_navigation, undefined)
+  request(retained)
+  const excerpt = say('能核对的原话是“' + quotes[0] + '”。')
+  assert.equal((await manager.answerSources(agent, excerpt)).sources[0].evidence, 'retained_quote')
+  nextTurn()
+  request(first)
+  const incidental = say(firstLink)
+  assert.deepEqual(await manager.answerSources(agent, incidental), {sources:[]})
+  allowOriginal = true
+  const [alwaysExcerpt] = (await manager.answerSources(agent, excerpt)).sources
+  assert.equal(alwaysExcerpt.source, undefined)
+  assert.equal(alwaysExcerpt.citationTarget, undefined)
+  assert.equal(alwaysExcerpt.evidence, 'retained_quote')
+  manager.store.revoke(scope, refs[0].id, refs[0].rev)
+  assert.deepEqual(await manager.answerSources(agent, excerpt), {sources:[]})
+  assert.deepEqual((await manager.answerSources(agent, both)).sources.map(row => row.quote), [quotes[1]])
+})

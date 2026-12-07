@@ -10,9 +10,7 @@
 </p>
 <p align="center"><a href="./README.zh-CN.md">简体中文</a> · <a href="#quick-install">Install</a> · <a href="#features">Features</a> · <a href="#common-commands">Common commands</a> · <a href="#privacy">Privacy</a> · <a href="./docs/development/README.md">Development and release guide</a></p>
 
-Memory Bond is a local-first memory plugin for DeepSeek Harness. Your assistant learns lasting preferences and project conventions from your conversations. In a new chat, it automatically recalls what applies and looks up details as needed. Global memory follows your DeepSeek Harness profile, so a preference like “Start with the conclusion” carries over when you switch projects. Project memory applies only to the project where it was saved. Suppose you tell the assistant, “For this project, start release notes with changes users can see.” In a new chat in that project, you can simply ask it to draft the release notes, and it can lead with those changes.
-
-Memory Bond stores memories on your machine. You can check each entry’s source and revision history and correct or withdraw it at any time. If you enable **Cross-session review**, Memory Bond automatically checks for duplicates when a project chat is idle. It flags similar agreements from different chats in that project so you can decide which to keep. You can also schedule backups and move your memories to a new computer in a passphrase-encrypted package.
+Memory Bond is a local-first memory plugin for DeepSeek Harness: it remembers your lasting preferences and project agreements, brings them into new chats, and looks up details on demand. Global memories follow your current profile, while project memories apply only where they were saved. Memories stay on your machine, where you can check each entry’s source, revise it or withdraw it; when chats are idle, Bond can review duplicate agreements, and an encrypted memory package moves memories to a new computer.
 
 [![Walkthrough of saving a preference in one project and recalling it in another](./docs/media/memory-bond-name-en.gif)](./docs/media/memory-bond-name-en.mp4)
 
@@ -46,15 +44,41 @@ Reopen DeepSeek Harness to start using Memory Bond.
 
 Memory Bond supports DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`. For changes in each release, see the [changelog](./CHANGELOG.md).
 
+<a id="optional-language-models"></a>
+<a id="optional-semantic-search"></a>
+
+<details>
+<summary>Optional semantic search: search by meaning</summary>
+
+**The core plugin uses keyword search by default. Semantic search models are a separate install.** The core plugin can already save memories and bring applicable agreements into new chats. Semantic search adds local matching by meaning. For example, asking “What should I check before shipping?” can surface a memory titled “Release verification steps.”
+
+The model files ship with the Memory Bond source. Clone the repository, change into its root directory and run `npm ci` with Node.js **22.18 or later**. [Source repository](https://github.com/PersistentJZH/dsh-memory-bond)
+
+Quit DeepSeek Harness and run the command for each language you want from that same directory. Here, `$PWD` is the repository root and `link:` links the local language pack into the profile that holds the core plugin. These commands use the Desktop profile.
+
+```sh
+dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/en"
+dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/zh"
+```
+
+Keep the checkout and its `node_modules` directory in place. Restart DeepSeek Harness and run `/project-memory status`. `embeddingLanguages` lists the detected languages. Bond indexes existing entries in the background.
+
+</details>
+
 ## Features
 
-- **Automatic capture and recall.** Bond picks up lasting preferences and project agreements from conversation. A preferred name can follow you across projects in the same profile. A release-note format can belong to a single repository.
-- **Rules that fit the checkout.** Bond checks paths, branches, Make or Just targets and repository instructions. If a rule depends on a target that disappeared, it flags that revision for review.
-- **Handoffs for unfinished tasks.** When you switch chats midway through an investigation, you often have to explain what you’ve tried and where you’re stuck. Choose **More actions → Hand off current task** to capture your progress, evidence and next steps in an editable card you can take into a new chat in the same project.
-- **Traceable edits.** Inspect a saved quote, open its source chat when available, and revise or withdraw the entry. Receipts identify the revision delivered. Optional duplicate review lets you decide which entries to keep.
-- **Local storage and search.** Bond keeps memories in SQLite and searches by keyword. Add English or Chinese embeddings to also find related wording by meaning.
-- **Backups and transfers.** Restore a manual or scheduled snapshot, or move selected memories to another computer in a passphrase-encrypted package. Preview the import and resolve conflicts before applying it.
-- **Repository knowledge.** Review suggestions from `AGENTS.md`, `CLAUDE.md` or Claude Code project memory. Export selected project agreements to the worktree for Git review.
+Memory Bond extends what DeepSeek Harness can do through a plugin without hiding the logic where you cannot see it — visible memory, bounded context.
+
+- **Auditable and debuggable.** Every memory has an ID, a revision and a source you can trace back to your original words; what each request received, a hint or the full text, whether it was cited or executed, is recorded in **Memory receipts for this turn**.
+- **Automatic capture and recall.** Bond picks up lasting preferences and project agreements from conversation and brings them into new chats. A memory can span the whole profile or apply to a single project.
+- **Rules that fit the checkout.** Bond checks the worktree, branch, Make or Just targets and repository instructions before recall; revisions whose evidence no longer holds are flagged for review.
+- **Handoffs for unfinished tasks.** Capture progress, evidence and next steps in an editable card and continue in a new chat in the same project without re-explaining.
+- **Jump from an answer to the original chat.** Ask “When did I say that?” and follow the link to your original words; revise or withdraw a memory by revision.
+- **Local storage and search.** Memories live in local SQLite and search by keyword; install the English or Chinese embedding model to also find related wording by meaning.
+- **Backups and transfers.** Restore a manual or scheduled snapshot, or move selected memories to another computer in a passphrase-encrypted package.
+- **Repository knowledge.** Import conventions from `AGENTS.md`, `CLAUDE.md` or Claude Code project memory after review; export shared agreements to the worktree for Git review.
+
+Context has hard budgets, so more plugins and memories do not automatically make every request more expensive.
 
 ## How it works
 
@@ -62,11 +86,21 @@ When you save a release note format, Memory Bond uses the current chat’s model
 
 - **L1 · Automatic context.** When you ask for release notes in a new chat, Memory Bond can include the convention directly in the model request if it applies to the current project and worktree.
 - **L2 · On-demand search and retrieval.** If the assistant needs more detail about the format, it can search for the entry and read its current revision.
-- **L3 · Source tracing and verification.** You can check the saved quote or open the original message if the chat is still available.
+- **L3 · Source tracing and verification.** When you ask where a memory came from, follow the linked date or phrase in the reply to see the original words highlighted in their conversation. Older replies can show **Revisit that conversation** beneath the answer. If only a saved excerpt is available, you can expand it to read it.
 
 Open **Memory receipts for this turn** to see which revisions the model received. [Architecture and configuration (Chinese)](./docs/architecture.zh-CN.md)
 
 ![Reviewed user statements enter local memory and reach later conversations through L1 automatic context, L2 on-demand retrieval and L3 source verification. Scheduled snapshots support local restoration, encrypted packages support cross-device transfer, and project handoff cards carry unfinished work forward.](./docs/images/bond-memory-principle-en.svg)
+
+DeepSeek Harness encourages “everything is a plugin”: tools, UI and background services are registered by plugins and composed into a profile. Install enough of them and the problems arrive with the features — every plugin can add something to a request, prompts grow longer, token use rises, and it is often unclear who added a passage, why, or whether it has a bound. Memory Bond is designed on that premise: extend capability, but keep the logic where you can see it.
+
+- **Sources you can check.** Every memory has a stable ID and revision, anchored to your original words. Follow the date or phrase in an answer back to that message, or open older replies through **Revisit that conversation**.
+- **Delivery and usage you can check.** Memory receipts for this turn list, per model request, which revisions arrived: hint or full text, whether it was retried, cited or executed — including why a save did not happen. Settings summarizes how many sessions a memory reached, how often its body was opened and when it was last delivered.
+- **Process you can check.** Search and read are explicit tool calls, with their arguments and results in the conversation. The audit keeps coordinates such as `ID@rev`, turn and step, not prompts, raw commands or tool output.
+
+Cost has bounds too. Memories live in local SQLite and only what matches the current task enters a request: runtime context has a row and byte budget, and entries over budget are marked **Outside the index budget**; search returns only a small set of the most relevant results; on-demand text is expanded only when read; background work such as end-of-turn review and cross-session review has its own quotas and can be turned off.
+
+More plugins and more memories therefore do not make every request more expensive by default. Plugin count adds load time and memory, but that account should not be mixed into prompt cost: context should grow only with what a turn actually uses.
 
 <a id="manage-memories"></a>
 
@@ -147,26 +181,11 @@ After importing files, choose **Remember** or **Ignore** for each suggestion in 
 
 </details>
 
-<a id="optional-language-models"></a>
+## Evaluation
 
-## Optional semantic search
+### 1. Cross-session preferences on PrefEval
 
-**The core plugin uses keyword search by default. Semantic search models are a separate install.** The core plugin can already save memories and bring applicable agreements into new chats. Semantic search adds local matching by meaning. For example, asking “What should I check before shipping?” can surface a memory titled “Release verification steps.”
-
-The model files ship with the Memory Bond source. Clone the repository, change into its root directory and run `npm ci` with Node.js **22.18 or later**. [Source repository](https://github.com/PersistentJZH/dsh-memory-bond)
-
-Quit DeepSeek Harness and run the command for each language you want from that same directory. Here, `$PWD` is the repository root and `link:` links the local language pack into the profile that holds the core plugin. These commands use the Desktop profile.
-
-```sh
-dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/en"
-dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/zh"
-```
-
-Keep the checkout and its `node_modules` directory in place. Restart DeepSeek Harness and run `/project-memory status`. `embeddingLanguages` lists the detected languages. Bond indexes existing entries in the background.
-
-## Cross-session preferences on PrefEval
-
-DeepSeek Flash answered **473/500 (94.6%)** correctly with Memory Bond enabled and **274/500 (54.8%)** with it disabled, a **39.8-percentage-point gain**. Each English multiple-choice question ran in a fresh chat after the user stated a preference in an earlier chat. There were no filler turns.
+Questions come from [PrefEval](https://prefeval.github.io/) (Zhao et al., ICLR 2025), a benchmark for personalized preference following. Across 500 English explicit-preference questions, DeepSeek Flash answered **473/500 (94.6%)** correctly with Memory Bond enabled and **274/500 (54.8%)** with it disabled, a **39.8-percentage-point gain**. Each question ran in a fresh chat after the user stated a preference in an earlier chat. There were no filler turns.
 
 ![Correct answers on 500 paired PrefEval questions, Bond on 94.6% and Bond off 54.8%](./docs/benchmarks/prefeval-explicit/results-500.png)
 
@@ -174,7 +193,7 @@ DeepSeek Flash answered **473/500 (94.6%)** correctly with Memory Bond enabled a
 
 <a id="benchmark-results"></a>
 
-## Repository task benchmark
+### 2. Repository task benchmark
 
 A scripted assistant ran 34 repository tasks with five phrasings each on DeepSeek Harness `0.2.2-rc.5`. Each trial started in a fresh chat. The benchmark checked which Make target actually ran. Fifteen trials per configuration called for skipping execution.
 

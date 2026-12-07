@@ -5,6 +5,7 @@ import { digest, type AccessDomain } from './domain.ts'
 import { foregroundEvidence, foregroundTurnKey } from './foreground-attempts.ts'
 import { messageText, type Agent, type HostEvent, type Session } from './host.ts'
 import { reviewText, type ReviewSdk } from './model-review.ts'
+import { reviewedRetention } from './retention.ts'
 import { prepareProjectGuidance } from './proposal-review.ts'
 import { isSemanticSlot, normalizeLabel, reviewedSubject } from './personal.ts'
 import type { UserSource } from './policy.ts'
@@ -90,7 +91,7 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
   }
   const rows: Candidate[] = response.items.flatMap((row: unknown): Candidate[] => {
     if (!row || typeof row !== 'object') return reject('invalid_input')
-    const { turn, owner, equivalentQualifiers, selectedOption, ...fields } = row as Record<string, unknown>
+    const { turn, owner, equivalentQualifiers, selectedOption, retention, ...fields } = row as Record<string, unknown>
     if (typeof turn !== 'string') return reject('invalid_turn')
     try {
       // An explicit whole-excerpt selection lets the service copy a preference once.
@@ -118,8 +119,10 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
       const source = [excerpt.text, excerpt.question ?? '']
       const identity = reviewedSubject(owner, item.subject, target, Boolean(item.replaces), {subject:item.subject, source})
       if ('reason' in identity) return reject(identity.reason)
-      return [{ turn, selection: selected.selection, submittedOptions: excerpt.submittedOptions, item: { ...item, action: selected.action,
-        subject: identity.subject, ...reviewedQualifiers(item, target, equivalentQualifiers) } }]
+      const lasting = reviewedRetention(retention, item, excerpt.text)
+      if (!lasting) return reject('insufficient_evidence')
+      return [{ turn, selection: selected.selection, submittedOptions: excerpt.submittedOptions, item: { ...item, ...lasting, action: selected.action,
+        subject: identity.subject, ...reviewedQualifiers({ ...item, when: lasting.when }, target, equivalentQualifiers) } }]
     } catch {
       return reject('invalid_input')
     }
@@ -281,7 +284,7 @@ export function registerTurnReview(memory: ProjectMemory, sdk: ReviewSdk, delayM
       ...entry, actionFormat: requiresVerbatimAction(entry.text) ? 'verbatim' : 'whole_or_verbatim',
       ...(submittedOptions && {submittedOptions: submittedOptions.map(({question,label}) => ({question,label}))}),
     }))
-    const system = turnReviewPrompt(memory.promptLanguage(root), input.some(e => e.submittedOptions?.length))
+    const system = turnReviewPrompt(memory.promptLanguage(root), input.some(e => e.submittedOptions?.length), topics.length > 0)
     const { rows, modelCandidates, filtered } = parseCandidates(await reviewText(prepared ?? llm, sdk, {
       ...job.route, maxTokens: 1200, ...prepared?.config, system, signal,
       messages: [sdk.createUserMessage({ content: [{ type: 'text', text: JSON.stringify({ existingTopics: topics, excerpts: projected }) }],

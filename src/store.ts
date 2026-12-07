@@ -3,10 +3,12 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { indexRevision, promptRole, SearchIndex } from './search-index.ts'
+import { hintWordForms } from './index-policy.ts'
 import { EpisodeHistory, episodeBodyDays, episodeSchema } from './maintenance-episodes.ts'
 import { MaintenanceState, maintenanceSchema, sourceDetailPaths } from './maintenance-store.ts'
 import { PortableStore, portableSchema } from './portable-store.ts'
 import { ReviewLedger } from './turn-review-store.ts'
+import { validGeneralApplicability } from './retention.ts'
 import { ConsolidationStore } from './consolidation-store.ts'
 import { isMemorySlot, isPersonalSlot, isSemanticSlot, semanticSlot, type MemorySlot } from './personal.ts'
 
@@ -35,6 +37,7 @@ export interface DraftItem {
   subject?: string
   usage?: MemoryUsage
   usageOverride?: boolean
+  generalAcrossTasks?: true
   sensitive?: boolean
   user_quote: string
   action: string
@@ -175,6 +178,7 @@ function fields(item: DraftItem) {
     item.localException ?? null,
     ...(isMemorySlot(item.slot) ? [item.slot] : []),
     ...(item.knowledge === undefined ? [] : [item.knowledge]),
+    ...(item.generalAcrossTasks === true ? ['generalAcrossTasks'] : []),
   ]
 }
 function validateItem(item: DraftItem) {
@@ -188,6 +192,7 @@ function validateItem(item: DraftItem) {
     typeof item.conflicts_with_repo_guidance !== 'boolean' ||
     (item.usage !== undefined && item.usage !== 'proactive' && item.usage !== 'on_demand') ||
     (item.sensitive === true && item.usage === 'proactive') ||
+    !validGeneralApplicability(item) ||
     !Array.isArray(item.paths) ||
     !item.paths.every((p) => typeof p === 'string') ||
     Buffer.byteLength(JSON.stringify(item)) > 48_000
@@ -1105,7 +1110,10 @@ export class MemoryStore {
       if (!slot || this.currentSlot(project, slot) ||
           this.canonicalTopicHeads(project, 'project', old.semanticTopic, old.subject).length)
         throw new StoreError('conflict')
-      const item = { ...revisionDraft(old), ...projectConditions(old), slot, source: {
+      // A scope clarification retains the old lifetime decision and only changes
+      // its owner. The repository review supplies filesystem conditions.
+      const { guidance, hard } = projectConditions(old)
+      const item = { ...revisionDraft(old), guidance, hard, slot, source: {
         ...old.source, scopeClarification: { ...span, turnId: source.turnId, previous: ref },
       } }
       const stream = hash([source.storeId, source.sessionId])
@@ -1138,6 +1146,7 @@ export class MemoryStore {
   ): Receipt {
     if (source.origin !== 'manual') throw new StoreError('invalid_source')
     const draft = { ...item, user_quote: '', evidence: undefined, source: undefined }
+    delete draft.generalAcrossTasks
     validateBatch(domain, session, source, [draft])
     return this.tx(() => {
       const idem = hash(['manual', source, draft, replace, channel])
@@ -1160,6 +1169,7 @@ export class MemoryStore {
       if (old.sensitive && usage === 'proactive') throw new StoreError('sensitive_on_demand')
       if ((old.usage ?? 'on_demand') === usage && (old.usageOverride || old.kind === 'fact')) return ref
       const item: DraftItem = { ...revisionDraft(old), usage, usageOverride: true }
+      delete item.generalAcrossTasks
       const decision = 'usage:' + old.id + '@' + old.rev + ':' + usage
       const batch = this.createBatch(domain, session, old.source, [item], old.source.turnId || '0', decision, 'auto')
       const receipt = this.finishBatch(domain, session, batch.id, batch.revision, batch.digest,
@@ -1191,15 +1201,23 @@ export class MemoryStore {
   }
 
   onDemandCandidates(domain: string, terms: string[]): Rule[] {
-    if (!terms.length) return []
-    const expression = 'labels:(' + terms.map(word => Buffer.from(word).toString('hex')).join(' OR ') + ')'
-    const rows = this.db.prepare(`SELECT h.domain,h.id,h.rev,h.pinned,r.family,r.confirmed,r.payload,
+    const forms = hintWordForms(terms)
+    if (!forms.size) return []
+    const expression = '(' + [...forms.keys()].map(word => Buffer.from(word).toString('hex')).join(' OR ') + ')'
+    const query = `SELECT h.domain,h.id,h.rev,h.pinned,r.family,r.confirmed,r.payload,
       'receipt' AS type,'' AS quote,'{}' AS source FROM memory_fts
       CROSS JOIN revisions r ON r.rid=memory_fts.rowid CROSS JOIN heads h USING(domain,id,rev)
       WHERE memory_fts MATCH ? AND r.domain=? AND r.state='confirmed' AND r.proactive=0
-        AND json_extract(r.payload,'$.sensitive') IS NOT 1 AND json_extract(r.payload,'$.semanticTopic') IS NOT NULL
-      ORDER BY bm25(memory_fts,0,0,1),r.rid LIMIT 32`).all(expression, domain)
-    return rows.map(rule)
+        AND json_extract(r.payload,'$.sensitive') IS NOT 1 AND json_extract(r.payload,'$.semanticTopic') IS NOT NULL`
+    const labels = this.db.prepare(query + ' ORDER BY bm25(memory_fts,0,0,1),r.rid LIMIT 32').all('labels:' + expression, domain)
+    if (domain !== 'profile:personal' || new Set(forms.values()).size < 2) return labels.map(rule)
+    // Keep the bounded label shortlist intact even when many other memories
+    // mention the same word in their value. Old indexes already have this column.
+    const preferences = this.db.prepare(query + ` AND r.slot GLOB 'profile.topic.*'
+      AND json_extract(r.payload,'$.kind')='preference' AND json_extract(r.payload,'$.usageOverride') IS NOT 1
+      AND COALESCE(json_extract(r.payload,'$.subject'),'self')='self' AND r.condition=''
+      ORDER BY bm25(memory_fts,1,0,0),r.rid LIMIT 24`).all('words:' + expression, domain)
+    return [...new Map([...labels, ...preferences].map(row => [row.id, row])).values()].map(rule)
   }
 
   nextVectorJob(language?: 'en' | 'zh') {
@@ -1737,6 +1755,20 @@ export class MemoryStore {
       return accepted
     })
   }
+  answerSourceProof(domain: string, session: string, store: string, turn: number, step: number, seq: number,
+    ref: Ref, call: string, outcome?: string): 'requested' | 'legacy' | undefined {
+    if (!this.historyDays) return
+    const cutoff = Date.now() - this.historyDays * 86_400_000
+    const rows = this.db.prepare(`SELECT event,json_extract(meta,'$.outcome') outcome FROM audit
+      WHERE domain=? AND session=? AND memory=? AND rev=? AND time>? AND json_extract(meta,'$.call')=?
+      AND (event='expand' OR (event='answer_source' AND json_extract(meta,'$.store')=? AND
+        json_extract(meta,'$.turn')=? AND json_extract(meta,'$.step')=? AND json_extract(meta,'$.seq')=?))`)
+      .all(domain, session, ref.id, ref.rev, cutoff, call, store, String(turn), step, seq)
+    if (rows.some(r => r.event === 'answer_source' && (r.outcome ?? undefined) === outcome) &&
+        rows.some(r => r.event === 'expand' && r.outcome === 'user_requested_provenance')) return 'requested'
+    if (outcome === undefined && rows.length === 1 && rows[0].event === 'expand' && rows[0].outcome == null) return 'legacy'
+  }
+
   turnReceipts(domains: string[], session: string, storeId: string, turn: string, throughStep: number,
     topic?: (domain: string, ref: Ref) => string | undefined): RequestReceipt[] {
     if (!domains.length || !Number.isSafeInteger(throughStep) || throughStep < 0 || this.historyDays === 0) return []

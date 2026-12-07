@@ -1,5 +1,5 @@
 import { prompts, type PromptLanguage } from './prompt-copy.ts'
-import { normalizeLabel } from './personal.ts'
+import { isPersonalSlot, isSemanticSlot, normalizeLabel } from './personal.ts'
 import { searchWords } from './search-words.ts'
 
 export interface IndexRule {
@@ -8,6 +8,9 @@ export interface IndexRule {
   familyId: string
   slot?: string
   usage?: string
+  usageOverride?: boolean
+  channel?: string
+  generalAcrossTasks?: boolean
   sensitive?: boolean
   subject?: string
   semanticTopic?: string
@@ -40,25 +43,146 @@ export function taskTerms(task: string) {
     .filter(word => !generic.has(word) && (word.length > 1 || /^\p{Script=Latin}$/u.test(word))).slice(0, 48)
 }
 
-export function taskMatcher(task: string | string[]) {
-  const terms = typeof task === 'string' ? taskTerms(task) : task
+// These words describe the request or the presence of a preference. They do
+// not identify what the choice concerns. Keep them out of passive pointers.
+const hintFraming = new Set((
+  'i me my mine our we us you your he she it its on as if all any only before after with from by or ' +
+  'will can would could must have has had be am are was were do does did not no without some more very than ' +
+  'like likes dislike dislikes love hate prefer prefers preference preferences want wants avoid need recommend recommendations ' +
+  'suggest suggestions choose choice choices option options answer answers best good help something ' +
+  'this that those these their them into over about through between around out off set one because due ' +
+  'always usually mostly just so such rather try trying interested interest looking kind type ' +
+  '哪些 希望 想要 喜欢 更喜欢 偏好 选择 选项 推荐 可以 这个 那个 本人'
+).split(' '))
+
+// FTS stores complete ICU words. Expand the query instead of requiring a
+// migration or letting a prefix like "art" match unrelated words such as "article".
+export function hintWordForms(terms: string[]) {
+  const forms = new Map<string, string>()
+  for (const term of terms) {
+    if (hintFraming.has(term) || generic.has(term) || !/\p{L}/u.test(term) ||
+        /^[a-z]+['’](?:m|re|d|ll|ve|s|t)$/u.test(term)) continue
+    forms.set(term, term)
+    if (!/^[a-z]{3,32}$/u.test(term)) continue
+    const alternatives: string[] = []
+    if (/ies$/u.test(term)) alternatives.push(term.slice(0, -3) + 'y')
+    else if (/(?:ches|shes|xes|sses|zes)$/u.test(term)) alternatives.push(term.slice(0, -2))
+    else if (/s$/u.test(term) && !/(?:ss|us|is|ics|news|series|species)$/u.test(term)) alternatives.push(term.slice(0, -1))
+    else if (/[^aeiou]y$/u.test(term)) alternatives.push(term.slice(0, -1) + 'ies')
+    else alternatives.push(term + (/(?:ch|sh|x|s|z)$/u.test(term) ? 'es' : 's'))
+    if (term.endsWith('ing') && term.length >= 6) {
+      const base = term.slice(0, -3)
+      alternatives.push(base, base + 'e')
+      if (/([^aeiou])\1$/u.test(base)) alternatives.push(base.slice(0, -1))
+    } else if (!term.endsWith('s')) {
+      const base = term.endsWith('e') && !term.endsWith('ee') ? term.slice(0, -1) : term
+      alternatives.push(base + 'ing')
+      if (/^[^aeiou]*[aeiou][b-df-hj-npr-tv-z]$/u.test(term)) alternatives.push(term + term.at(-1) + 'ing')
+    }
+    for (const form of alternatives) if (!forms.has(form) && !hintFraming.has(form)) forms.set(form, term)
+  }
+  return forms
+}
+
+const writing = new Set('写 拟 拟定 草拟 拟写 撰写 编写 起草 write writing draft drafting'.split(' '))
+const negations = new Set('不 不要 没 没有 未 无 非 not non without'.split(' '))
+
+function wordForm(term: string) {
+  if (writing.has(term)) return 'write'
+  if (/^[a-z]{3,}s$/u.test(term) && !/(?:ss|us|is|ics|news|series|species)$/u.test(term))
+    return term.endsWith('ies') ? term.slice(0, -3) + 'y' : term.slice(0, -1)
+  return term
+}
+
+function contextWords(text: string) {
+  const tokens = searchWords(normalizeLabel(text))
+  const words: string[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]
+    // Keep a modifier attached to its object. "non-technical" must never match
+    // "technical" just because the segmenter emitted both as separate words.
+    if (negations.has(token) && i + 1 < tokens.length) words.push(token + ' ' + wordForm(tokens[++i]))
+    else words.push(wordForm(token))
+  }
+  return words
+}
+
+export function taskMatcher(task: string, terms = taskTerms(task)) {
   if (!terms.length) return
   const patterns = terms.sort((a, b) => b.length - a.length).map(word => {
     const literal = word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
     return /\p{Script=Han}/u.test(word) ? literal : '\\b' + literal + '\\b'
   })
-  return new RegExp(patterns.join('|'), 'gu')
+  // Exact segments preserve short qualifiers and compound endings (e.g. 非 and 片)
+  // which are too noisy by themselves for ranking or search hints.
+  const words = new Set(contextWords(task.slice(0, 2048)).slice(0, 256))
+  return { pattern: new RegExp(patterns.join('|'), 'gu'), words, hintForms: hintWordForms(terms) }
 }
 
-function taskHints<T extends IndexRule>(candidates: T[], matcher: RegExp | undefined, keepUnmatched: boolean) {
+// Terms that introduce an occasion do not identify its subject matter.
+const framing = new Set((
+  'i me my our we you your it its on as if all any each every only before after during while with from by ' +
+  'will can would must have has be am are was were do does 本 当 为 给 每 仅 本次 这次 每次 所有 任何 ' +
+  '以后 之前 之后 时候 我们 你们 可以 面向'
+).split(' '))
+
+const occasionTerms = (text: string) => [...new Set(contextWords(text))]
+  .filter(term => !generic.has(term) && !framing.has(term))
+
+function appliesToTask(row: IndexRule, words?: ReadonlySet<string>) {
+  // Portable packages omit local write-channel metadata and keep the semantic slot.
+  const automatic = row.channel === 'automatic' || (row.channel === undefined && isSemanticSlot(row.slot))
+  if (!automatic || row.pinned || row.usageOverride) return true
+  if (row.when.trim()) {
+    if (!words) return false
+    const terms = occasionTerms(row.when)
+    // A shared audience establishes only one part of "briefings for new hires".
+    // Leave the body searchable until the task supports the whole occasion.
+    return terms.length > 0 && terms.every(term => words.has(term))
+  }
+  if (row.generalAcrossTasks === true || !isSemanticSlot(row.slot) || !row.slot.startsWith('project.') ||
+      (row.kind !== 'rule' && row.kind !== 'preference')) return true
+  // Older project rows did not distinguish standing instructions from a single
+  // deliverable. Offer a body on a specific topical match without editing its source.
+  if (!words || !row.semanticTopic) return false
+  const topic = occasionTerms(row.semanticTopic)
+  const hits = topic.filter(term => words.has(term)).length
+  if (!hits) return false
+  if (hits === topic.length || (hits >= 2 && hits > topic.length / 2)) return true
+  return (row.keywords ?? []).some(alias => {
+    const terms = occasionTerms(alias)
+    return terms.length >= 2 && terms.every(term => words.has(term))
+  })
+}
+
+function taskHints<T extends IndexRule>(candidates: T[], task: ReturnType<typeof taskMatcher>, keepUnmatched: boolean) {
+  const matchesIn = (text: string) => [...new Set(searchWords(normalizeLabel(text))
+    .map(word => task?.hintForms.get(word)).filter((term): term is string => term !== undefined))]
   const ranked = candidates.map(row => {
     const lazy = row.usage !== 'proactive'
     const labels = [row.semanticTopic, ...(row.keywords ?? []), ...(lazy ? [] : [row.when])]
     const text = normalizeLabel(labels.filter(Boolean).join(' '))
-    const matches = [...new Set(matcher ? text.match(matcher) : [])]
-    // On-demand metadata may itself contain a value. Only echo terms already in the user's message.
+    let matches = lazy ? matchesIn(text) : [...new Set(task ? text.match(task.pattern) : [])]
+    let score = matches.length
+    // A broad topic may omit concrete alternatives mentioned in a saved taste.
+    // Only use the speaker's unrestricted personal preference for this fallback.
+    // Facts, named people's preferences and owner-overridden rows use labels only.
+    if (lazy && !score && row.kind === 'preference' && isPersonalSlot(row.slot) &&
+        (!row.subject || row.subject === 'self') && !row.usageOverride && !row.when && task) {
+      const actionMatches = matchesIn(row.action).filter(term => term.length > 1)
+      // Two inflections of the same word are one piece of evidence.
+      const independent = new Set<string>()
+      matches = actionMatches.filter(term => {
+        if (independent.has(term)) return false
+        for (const other of hintWordForms([term]).keys()) independent.add(other)
+        return true
+      })
+      score = matches.length < 2 ? 0 : 0.6 + Math.min(matches.length, 4) * 0.08
+    }
+    // Even a body-assisted pointer emits only the user's *current* words, and
+    // never the stored choice, its polarity, the full topic or the saved wording.
     const trigger = lazy ? matches.join(' ') : oneline([row.subject, row.when].filter(Boolean).join(' '))
-    return { row, score: matches.length, trigger }
+    return { row, score, trigger }
   }).filter(({ row, score, trigger }) => trigger && (score || (keepUnmatched && row.usage === 'proactive')))
     .sort((a, b) => b.score - a.score || a.row.id.localeCompare(b.row.id))
   const threshold = (ranked[0]?.score ?? 0) * 0.6
@@ -117,7 +241,7 @@ export function buildIndex<T extends IndexRule>(
   rows: readonly T[],
   revokedIds: readonly string[],
   limits: IndexLimits = {},
-  currentTask?: () => RegExp | undefined,
+  currentTask?: () => ReturnType<typeof taskMatcher>,
   language: PromptLanguage = 'zh',
   // Rows whose eligibility can change this prompt when other rows are omitted.
   recheck?: Set<T>,
@@ -136,12 +260,8 @@ export function buildIndex<T extends IndexRule>(
   if (!fits([...lines, ...(rows.length ? [searchHint] : [])]) && lines.length) lines = [copy.invalid]
   if (!fits(lines)) return { text: '', included, overflow: [...rows] }
   const groups = new Map<string, T[]>()
-  let proactiveCount = 0
   for (const row of rows) {
     if (lazy.has(row)) continue
-    // One more than the row budget proves the complete index cannot fit, even
-    // if all remaining unexamined rules have become inapplicable.
-    if (++proactiveCount <= maxRows + 1) recheck?.add(row)
     const group = groups.get(row.familyId)
     if (group) {
       // Removing a variant can change its family's priority or make it fit.
@@ -151,7 +271,23 @@ export function buildIndex<T extends IndexRule>(
     }
     else groups.set(row.familyId, [row])
   }
+  const task = currentTask?.()
+  const matcher = task?.pattern
+  let proactiveCount = 0
   const ordered = [...groups]
+    .filter(([, group]) => {
+      if (currentTask && !group.some(row => appliesToTask(row, task?.words))) {
+        // Keep the ordinary search route even when no occasion can be established.
+        // A single valid omitted row suffices to justify that line in a cached prompt.
+        if (!overflow.length) recheck?.add(group[0])
+        overflow.push(...group)
+        return false
+      }
+      for (const row of group) {
+        if (++proactiveCount <= maxRows + 1) recheck?.add(row)
+      }
+      return true
+    })
     .map(([family, group]) => ({
       family,
       group: group.sort((a, b) => a.id.localeCompare(b.id)),
@@ -165,12 +301,11 @@ export function buildIndex<T extends IndexRule>(
         b.confirmed - a.confirmed ||
         a.family.localeCompare(b.family),
     )
-  if (!onDemand.length && lines.length + proactiveCount <= maxRows) {
+  if (!overflow.length && lines.length + proactiveCount <= maxRows) {
     const all = ordered.flatMap(entry => entry.group)
     const complete = [...lines, ...all.map(row => render(row, language))]
     if (fits(complete)) return { text: complete.join('\n'), included: all, overflow }
   }
-  const matcher = currentTask?.()
   // When all full agreements fit, keep the stable prompt order across requests.
   // Under pressure, reserve the remaining room for the current task before recency.
   if (matcher && (lines.length + proactiveCount + 1 > maxRows ||
@@ -204,7 +339,7 @@ export function buildIndex<T extends IndexRule>(
     const hints: string[] = []
     let lookup = searchHint
     const candidates = hintCandidates.length
-      ? taskHints(hintCandidates, matcher, overflowHints === true) : []
+      ? taskHints(hintCandidates, task, overflowHints === true) : []
     for (const { row, trigger } of candidates) {
       // Even a skipped, oversized hint may set the relevance cutoff for later hints.
       recheck?.add(row)

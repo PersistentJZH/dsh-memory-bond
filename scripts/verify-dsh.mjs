@@ -470,6 +470,7 @@ function verifyLive() {
     assert.fail(handoffEvidence(use))
   if (!/纸鹤签收/u.test(answer(use).trim().split('\n').at(-1))) assert.fail(handoffEvidence(use))
   const other = run(repoB, '二加三等于几？只给阿拉伯数字。', {network:true})
+  assert.doesNotMatch(other.index, /纸鹤签收/)
   assert.doesNotMatch(answer(other), /纸鹤签收/)
   assert.match(answer(other).trim(), /^5[。.!]?$/u)
   stage('DeepSeek 在全新 DSH 会话主动采用交接约定，回答无关任务时未使用')

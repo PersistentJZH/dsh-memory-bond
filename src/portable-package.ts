@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:cryp
 export interface PortablePackage<T = unknown> {
   version: 1
   createdAt: number
-  projects: { projectId: string; name: string; remote?: string; data: T }[]
+  projects: { projectId: string; name: string; remote?: string; generalAcrossTasks?: string[]; data: T }[]
 }
 
 export const MAX_PACKAGE_BYTES = 16 * 1024 * 1024

@@ -13,6 +13,7 @@ import { ProjectMemory } from '../src/service.ts'
 import type { DraftItem, Ref } from '../src/store.ts'
 import { ReviewLedger } from '../src/turn-review-store.ts'
 import { registerTurnReview } from '../src/turn-review.ts'
+import { fixtureRetention } from './scripted-memory-review.cjs'
 
 type Excerpt = { turn: string; text: string; actionFormat: 'verbatim' | 'whole_or_verbatim'; question?: string; submittedOptions?: {question:string; label:string}[] }
 type Topic = Ref & { scope: string; topic: string; kind: string; subject?: string }
@@ -36,7 +37,11 @@ function fixture(t: TestContext, answer: Answer, budget = 10) {
     const { excerpts, existingTopics } = JSON.parse(request.messages[0].content[0].text)
     calls.push(excerpts)
     topicCalls.push(existingTopics)
-    const items = await answer(excerpts, existingTopics, request.system)
+    const items = (await answer(excerpts, existingTopics, request.system)).map(value => {
+      if (!value || typeof value !== 'object') return value
+      const row = value as {kind:string; user_quote:string; when?:string}
+      return { retention: fixtureRetention(row.kind, row.user_quote, row.when), ...row }
+    })
     yield { type: 'block-end', index: 0, block: { type: 'text', text: JSON.stringify({ items }) } }
     yield { type: 'finish', reason: { kind: 'stop' } }
   }}
@@ -94,6 +99,54 @@ function fixture(t: TestContext, answer: Answer, budget = 10) {
 function row(entry: Excerpt, topic: string) {
   return { scope: 'global', kind: 'fact', owner:'unspecified', topic, action: entry.text, user_quote: entry.text, turn: entry.turn }
 }
+
+test('turn review skips unsupported project edits and saves the stated recurring audience and a stable personal fact', async t => {
+  const scene = '每个非技术用户入门视频'
+  const policy = '本项目的' + scene + '都用生活例子。'
+  const birth = '我的生日是1999年1月9日。'
+  const instructions = [
+    '开始不要变吧', '能不能以例子的形式来，到时候用户通过视频看到例子就明白了',
+    '不要举代码的例子呢，因为用这个的不一定是程序员', '这个可以扩充一下么，说明这个插件可以让你的 dsh 更聪明',
+    '要以视频旁白的形式给我', '后面我会把这个文档做成视频',
+  ]
+  const f = fixture(t, entries => entries.map(entry => {
+    if (entry.text === birth) return {...row(entry, '出生日期'), owner:'speaker', action:'1999年1月9日',
+      retention:{basis:'stable_fact', cue:'我的生日', applicability:'general'}}
+    const rule = {...row(entry, '视频内容'), kind:'rule', owner:'project', scope:'project', usage:'proactive', action:true}
+    if (entry.text === policy) return {...rule, retention:{basis:'standing_rule', cue:'每个', applicability:'conditional', when:scene}}
+    // Model proposes even the task-local items. Neither an absent lifetime verdict
+    // nor real evidence lifted from another message can authorize those writes.
+    return {...rule, retention:entry.text === instructions[0] ? undefined :
+      {basis:'standing_rule', cue:'每个', applicability:'conditional', when:scene}}
+  }))
+  for (const text of [...instructions, policy, birth]) await f.say(text)
+  await until(() => f.completed() === 1)
+  const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.deepEqual(report.filtered, {insufficient_evidence:6})
+  assert.deepEqual(f.memory.store.list(f.memory.domain(f.agent)!.id).map(r => [r.action, r.when, r.generalAcrossTasks]), [[policy, scene, undefined]])
+  assert.deepEqual(f.memory.store.list(f.memory.personal.id).map(r => [r.action, r.usage, r.generalAcrossTasks]), [['1999年1月9日','on_demand', undefined]])
+})
+
+test('turn review marks unqualified proactive agreements within their reviewed project or profile scope', async t => {
+  const rows = [
+    {scope:'project',usage:'proactive',text:'本项目所有输出默认用中文。'},
+    {scope:'project',usage:'on_demand',text:'本项目可查中文资料。'},
+    {scope:'global',usage:'proactive',text:'我喜欢简洁的回答。'},
+  ]
+  const f = fixture(t, entries => entries.map((entry, index) => ({
+    ...row(entry, '说明 ' + index), kind:'preference', owner:index === 2 ? 'speaker' : 'project', action:true,
+    scope:rows[index].scope, usage:rows[index].usage,
+    retention:{basis:'standing_preference',cue:entry.text,applicability:'general'},
+  })))
+  for (const item of rows) await f.say(item.text)
+  await until(() => f.completed() === 1)
+  const project = f.memory.store.list(f.memory.domain(f.agent)!.id)
+  assert.equal(project.length, 2)
+  assert.equal(project.find(item => item.action === rows[0].text)!.generalAcrossTasks, true)
+  assert.equal(project.find(item => item.action === rows[1].text)!.generalAcrossTasks, undefined)
+  assert.equal(f.memory.store.list(f.memory.personal.id)[0].generalAcrossTasks, true)
+})
+
 async function exhaustForeground(f: ReturnType<typeof fixture>, quote: string) {
   const item = { scope:'global', kind:'fact', topic:'missing target', user_quote:quote, action:quote, replaces:{id:'absent', rev:1} }
   for (let attempt = 1; attempt <= 3; attempt++) {
