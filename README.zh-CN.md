@@ -12,7 +12,9 @@
 
 Memory Bond 是 DeepSeek Harness 的本地优先记忆插件：记住你的长期偏好和项目约定，在新会话中自动带回，也能按需查细节。全局记忆跟随当前配置，项目记忆只在所属项目生效。记忆存在本机，可核对来源、修订和撤回；会话空闲时可整理重复约定，换电脑时用加密记忆包迁移。
 
-[![演示：在一个项目中保存偏好，在另一个项目中回忆该偏好](./docs/media/memory-bond-name-zh.gif)](./docs/media/memory-bond-name-zh.mp4)
+[![演示封面：大肥鱼举着记忆碗问「大肥鱼，还记得吗？」](./docs/media/memory-bond-demo-poster.jpg)](https://www.bilibili.com/video/BV1vBk9zNEhe/)
+
+[▶ 在 Bilibili 观看完整演示（4 分 41 秒，含中文解说）](https://www.bilibili.com/video/BV1vBk9zNEhe/)
 
 <a id="安装"></a>
 

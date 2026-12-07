@@ -12,7 +12,9 @@
 
 Memory Bond is a local-first memory plugin for DeepSeek Harness: it remembers your lasting preferences and project agreements, brings them into new chats, and looks up details on demand. Global memories follow your current profile, while project memories apply only where they were saved. Memories stay on your machine, where you can check each entry’s source, revise it or withdraw it; when chats are idle, Bond can review duplicate agreements, and an encrypted memory package moves memories to a new computer.
 
-[![Walkthrough of saving a preference in one project and recalling it in another](./docs/media/memory-bond-name-en.gif)](./docs/media/memory-bond-name-en.mp4)
+[![Memory Bond demo cover: the 大肥鱼 mascot asking “大肥鱼，还记得吗？”](./docs/media/memory-bond-demo-poster.jpg)](https://www.bilibili.com/video/BV1vBk9zNEhe/)
+
+[▶ Watch the full walkthrough on Bilibili (4 min 41 s, Chinese narration)](https://www.bilibili.com/video/BV1vBk9zNEhe/)
 
 <a id="install"></a>
 
