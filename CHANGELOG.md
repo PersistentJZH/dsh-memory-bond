@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.2.1...v1.3.0) (2026-12-07)
+
+
+### Features
+
+* **memory:** improve cross-session recall and link answers to source messages ([#21](https://github.com/PersistentJZH/dsh-memory-bond/issues/21)) ([b9fa8f4](https://github.com/PersistentJZH/dsh-memory-bond/commit/b9fa8f44e5f3987e253a526bcf9152c45b437579))
+
 ## [1.2.1](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.2.0...v1.2.1) (2026-12-06)
 
 
