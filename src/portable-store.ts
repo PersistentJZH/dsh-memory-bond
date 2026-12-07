@@ -4,6 +4,7 @@ import { cleanRelative } from './domain.ts'
 import { episodeBodyDays } from './maintenance-episodes.ts'
 import type { MaintenanceState } from './maintenance-store.ts'
 import { isMemorySlot } from './personal.ts'
+import { validGeneralApplicability } from './retention.ts'
 import { StoreError, type DraftItem, type Rule } from './store.ts'
 
 export interface PortableRecord {
@@ -67,7 +68,7 @@ const relative = (v: unknown) => {
   if (typeof v !== 'string') return false
   try { return cleanRelative(v) === v } catch { return false }
 }
-const itemKeys = ['action', 'when', 'exceptions', 'paths', 'conflicts_with_repo_guidance', 'user_quote', 'usage', 'usageOverride',
+const itemKeys = ['action', 'when', 'exceptions', 'paths', 'conflicts_with_repo_guidance', 'user_quote', 'usage', 'usageOverride', 'generalAcrossTasks',
   'kind', 'sensitive', 'slot', 'subject', 'semanticTopic', 'keywords', 'hard', 'guidance', 'localException', 'knowledge',
   'actionInferred', 'provenance'] as const
 
@@ -138,6 +139,7 @@ function validRecord(raw: unknown): raw is PortableRecord {
     typeof item.exceptions === 'string' && typeof item.user_quote === 'string' && strings(item.paths) &&
     item.paths.every(relative) && typeof item.conflicts_with_repo_guidance === 'boolean' &&
     (item.usage === undefined || item.usage === 'on_demand' || item.usage === 'proactive' && !item.sensitive) &&
+    validGeneralApplicability(item) &&
     ['usageOverride', 'sensitive', 'actionInferred'].every(k => item[k] === undefined || typeof item[k] === 'boolean') &&
     ['slot', 'subject', 'semanticTopic', 'provenance'].every(k => item[k] === undefined || typeof item[k] === 'string') &&
     (item.kind === undefined || ['fact', 'preference', 'rule', 'episode', 'reference', 'runbook', 'guard'].includes(String(item.kind))) &&
@@ -169,7 +171,7 @@ function conflictDetail(local: Comparable, incoming: PortableRecord, resolvable:
   }
   let left = excerpt(local.item.action), right = excerpt(incoming.item.action)
   const fields = ['action', 'when', 'exceptions', 'paths', 'usage', 'pinned', 'sensitive', 'kind', 'slot',
-    'subject', 'semanticTopic', 'keywords', 'hard', 'guidance', 'localException', 'knowledge', 'usageOverride',
+    'subject', 'semanticTopic', 'keywords', 'hard', 'guidance', 'localException', 'knowledge', 'usageOverride', 'generalAcrossTasks',
     'actionInferred', 'provenance', 'conflicts_with_repo_guidance']
   let differences = 0
   for (const key of fields) {

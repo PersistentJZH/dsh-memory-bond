@@ -5,8 +5,9 @@ import { guidanceComparisonPrompt, reviewRepositoryGuidance } from './guidance.t
 import { messageText, type Agent } from './host.ts'
 import { normalizeLabel, reviewedSubject, semanticSlot, validLabel, type MemorySlot } from './personal.ts'
 import { reviewText, type ReviewSdk } from './model-review.ts'
+import { reviewedRetention } from './retention.ts'
 import { resolveSelectedDirective, type SelectionEvidence } from './question-answers.ts'
-import { prompts, submittedOptionInstructions } from './prompt-copy.ts'
+import { prompts, proposalReviewPrompt } from './prompt-copy.ts'
 import { candidateRows, parseCandidate, reviewedQualifiers, semanticDraft, skipsCandidate, targetMismatch, type SemanticCandidate } from './semantic.ts'
 import { prepareItems } from './policy.ts'
 import { latestTurn, ruleFields, type ProjectMemory } from './service.ts'
@@ -87,7 +88,7 @@ interface Comparison {
   source: string
   question?: string
   proposal: SemanticCandidate
-  evidenceTokens: [number, string][]
+  evidenceTokens?: [number, string][]
   submittedOptions?: NonNullable<UserBlock['formSelections']>
   candidates: ReturnType<typeof projection>[]
 }
@@ -222,7 +223,7 @@ function interpret(proposal: Comparison, response: Record<string, unknown>): Dec
     // durable instruction. For a mixed utterance it must isolate the operative clause.
     action = response.directive === true || (restatesOption && response.directive === undefined) ? row.user_quote : response.directive
   } else if (!same && span !== undefined) {
-    if (!Array.isArray(span) || span.length !== 2 || !span.every(Number.isInteger) || span[0] < 0 ||
+    if (!proposal.evidenceTokens || !Array.isArray(span) || span.length !== 2 || !span.every(Number.isInteger) || span[0] < 0 ||
         span[1] < span[0] || span[1] >= proposal.evidenceTokens.length) return { reason: 'insufficient_evidence' }
     action = proposal.evidenceTokens.slice(span[0], span[1] + 1).map(([, token]) => token).join('').trim()
   }
@@ -230,12 +231,14 @@ function interpret(proposal: Comparison, response: Record<string, unknown>): Dec
     return { reason: 'insufficient_evidence' }
   const selected = resolveSelectedDirective(action, response.selectedOption, proposal.submittedOptions, kind !== 'fact')
   if (!selected || (same && selected.action !== target!.action)) return { reason: 'insufficient_evidence' }
+  const lasting = reviewedRetention(response.retention, { ...row, kind, usage }, proposal.source)
+  if (!lasting) return { reason: 'insufficient_evidence' }
   const { action: selectedDirective, selection } = selected
-  if (!target) return { selection, row: { ...row, kind, topic, action: selectedDirective, subject: identity.subject,
+  if (!target) return { selection, row: { ...row, ...lasting, kind, topic, action: selectedDirective, subject: identity.subject,
     usage: row.sensitive ? 'on_demand' : usage } }
-  return { selection, row: { ...row, kind, action: selectedDirective, topic: target.topic!, subject: target.subject, usage: target.usage ?? row.usage,
+  return { selection, row: { ...row, ...lasting, kind, action: selectedDirective, topic: target.topic!, subject: target.subject, usage: target.usage ?? row.usage,
     sensitive: row.sensitive || target.sensitive,
-    ...reviewedQualifiers(row, target, response.equivalentQualifiers),
+    ...reviewedQualifiers({ ...row, when: lasting.when }, target, response.equivalentQualifiers),
     replaces: { id: target.id, rev: target.rev } } }
 }
 
@@ -475,7 +478,8 @@ export async function reviewProposals(memory: ProjectMemory, agent: Agent, input
         })
       }
       const submittedOptions = event.formSelections
-      const comparison = { index, source, question: event.question, proposal: row, evidenceTokens: evidenceTokens(row.user_quote),
+      const comparison = { index, source, question: event.question, proposal: row,
+        ...(row.kind === 'fact' && { evidenceTokens: evidenceTokens(row.user_quote) }),
         ...(submittedOptions && { submittedOptions }),
         candidates: heads.filter(r => !skipsAutomaticMemory([r.subject, r.semanticTopic].join(' '))).map(projection) }
       const key = digest(JSON.stringify([operation, comparison.candidates]))
@@ -535,8 +539,7 @@ export async function reviewProposals(memory: ProjectMemory, agent: Agent, input
         return { ...item, ...(submittedOptions && {submittedOptions: submittedOptions.map(({question, label}) => ({question, label}))}),
           proposal: { ...fields, ...(proposal.user_quote.includes(action) && { action }) } }
       })
-      const system = prompts[memory.promptLanguage(root)].interpret +
-        (items.some(item => item.submittedOptions?.length) ? '\n' + submittedOptionInstructions : '')
+      const system = proposalReviewPrompt(items.some(item => item.candidates.length > 0), items.some(item => item.submittedOptions?.length))
       const text = await compare(memory, sdk, route, 'project-memory-interpret', system,
         { items: claims }, signal, 2048, authorized, () => reviewRequests.interpretation++)
       live()

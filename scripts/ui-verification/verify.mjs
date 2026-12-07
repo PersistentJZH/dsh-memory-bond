@@ -1,5 +1,6 @@
 // Usage: npm run verify:web or npm run verify:desktop.
 // Set DSH_MEMORY_VERIFY_BACKUP=1 to exercise backup workflows in an isolated profile.
+// Set DSH_MEMORY_VERIFY_CHAT_SOURCE=1 to check source links and highlighting in real conversations.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { spawn, execFileSync } from 'node:child_process'
@@ -62,6 +63,17 @@ const projectCode = '本项目的归档代号是雪桦十二。'
 const reviseCode = '本项目的归档代号改为白鹭九号。'
 const reviseDocs = '发布之前检查周报。'
 const birthday = '我出生于1987年4月12日'
+const birthdayDocument = [
+  ...Array.from({length:18}, (_,i) => '报名资料第' + (i+1) + '项暂时沿用初稿。'),
+  birthday,
+  ...Array.from({length:14}, (_,i) => '备注第' + (i+1) + '项会在校对结束后补全。'),
+].join('\n\n')
+const birthdayQuestion = '我的生日是哪一天？'
+const birthdaySourceQuestion = '我是什么时候告诉你生日的？'
+const birthdayHistoryQuestion = '你凭哪一句判断的？'
+const birthdayOmittedQuestion = '还有原始记录能核对吗？'
+const birthdayLinkText = '报名资料核对'
+const copiedTargetQuestion = '复述一下刚才的示例文字。'
 const onceOnly = '仅在这一份报告上署名青禾。'
 const duplicateFacts = [
   { topic: '图稿计量标准', quote: '样张一号，制图组的图稿尺寸统一用毫米。' },
@@ -961,6 +973,97 @@ async function verifySourceNavigation(page, sessionId, title, quote, number, ima
   await dialog.waitFor({state:'detached'})
   const original = page.locator(`[data-conversation-session="${sessionId}"]`)
   await original.locator(`[data-chat-turn="${number}"] [data-message-bubble]`).getByText(quote, {exact: true}).waitFor()
+}
+
+async function verifyChatSource(page) {
+  await promptInNewSession(page, '先核对这份活动报名表。', 'UI fixture completed.', 'Docs project')
+  const originalChat = page.locator('[data-conversation-session]:visible')
+  const sessionId = await originalChat.getAttribute('data-conversation-session')
+  await submitPrompt(page, birthdayDocument, 'UI fixture completed.')
+  const appendix = ['上方原稿里写过“' + birthday + '”，请核对其余文字。',
+    ...Array.from({length:48}, (_, i) => '报名表附录第' + (i+1) + '行')].join('\n')
+  await submitPrompt(page, appendix, 'UI fixture completed.')
+  const {DatabaseSync} = require('node:sqlite')
+  const db = new DatabaseSync(join(dshHome, 'profiles', mode, 'memory-bond/memory.sqlite'), {readOnly:true})
+  let source
+  try {
+    const saved = db.prepare("SELECT source FROM evidence WHERE quote=? AND json_extract(source,'$.sessionId')=?").get(birthday,sessionId)
+    assert.ok(saved, 'the fixture birthday is saved from a different project')
+    source = JSON.parse(saved.source)
+  } finally { db.close() }
+  assert.equal(source.turnId, '2')
+  assert.ok(Number.isFinite(source.time))
+
+  await promptInNewSession(page, birthdayQuestion, '你的生日是 1987 年 4 月 12 日。')
+  const time = new Intl.DateTimeFormat('zh-CN', {dateStyle:'long', timeStyle:'short', timeZone:'Asia/Shanghai'}).format(source.time)
+  const reply = '你在' + time + '（北京时间）的' + birthdayLinkText + '里告诉过我。'
+  await submitPrompt(page, birthdaySourceQuestion, reply)
+  const followup = page.locator('[data-chat-turn="2"]:visible')
+  const inlineSelector = 'a[href^="about:blank#dsh-memory-source-"]'
+  const paragraph = followup.getByText(reply, {exact:true})
+  const link = paragraph.getByRole('link', {name:birthdayLinkText, exact:true}).and(paragraph.locator('[data-memory-answer-citation]'))
+  await link.waitFor()
+  assert.equal(await link.and(paragraph.locator(inlineSelector)).count(), 1)
+  assert.equal(await link.locator('svg:visible').count(), 0, 'the source phrase reads as part of the sentence')
+  assert.equal(await paragraph.innerText(), reply)
+  assert.equal(await followup.locator('[data-memory-answer-sources] [data-memory-open-source]').count(), 0,
+    'the inline sentence needs no footer link')
+  assert.equal(await page.locator('[data-chat-turn="1"]:visible').locator(inlineSelector+', [data-memory-open-source]').count(), 0,
+    'an ordinary answer using the same birthday has no source link')
+  await screenshot(page.locator('[data-conversation-session]:visible'), 'memory-answer-source')
+  await submitPrompt(page, birthdayHistoryQuestion, '你当时说的是“' + birthday + '”。')
+  await submitPrompt(page, copiedTargetQuestion, '这是重复的文字。')
+  await submitPrompt(page, birthdayOmittedQuestion, '当时的记录里有你的出生日期。')
+  await page.reload({waitUntil:'domcontentloaded'})
+  // DSH fetches sources only for turns close to the user's viewport.
+  await page.locator('[data-project-memory-turn="3"]:visible').scrollIntoViewIfNeeded()
+  const historical = page.locator('[data-chat-turn="3"]:visible [data-memory-answer-sources]')
+  await historical.locator('[data-memory-open-source]').waitFor()
+  assert.equal(Date.parse(await historical.locator('time[datetime]').getAttribute('datetime')), source.time)
+  assert.equal(await page.locator('[data-chat-turn="3"]:visible').locator(inlineSelector).count(), 0,
+    'a saved reply from the previous protocol keeps its fallback link')
+  const omitted = page.locator('[data-chat-turn="5"]:visible')
+  await omitted.locator('[data-project-memory-turn]').scrollIntoViewIfNeeded()
+  await omitted.locator('[data-memory-answer-sources] [data-memory-open-source]').waitFor()
+  assert.equal(await omitted.locator('[data-memory-open-source]').count(), 1,
+    'an explicit source lookup with no model link keeps one compact fallback')
+  assert.equal(await omitted.locator(inlineSelector + ', [data-memory-answer-sources] time').count(), 0)
+  const currentId = await originalChat.getAttribute('data-conversation-session')
+  const pages = page.context().pages().length
+  await page.locator('[data-chat-turn="4"]:visible').getByText('重复的文字', {exact:true}).click()
+  await delay(350)
+  assert.equal(await originalChat.getAttribute('data-conversation-session'), currentId, 'a copied target cannot change conversation')
+  assert.equal(page.context().pages().length, pages, 'a copied target cannot open another page')
+  assert.equal(await page.locator('[data-chat-turn="4"]:visible [data-memory-answer-citation]').count(), 0)
+  assert.equal(await page.locator('[data-chat-turn="4"]:visible [data-memory-open-source]').count(), 0)
+  await paragraph.scrollIntoViewIfNeeded()
+  await link.focus()
+  await link.press('Enter')
+  const original = page.locator(`[data-conversation-session="${sessionId}"]`)
+  const target = original.locator(`[data-chat-turn="2"] [data-memory-source-target="${source.seq}"]`)
+  await target.waitFor()
+  assert.ok((await target.innerText()).includes(birthday), 'the highlight belongs to the original user message')
+  const passageInViewport = ({sessionId,seq}) => {
+    const row = document.querySelector(`[data-conversation-session="${sessionId}"] [data-memory-source-target="${seq}"]`)
+    if (!row) return false
+    const [range] = CSS.highlights.get('dsh-memory-bond-source-quote') ?? []
+    if (!range || !row.contains(range.startContainer)) return false
+    const box = range.getBoundingClientRect()
+    return box.width > 0 && box.height > 0 && row.contains(document.elementFromPoint(box.x+box.width/2, box.y+box.height/2))
+  }
+  const location = {sessionId, seq:source.seq}
+  await page.waitForFunction(passageInViewport, location)
+  // Native scroll restoration runs after the destination is already visible.
+  await delay(1100)
+  assert.ok(await page.evaluate(passageInViewport, location), 'the sentence stays in view after restoring the conversation')
+  assert.equal(await target.evaluate(() => [...CSS.highlights.get('dsh-memory-bond-source-quote')][0].toString()), birthday)
+  assert.ok(await target.evaluate(el => el === document.activeElement || el.contains(document.activeElement)), 'source target has focus')
+  assert.ok(await target.evaluate(el => {
+    const style = getComputedStyle(el)
+    return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2
+  }), 'the original user message has a visible highlight')
+  await original.locator('[role="status"][data-memory-source-status]').filter({hasText:t('source.located', {turn:source.turnId})}).waitFor()
+  await screenshot(original, 'memory-original-message')
 }
 async function verifyInterruptedSwitch(page, manager) {
   const method = '**/api/project-memory-ui/set-consolidation'
@@ -1946,7 +2049,9 @@ try {
   copyFileSync(join(root, 'scripts/ui-verification/fixture.cjs'), fixture)
   copyFileSync(join(root, 'test/scripted-memory-review.cjs'),join(temp,'scripted-memory-review.cjs'))
   writeFileSync(spec, JSON.stringify({ repo, secondRepo, otherWorkspace, runtime: join(resources, 'app.asar/dsh'), sideTrace:join(temp,'side-model.jsonl'), items, marker, guidanceEvidence, release, docsRule, projectCode, reviseCode, reviseDocs, nameMessage, displayName, recallMessage, preferenceMessage, birthday, onceOnly, duplicateFacts, consolidationTrace,
-    importPrompt, receiptSeed, receiptHint, receiptRun, receiptCommand, handoffRequest, settingsDemo, handoffHold:join(temp, 'hold-handoff'),
+    importPrompt, receiptSeed, receiptHint, receiptRun, receiptCommand, handoffRequest,
+    birthdayDocument, birthdayQuestion, birthdaySourceQuestion, birthdayHistoryQuestion, birthdayOmittedQuestion, birthdayLinkText, copiedTargetQuestion,
+    settingsDemo, handoffHold:join(temp, 'hold-handoff'),
     heldItem: { user_quote:'以后在这个仓库里，design review 后请记录未决问题', when:'design review', action:'记录未决问题',
       exceptions:'', paths:[], conflicts_with_repo_guidance:false } }))
   const overlay = [
@@ -2028,7 +2133,12 @@ try {
   try {
     await openExample(page)
     await setHostLanguage(page)
-    if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1') {
+    if (process.env.DSH_MEMORY_VERIFY_CHAT_SOURCE === '1') {
+      await verifyChatSource(page)
+      console.log(JSON.stringify({profile:mode, host:hostVersion, plugin:packed.version, ordinaryAnswerNoLink:true,
+        modelWordingInAnswer:true, noDuplicateFooter:true, historicalQuoteAfterReload:true, copiedTargetInert:true, omittedCitationFallback:true, verifiedSourceTime:true,
+        crossProjectGlobalSource:true, originalMessageInViewport:true, originalMessageHighlighted:true}))
+    } else if (process.env.DSH_MEMORY_VERIFY_HANDOFF === '1') {
       await verifyHandoff({page, mode, repo, t, screenshot, command:receiptCommand,
         beginTask:() => submitPrompt(page, handoffRequest, 'The comparison is still pending.'),
         holdSummary:hold => hold ? writeFileSync(join(temp, 'hold-handoff'), hold === 'fail' ? 'fail' : '') : rmSync(join(temp, 'hold-handoff'), {force:true}),

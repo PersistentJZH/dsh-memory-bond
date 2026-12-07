@@ -3,7 +3,7 @@ import { prompts, type PromptLanguage } from './prompt-copy.ts'
 export function proposalContract(language: PromptLanguage) {
   const copy = prompts[language]
   return {
-    description: [copy.retention, copy.write, copy.propose].join(' '),
+    description: copy.propose,
     parameters: {
       type: 'object', additionalProperties: false, required: ['items'],
       properties: {
@@ -40,6 +40,9 @@ export function proposalContract(language: PromptLanguage) {
 
 /** Include the host's verdict in the tool result seen immediately before the assistant replies. */
 export function proposalReply(result: object, language: PromptLanguage) {
-  if ('confirmedIndices' in result && Array.isArray(result.confirmedIndices) && result.confirmedIndices.length) return result
-  return { ...result, notice: prompts[language].unconfirmed }
+  const copy = prompts[language]
+  const skipped = 'results' in result && Array.isArray(result.results) && result.results.some(item => item?.status === 'skipped')
+  const confirmed = 'confirmedIndices' in result && Array.isArray(result.confirmedIndices) && result.confirmedIndices.length > 0
+  if (confirmed && !skipped) return result
+  return { ...result, ...(!confirmed && {notice:copy.unconfirmed}), ...(skipped && {guidance:copy.write}) }
 }

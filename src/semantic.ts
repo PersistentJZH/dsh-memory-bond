@@ -2,6 +2,7 @@ import { skipsAutomaticMemory } from './automatic.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { normalizeLabel, semanticSlot, validLabel } from './personal.ts'
 import type { ProposalFields } from './policy.ts'
+import { reviewedGeneral } from './retention.ts'
 import { StoreError, type DraftItem, type Ref, type Rule } from './store.ts'
 
 export interface SemanticCandidate extends ProposalFields {
@@ -13,6 +14,7 @@ export interface SemanticCandidate extends ProposalFields {
   sensitive: boolean
   keywords: string[]
   replaces?: Ref
+  [reviewedGeneral]?: true
 }
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -48,6 +50,7 @@ export function parseCandidate(row: unknown): SemanticCandidate {
     throw new StoreError('invalid_input')
   return {
     ...(row.subject !== undefined && { subject: row.subject.trim() }),
+    ...(reviewedGeneral in row && row[reviewedGeneral] === true && { [reviewedGeneral]: true }),
     usage: row.kind !== 'fact' && row.usage === 'proactive' && !row.sensitive ? 'proactive' : 'on_demand',
     scope: row.scope, kind: row.kind, topic: row.topic.trim(), user_quote: row.user_quote, action: row.action.trim(),
     when: (row.when as string | undefined) ?? '', exceptions: (row.exceptions as string | undefined) ?? '',
@@ -145,8 +148,15 @@ export function planSemantic(row: SemanticCandidate, prepared: DraftItem, matche
     prepared, previous)
 
   if (previous && !row.replaces && !item.sensitive) item.usage = previous.usage
+  if (row[reviewedGeneral] && row.kind !== 'fact' && item.usage === 'proactive' &&
+      !item.sensitive && !item.when) item.generalAcrossTasks = true
   if (previous && sameSemanticContent(previous, item)) {
-    // Identical observations preserve both the existing revision and its evidence.
+    // Preserve a trusted prior decision on replay. Promote an unprotected legacy
+    // head only when this new reviewed quote can itself support the saved action.
+    if (previous.generalAcrossTasks) item.generalAcrossTasks = true
+    else if (previous.channel !== 'automatic' || previous.pinned || previous.usageOverride ||
+        previous.quoteType !== 'user_quote' || previous.localException ||
+        (!row.user_quote.includes(row.action) && !hasVerifiedSelection)) delete item.generalAcrossTasks
     item.keywords = previous.keywords
     return { item, previous }
   }
@@ -172,6 +182,7 @@ export function planSemantic(row: SemanticCandidate, prepared: DraftItem, matche
     if (matches.some(head => head.sensitive)) {
       item.sensitive = true
       item.usage = 'on_demand'
+      delete item.generalAcrossTasks
     }
   }
   return { item, previous }

@@ -7,6 +7,8 @@ import { type Host, type HostEvent, type Session } from '../src/host.ts'
 import { reviewProposals } from '../src/proposal-review.ts'
 import { reviewedSubject } from '../src/personal.ts'
 import { ProjectMemory } from '../src/service.ts'
+import { revisionDraft } from '../src/store.ts'
+import { fixtureRetention } from './scripted-memory-review.cjs'
 
 type Report = { index: number; source: string; submittedOptions?: {label:string; question:string}[]; evidenceTokens: [number,string][]; proposal: { user_quote: string; kind: string; topic: string; action?: string }
   candidates: { id: string; topic: string; kind: string; action?: string; sensitive: boolean; rev: number }[] }
@@ -69,7 +71,8 @@ function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeRevi
       }
       result = Array.isArray(response) ? response.map(row => {
         const proposal = input.items.find((item: Report) => item.index === row.index)?.proposal
-        return row.decision === 'skip' ? row : {scope:proposal?.scope, usage:proposal?.usage, ...row}
+        return row.decision === 'skip' ? row : {scope:proposal?.scope, usage:proposal?.usage,
+          retention: fixtureRetention(row.kind, proposal?.user_quote, proposal?.when), ...row}
       }) : response
     }
     yield { type: 'block-end', block: { text: JSON.stringify({ items: result }) } }
@@ -107,6 +110,109 @@ function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeRevi
   return { memory, agent, events, cwd, calls, say, select, sdk, submit: (items: object[]) => reviewProposals(memory, agent, {items}, sdk) }
 }
 const name = (quote: string, action: string) => ({ topic: '姓名', subject: '本人', scope: 'global', kind: 'fact', user_quote: quote, action })
+
+test('foreground proposals need independently cited reuse evidence and retain the recurring task boundary', async t => {
+  const edit = '不要举代码的例子呢，因为用这个的不一定是程序员'
+  const scene = '本项目所有面向非技术用户的宣传片'
+  const policy = scene + '都用生活例子。'
+  const proof = {basis:'standing_rule', cue:'所有', applicability:'conditional', when:scene}
+  let retention: unknown
+  const f = fixture(t, ([row]) => [{
+    index:0, decision:'create', kind:'rule', topic:row.proposal.topic, owner:'project', directive:true, retention,
+  }])
+  const item = (user_quote: string, when = '') => ({
+    kind:'rule', scope:'project', usage:'proactive', topic:'视频举例', user_quote, action:user_quote, when,
+  })
+  // A pre-upgrade reviewer, a guessed standing cue, and an artifact-only classification all fail closed.
+  for (const rejected of [undefined, proof, {basis:'current_artifact', cue:'代码', applicability:'general'}]) {
+    await f.say(edit)
+    retention = rejected
+    assert.equal((await f.submit([item(edit)])).results[0].reason, 'insufficient_evidence')
+  }
+  await f.say(policy)
+  retention = {...proof, when:'宣传片', equivalentProposedWhen:true}
+  assert.equal((await f.submit([item(policy, scene)])).results[0].reason, 'insufficient_evidence')
+  await f.say(policy)
+  retention = proof
+  const [entry] = (await f.submit([item(policy)])).entries
+  const rules = f.memory.store.list(f.memory.domain(f.agent)!.id)
+  assert.deepEqual(rules.map(r => [r.id, r.when, r.usage, r.generalAcrossTasks]), [[entry.id, scene, 'proactive', undefined]])
+})
+
+test('a client condition paraphrase needs a separate equivalence decision and saves the complete source condition', async t => {
+  const full = 'for integration checks in this repository'
+  const quote = 'From now on use make verify ' + full + '.'
+  const item = {scope:'project', kind:'rule', usage:'proactive', topic:'integration checks',
+    user_quote:quote, action:'make verify', when:'running integration checks'}
+  let equivalent: unknown
+  const f = fixture(t, ([row]) => [{index:0, decision:'create', owner:'project', kind:'rule', topic:row.proposal.topic,
+    directive:'make verify', equivalentQualifiers:true,
+    retention:{basis:'standing_rule', cue:'From now on', applicability:'conditional', when:full, equivalentProposedWhen:equivalent}}])
+  writeFileSync(join(f.cwd, 'Makefile'), 'verify:\n\t@true\n')
+  // A verdict about an old target's qualifiers cannot authorize a paraphrase in this input.
+  await f.say(quote)
+  assert.equal((await f.submit([item])).results[0].reason, 'insufficient_evidence')
+  await f.say(quote)
+  equivalent = false
+  assert.equal((await f.submit([{...item,when:'running unit tests only'}])).results[0].reason, 'insufficient_evidence')
+  // A client cannot drop a literal condition outside its selected quote either.
+  await f.say('Only on staging. ' + quote)
+  equivalent = true
+  assert.equal((await f.submit([{...item,when:'Only on staging'}])).results[0].reason, 'insufficient_evidence')
+  await f.say(quote)
+  const accepted = await f.submit([item])
+  assert.equal(accepted.status, 'saved')
+  assert.equal(accepted.results[0].stored.when, full)
+})
+
+test('a reviewed project-wide restatement upgrades one legacy revision and cannot be forged or replayed into additional revisions', async t => {
+  const text = '本项目的所有输出默认使用中文。'
+  const f = fixture(t, ([row]) => [{
+    index:0, decision:row.candidates.length ? 'restate' : 'create', target:row.candidates[0]?.id, kind:'rule',
+    topic:row.proposal.topic, owner:'project', directive:true, usage:'proactive',
+    retention:{basis:'standing_rule',cue:'所有输出默认',applicability:'general'},
+  }])
+  const item = {scope:'project', kind:'rule', subject:'project', topic:'输出语言', usage:'proactive', user_quote:text, action:text}
+  const domain = f.memory.domain(f.agent)!.id
+  await f.say(text)
+  const forged = await f.submit([{...item, generalAcrossTasks:true}])
+  assert.equal(forged.results[0].reason,'invalid_input')
+  assert.equal(f.calls.length,0)
+  const [legacy] = f.memory.propose(f.agent, {items:[item]}).entries
+  assert.equal(f.memory.store.read(domain, legacy.id)?.generalAcrossTasks, undefined)
+  await f.say(text)
+  const next = await f.submit([item])
+  assert.equal(next.status, 'saved')
+  assert.deepEqual(next.entries, [{id:legacy.id, rev:2}])
+  assert.equal(f.memory.store.read(domain, legacy.id)?.generalAcrossTasks, true)
+  assert.equal((await f.submit([item])).status, 'duplicate')
+  await f.say(text)
+  assert.deepEqual((await f.submit([item])).entries, next.entries)
+  assert.equal(f.memory.store.list(domain).length, 1)
+  const head = f.memory.store.read(domain, legacy.id)!
+  const edit = { ...revisionDraft(head), when:'发布面向用户的文档时', usage:'on_demand' as const, sensitive:true }
+  const source = {storeId:'owner-ui',sessionId:f.agent.id,turnId:'edit',seq:1,origin:'manual' as const}
+  const manual = f.memory.store.commitManual(domain, f.agent.id, source, edit, next.entries[0], 'owner_card')
+  const updated = f.memory.store.read(domain, legacy.id, manual.entries[0].rev)!
+  assert.deepEqual([updated.when, updated.sensitive, updated.generalAcrossTasks], [edit.when, true, undefined])
+})
+
+test('an exact reviewed restatement leaves a pinned legacy revision and its evidence intact', async t => {
+  const text = '本项目默认用中文。'
+  const f = fixture(t, ([row]) => [{index:0, decision:'restate',target:row.candidates[0].id,
+    kind:'preference',topic:row.proposal.topic,owner:'project',usage:'proactive',
+    retention:{basis:'standing_preference',cue:'默认',applicability:'general'}}])
+  const item = {scope:'project',kind:'preference',subject:'project',topic:'语言',usage:'proactive',user_quote:text,action:text}
+  await f.say(text)
+  const [old] = f.memory.propose(f.agent,{items:[item]}).entries
+  const domain = f.memory.domain(f.agent)!.id
+  f.memory.store.pin(domain,old.id,old.rev,true)
+  await f.say(text)
+  const result = await f.submit([item])
+  assert.equal(result.status, 'duplicate')
+  assert.deepEqual(result.entries, [old])
+  assert.equal(f.memory.store.read(domain, old.id)?.generalAcrossTasks, undefined)
+})
 
 test('foreground review only grounds memory in authored text around a pasted handoff', async t => {
   const prefix = 'Please continue the task below.', suffix = 'My name is Ada.'
@@ -371,7 +477,7 @@ test('a scope-only follow-up moves the signed commit agreement with both sources
   const f = fixture(t, ([row]) => {
     assert.equal(row.submittedOptions?.[0].label, label)
     return [{index:0, decision:'create', owner:'speaker', topic:row.proposal.topic, kind:'rule',
-      directive:true, selectedOption:0}]
+      directive:true, selectedOption:0, retention:{basis:'standing_rule',cue:'以后每次提交',applicability:'conditional',when:'每次提交'}}]
   }, ({previous, source, excerpt}) => {
     assert.equal(previous.action, action)
     assert.equal(source, clarification)
@@ -398,6 +504,8 @@ test('a scope-only follow-up moves the signed commit agreement with both sources
   const project = f.memory.domain(f.agent)!
   const [current] = f.memory.store.list(project.id)
   assert.equal(current.action, action)
+  assert.equal(current.when, '每次提交')
+  assert.equal(current.generalAcrossTasks, undefined)
   assert.equal(current.source.formSelection?.resultSeq, form.seq)
   assert.deepEqual(current.source.scopeClarification?.previous, original)
   assert.deepEqual([current.source.turnId, current.source.scopeClarification?.turnId], ['1','2'])
@@ -406,6 +514,25 @@ test('a scope-only follow-up moves the signed commit agreement with both sources
   assert.deepEqual(replay.results[0].stored, moved.results[0].stored)
   assert.deepEqual(replay.entries, moved.entries)
   assert.deepEqual(f.calls, ['project-memory-interpret','project-memory-scope','project-memory-guidance'])
+})
+
+test('a project clarification carries only the general applicability already established in the original profile', async t => {
+  for (const reviewed of [true, false]) {
+    const f = fixture(t, ([row]) => [{index:0, decision:'create', topic:row.proposal.topic, kind:'rule', owner:'speaker',
+      directive:true, retention:{basis:'standing_rule',cue:'以后所有回答',applicability:'general'}}],
+    ({previous, excerpt}) => ({decision:'narrow',target:previous.id,quote:excerpt}))
+    const text = '以后所有回答都简短。'
+    const item = {scope:'global', kind:'rule', subject:'self', topic:'回答长度', usage:'proactive', action:text, user_quote:text}
+    await f.say(text)
+    const first = reviewed ? await f.submit([item]) : f.memory.propose(f.agent, {items:[item]})
+    const expected = reviewed ? true : undefined
+    assert.equal(f.memory.store.read(f.memory.personal.id, first.entries[0].id)?.generalAcrossTasks, expected)
+    await f.say('我指的是这个项目。')
+    const result = await f.submit([{scope:'project',replaces:first.entries[0],action:text}])
+    assert.equal(result.status, 'saved')
+    const moved = f.memory.store.read(f.memory.domain(f.agent)!.id, result.entries[0].id)!
+    assert.deepEqual([moved.action, moved.usage, moved.generalAcrossTasks], [text, 'proactive', expected])
+  }
 })
 
 test('a one-off project exception cannot move a standing rule, including retries with a different draft', async t => {
@@ -616,6 +743,23 @@ test('an independently classified preference and a related factual attribute can
   assert.notEqual(separate.id, original.id)
   assert.equal(f.memory.store.read(scope, original.id)?.action, 'Radio A')
   assert.equal(f.memory.store.read(scope, original.id)?.rev, 1)
+})
+
+test('a preference draft can be reclassified as a fact using only a verified literal value', async t => {
+  let result: object = {span:[0,0]}
+  const f = fixture(t, ([row]) => {
+    assert.equal(row.evidenceTokens, undefined, 'preference drafts omit the fact-only word index')
+    assert.equal(row.source, row.proposal.user_quote)
+    return [{index:0, decision:'create', kind:'fact', usage:'on_demand', topic:'office floor', owner:'speaker', ...result}]
+  })
+  const submit = () => f.submit([{scope:'global', kind:'preference', subject:'self', topic:'office floor', action:'three'}])
+  await f.say('My office is on floor three.')
+  assert.equal((await submit()).results[0].reason, 'insufficient_evidence', 'a span without an offered index is rejected')
+  result = {action:'three'}
+  await f.say('My office is still on floor three.')
+  const saved = (await submit()).results[0]
+  assert.equal(saved.stored?.kind, 'fact')
+  assert.equal(saved.stored?.action, 'three')
 })
 
 test('a selected candidate for a different named entity cannot absorb a supported forecast update', async t => {

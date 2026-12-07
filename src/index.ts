@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { newCitationTarget } from './answer-sources.ts'
 import { isAbsolute } from 'node:path'
 import { ProjectMemory, indexName, publicRule } from './service.ts'
 import { indexLimits } from './policy.ts'
@@ -185,7 +186,7 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
       }
     },
   })
-  const { expanded, shownSearchRows, executed, blocked, wrote } = registerAudit(memory, isAgentLoopRequest)
+  const { expanded, requestedSource, shownSearchRows, executed, blocked, wrote } = registerAudit(memory, isAgentLoopRequest)
   registerKnowledge(ctx, memory, expanded, { executed, blocked })
   const emptySearches = new WeakMap<Agent, string>()
   function searchAvailable(agent: Agent, generation: number) {
@@ -318,7 +319,8 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
   )
   function readTool(name: 'project_memory_read' | 'project_memory_source', description: string) {
     const source = name === 'project_memory_source'
-    const contract = { description, parameters: parameters({ id: string, rev: { type: 'integer' } }, ['id']) }
+    const contract = { description, parameters: parameters({ id: string, rev: { type: 'integer' },
+      ...(source && { intent: {type:'string', enum:['user_requested_provenance']} }) }, ['id']) }
     tool(name, contract, async (args, agent, call, generation) => {
       const ref = typeof args.id === 'string' && parseRef(args.id)
       if (
@@ -331,20 +333,31 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
         return { status: 'not_found' }
       const initial = memory.domain(agent)
       if (!initial) return { status: 'not_found' }
+      const explicit = source && args.intent === 'user_requested_provenance'
       const row = await memory.read(
         agent,
         ref.id,
         ref.rev ?? (args.rev as number | undefined),
-        source,
+        source, explicit,
       )
       if (memory.assistantGeneration() !== generation) return { status: 'memory_disabled' }
       const d = memory.domain(agent)
       if (!d || d.id !== initial.id) return { status: 'not_found' }
+      const result = 'scope' in row ? modelRule(row) : row
       if ('id' in row && row.id !== undefined) {
         const owner = memory.owner(agent, d, row.id)
         const current = owner && memory.current(owner, row.id, row.rev)
         if (!current || !memory.canPublishEvidence(current, row)) return { status: 'not_found' }
         if (!source && 'action' in row) expanded(agent, d, call, [row])
+        if (explicit && 'quote' in row && 'evidence' in row) {
+          const target = row.evidence === 'verified_user_quote' ? newCitationTarget() : null
+          const copy = prompts[memory.promptLanguage(agent)]
+          Object.assign(result, {citation_target:target, ...(target && {
+            citation_template:'[' + copy.citationLabel + '](' + target + ')',
+            citation_guidance:copy.citationGuidance,
+          })})
+          requestedSource(agent, d, owner, call, current, result)
+        }
         memory.store.audit(
           owner.id,
           agent.id,
@@ -354,10 +367,11 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
             rev: row.rev,
             call,
             agent: agent.id,
+            ...(source && {outcome:explicit ? 'user_requested_provenance' : 'lookup'}),
           },
         )
       }
-      return 'scope' in row ? modelRule(row) : row
+      return result
     })
   }
   readTool('project_memory_read', toolCopy.read)

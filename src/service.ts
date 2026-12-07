@@ -35,6 +35,7 @@ import {
 import { bindSource, boundSourceDomain, boundTurnSources, loadedGuidance, sources, sourceStore } from './sources.ts'
 import { questionForm, selectedAction, type SelectionEvidence } from './question-answers.ts'
 import { proposalReceipts } from './proposal-receipts.ts'
+import { answerCitations, answerWindow, citationOutcome, sourceLookups } from './answer-sources.ts'
 import { ToolExperienceEvidence } from './tool-experience.ts'
 import {
   messageText,
@@ -208,7 +209,7 @@ export class ProjectMemory {
   }
 
   // DSH assembles the first request before appending the user message. Cache only bounded terms.
-  private readonly claimedTasks = new WeakMap<Agent, { turn: number; terms: string[]; matcher?: RegExp; domain: string; cwd: string; generation: number }>()
+  private readonly claimedTasks = new WeakMap<Agent, { turn: number; terms: string[]; matcher?: ReturnType<typeof taskMatcher>; domain: string; cwd: string; generation: number }>()
   captureTask(agent: Agent, message: Message, turn: number) {
     if (message.source?.kind !== 'user') return
     const text = messageText(message).slice(0, 2048)
@@ -218,7 +219,7 @@ export class ProjectMemory {
     const domain = generation === undefined ? undefined : this.domain(agent)
     if (domain && generation !== undefined) {
       const terms = taskTerms(text)
-      this.claimedTasks.set(agent, { turn, terms, matcher: taskMatcher(terms), domain: domain.id, cwd: domain.cwd, generation })
+      this.claimedTasks.set(agent, { turn, terms, matcher: taskMatcher(text, terms), domain: domain.id, cwd: domain.cwd, generation })
     }
   }
 
@@ -348,20 +349,7 @@ export class ProjectMemory {
     const domain = this.rootDomain(agent)
     const scopes = this.scopes(agent, domain)
     const session = agent.session
-    const events = session.snapshotEvents()
-    const answer = events[answerSeq]
-    if (answerSeq < session.inheritedEventCount || answer?.seq !== answerSeq ||
-        answer.type !== 'assistant/message' || answer.data.message?.role !== 'assistant' ||
-        !messageText(answer.data.message).trim()) throw new StoreError('unavailable')
-    const { turn, step } = answer.data
-    if (typeof turn !== 'number' || !Number.isSafeInteger(turn) ||
-        typeof step !== 'number' || !Number.isSafeInteger(step)) throw new StoreError('unavailable')
-    // A fork can inherit part of a turn. Only expose requests from turns started in this session.
-    let start = answerSeq - 1
-    while (start >= session.inheritedEventCount && events[start].type !== 'turn/start' &&
-        events[start].type !== 'turn/end') start--
-    if (start < session.inheritedEventCount || events[start].type !== 'turn/start' ||
-        events[start].data.turn !== turn) throw new StoreError('unavailable')
+    const { events, turn, step, start } = answerWindow(session, answerSeq)
     const labels = new Map<string, string | undefined>()
     const store = this.storeId(session)
     const writes = proposalReceipts(events.slice(start + 1, answerSeq), turn, domain.id, store,
@@ -391,6 +379,67 @@ export class ProjectMemory {
         }
         return labels.get(key)
       }) }
+  }
+  async answerSources(agent: Agent, answerSeq: number) {
+    const domain = this.rootDomain(agent)
+    const generation = this.assistantGeneration()
+    if (generation === undefined) return { sources: [] }
+    const session = agent.session
+    const store = this.storeId(session)
+    const evidence = () => {
+      const live = this.rootDomain(agent)
+      if (live.id !== domain.id || live.cwd !== domain.cwd || generation !== this.assistantGeneration() ||
+          this.storeId(session) !== store) return []
+      const { events, answer, start, turn, step } = answerWindow(session, answerSeq)
+      const text = messageText(answer.data.message)
+      const lookups = sourceLookups(events, start, answerSeq, turn)
+      if (!lookups.length) return []
+      const markup = answerCitations(text)
+      const latest = lookups.filter(item => item.lastExchange)
+      const selected = new Set<string>()
+      return lookups.flatMap(ref => {
+        const target = ref.citationTarget
+        const outcome = citationOutcome(target, markup)
+        if (outcome === false) return []
+        const fallback = !!target && outcome !== target
+        const key = ref.scope + '/' + ref.id + '@' + ref.rev + '/' + (fallback ? 'fallback' : String(target))
+        if (selected.has(key)) return []
+        const owner = this.scopes(agent, live).find(d => (d.id === this.personal.id ? 'profile' : 'project') === ref.scope)
+        const row = owner && this.current(owner, ref.id, ref.rev)
+        if (!owner || !row) return []
+        const proof = this.store.answerSourceProof(owner.id, session.id, store, turn, step, answerSeq, ref, ref.call, outcome)
+        if (!proof || (proof === 'legacy' && (!ref.lastExchange || latest.length !== 1 || !ref.quote.trim() ||
+            row.user_quote !== ref.quote || !text.includes(ref.quote)))) return []
+        selected.add(key)
+        return [{owner, row, call:ref.call, target, fallback}]
+      })
+    }
+    const checked = await Promise.all(evidence().map(async item =>
+      ({...item, origin:item.target !== null && await this.verifyQuote(item.owner, item.row, true)})))
+    if (!checked.length) return { sources: [] }
+    const current = evidence()
+    const sources = current.flatMap(({owner, row, call, target, fallback}) => {
+      const original = checked.find(item => item.call === call && item.owner.id === owner.id &&
+        item.target === target && item.row.id === row.id && item.row.rev === row.rev)
+      if (!original) return []
+      const verified = original.origin && this.mayReadSourceSession(row) && this.sameQuoteSource(row, original.row)
+      if (target !== undefined && !verified && (!row.user_quote.trim() ||
+          (row.quoteType !== 'user_quote' && row.quoteType !== 'confirmed_wording'))) return []
+      const result = this.sourceEvidence(owner, row, Boolean(verified))
+      return [{id:row.id, rev:row.rev, scope:result.scope, evidence:result.evidence, quote:result.quote,
+        ...(target && verified && (fallback ? {citationFallback:true} : {citationTarget:target})),
+        ...(verified && result.source && {source:{ ...result.source, ...original.origin }})}]
+    })
+    const key = (row: typeof sources[number]) => row.scope + '/' + row.id + '@' + row.rev
+    const navigable = new Set(sources.filter(row => row.source).map(key))
+    const excerpts = new Set<string>()
+    return { sources:sources.filter(row => {
+      if (row.source) return true
+      const id = key(row)
+      if (navigable.has(id) || excerpts.has(id)) return false
+      excerpts.add(id)
+      return true
+    }) }
   }
   listConsolidation(agent: Agent) {
     const project = this.rootDomain(agent)
@@ -756,6 +805,14 @@ export class ProjectMemory {
   // A single recent plan bounds retention across projects. Only prompt callers
   // can use it: callers requesting the entire overflow need every eligibility check.
   private recentPrompt?: { key: string; recheck: Rule[]; result: { text: string; included: Rule[] } }
+  private activeTask(agent: Agent, d: AccessDomain, generation: number | undefined) {
+    const claimed = this.claimedTasks.get(agent)
+    if (claimed && claimed.domain === d.id && claimed.cwd === d.cwd && claimed.generation === generation) {
+      const boundary = agent.session.snapshotEvents().findLast(event =>
+        event.type === 'turn/start' || event.type === 'turn/end' || event.type === 'working-directory/change')
+      if (boundary?.type === 'turn/start' && claimed.turn === boundary.data.turn) return claimed
+    }
+  }
   index(agent: Agent, d: AccessDomain, promptOnly: true): { text: string; included: Rule[] }
   index(agent: Agent, d: AccessDomain, promptOnly?: false): ReturnType<typeof buildIndex<Rule>>
   index(agent: Agent, d: AccessDomain, promptOnly = false) {
@@ -765,13 +822,7 @@ export class ProjectMemory {
       return buildIndex<Rule>([], [])
     }
     const scopes = this.scopes(agent, d)
-    const claimed = this.claimedTasks.get(agent)
-    let task: typeof claimed
-    if (claimed && claimed.domain === d.id && claimed.cwd === d.cwd && claimed.generation === generation) {
-      const boundary = agent.session.snapshotEvents().findLast(event =>
-        event.type === 'turn/start' || event.type === 'turn/end' || event.type === 'working-directory/change')
-      if (boundary?.type === 'turn/start' && claimed.turn === boundary.data.turn) task = claimed
-    }
+    const task = this.activeTask(agent, d, generation)
     const onDemand: Rule[] = []
     for (const scope of scopes) {
       if (promptOnly && task?.terms.length && this.config.overflowHints !== false) {
@@ -790,10 +841,11 @@ export class ProjectMemory {
     const withdrawn = scopes.flatMap(scope => this.withdrawn(agent, scope))
     const language = this.promptLanguage(agent)
     const eligible = (rule: Rule) => this.validity(rule.domainId === this.personal.id ? this.personal : d, rule).ok
+    const currentTask = promptOnly || task ? () => task?.matcher : undefined
     const build = (active: Rule[], recheck?: Set<Rule>) =>
-      buildIndex([...active, ...onDemand], withdrawn, this.config, () => task?.matcher, language, recheck)
+      buildIndex([...active, ...onDemand], withdrawn, this.config, currentTask, language, recheck)
     const limits = indexLimits(this.config)
-    const key = promptOnly && JSON.stringify([generation, language, limits, task?.terms, withdrawn,
+    const key = promptOnly && JSON.stringify([generation, language, limits, task?.terms, task?.matcher && [...task.matcher.words], withdrawn,
       scopes.map(scope => [scope.id, scope.root, scope.cwd, scope.machine, this.store.epoch(scope.id)]),
       onDemand.map(row => [row.id, row.rev])])
     const cached = this.recentPrompt
@@ -1412,13 +1464,15 @@ export class ProjectMemory {
     const eligible = new Set([...before.included, ...before.overflow].map((r) => r.id))
     const scopes = this.scopes(agent, d)
     const withdrawn = scopes.flatMap((s) => this.withdrawn(agent, s))
+    const task = this.activeTask(agent, d, this.assistantGeneration())
     const receipt = this.store.review(d.id, agent.id, p.id, input.revision, input.digest, selections, {
       decision,
       channel,
       placement: (entries) => {
         for (const ref of entries) eligible.add(ref.id)
         const heads = scopes.flatMap((s) => this.store.list(s.id)).filter((r) => eligible.has(r.id))
-        const included = new Set(buildIndex(heads, withdrawn, this.config, undefined, this.promptLanguage(agent)).included.map((r) => r.id))
+        const view = buildIndex(heads, withdrawn, this.config, task && (() => task.matcher), this.promptLanguage(agent))
+        const included = new Set(view.included.map(r => r.id))
         return {
           entries: entries.map((r) => ({ ...r, indexed: included.has(r.id) })),
           displaced: before.included.filter((r) => !included.has(r.id)).map((r) => r.id),
@@ -1438,7 +1492,8 @@ export class ProjectMemory {
   canPublishEvidence(rule: Rule, result: object) {
     if (!('quote' in result)) return true
     if (rule.user_quote !== result.quote || ('toolResult' in result && !this.readableToolSource(rule))) return false
-    return !('source' in result || 'formSelection' in result || 'scopeClarification' in result) || this.mayReadSourceSession(rule)
+    return !('source' in result || 'time' in result || ('evidence' in result && result.evidence === 'verified_user_quote') ||
+      'formSelection' in result || 'scopeClarification' in result) || this.mayReadSourceSession(rule)
   }
   private sameQuoteSource(a: Rule, b: Rule) {
     return a.quoteType === b.quoteType && a.user_quote === b.user_quote &&
@@ -1460,7 +1515,7 @@ export class ProjectMemory {
       }),
     }
   }
-  private async verifyQuote(d: AccessDomain, rule: Rule) {
+  private async verifyQuote(d: AccessDomain, rule: Rule, includeTitle = false): Promise<false | {time?:number; title?:string}> {
     if (rule.quoteType !== 'user_quote' || !rule.user_quote || !rule.evidence || !this.mayReadSourceSession(rule)) return false
     const { seq, start, end } = rule.evidence
     if (!Number.isSafeInteger(seq) || seq < 0 || seq !== rule.source.seq ||
@@ -1472,8 +1527,21 @@ export class ProjectMemory {
           sourceStore(this.ctx, this.profile, window.session.createdAt) !== rule.source.storeId) return false
       const target = window.target as HostEvent
       if (target.data.turn !== undefined && String(target.data.turn) !== rule.source.turnId) return false
+      const verified = async () => {
+        const time = typeof target.time === 'number' && Number.isSafeInteger(target.time) && Number.isFinite(new Date(target.time).valueOf())
+          ? target.time : undefined
+        let title
+        if (includeTitle && this.mayReadSourceSession(rule)) {
+          try {
+            const observation = await this.ctx.get('sessionQuery')?.readTitleSnapshot?.(rule.source.sessionId)
+            if (observation?.session?.id === window.session.id && observation.session.createdAt === window.session.createdAt &&
+                typeof observation.title?.title === 'string') title = observation.title.title.trim().slice(0, 256)
+          } catch { /* A missing title does not invalidate a verified user quote. */ }
+        }
+        return this.mayReadSourceSession(rule) && { ...(time !== undefined && {time}), ...(title && {title}) }
+      }
       if (target.type === 'user/message')
-        return target.data.source?.kind === 'user' && messageText(target.data).slice(start, end) === rule.user_quote
+        return target.data.source?.kind === 'user' && messageText(target.data).slice(start, end) === rule.user_quote && verified()
       if (target.type !== 'tool/result') return false
       let origin = this.ctx.agents.get(rule.source.sessionId)?.session
       if (!origin && d.id === this.personal.id) {
@@ -1491,26 +1559,43 @@ export class ProjectMemory {
         const offset = block.offset ?? 0
         return block.seq === seq && block.question && start >= offset && end <= offset + block.text.length &&
           block.text.slice(start - offset, end - offset) === rule.user_quote
-      })
+      }) && verified()
     } catch {
       return false
     }
   }
-  async read(agent: Agent, id: string, rev?: number, expand = false) {
+  async read(agent: Agent, id: string, rev?: number, expand = false, requestedSource = false) {
     const active = this.domain(agent)
     const d = active && this.owner(agent, active, id)
     const rule = d && this.current(d, id, rev)
     if (!d || !rule) return { status: 'not_found' }
     if (!expand) return publicRule(rule)
-    const retained = this.sourceEvidence(d, rule)
-    if (d.id === this.personal.id || !rule.evidence || rule.quoteType !== 'user_quote')
+    const evidence = (current: Rule, verified = false) => {
+      const row = this.sourceEvidence(d, current, verified)
+      // The owner interface can navigate across projects. A model answering
+      // about a global fact receives the quote and time, without that location.
+      if (d.id === this.personal.id && requestedSource) {
+        const {id, rev, scope, quote, evidence} = row
+        return {id, rev, scope, quote, evidence}
+      }
+      return row
+    }
+    const retained = evidence(rule)
+    if ((d.id === this.personal.id && !requestedSource) || !rule.evidence || rule.quoteType !== 'user_quote')
       return retained
     const verified = await this.verifyQuote(d, rule)
     const now = this.domain(agent)
-    const head = now?.id === d.id && this.current(now, id, rule.rev)
+    const head = now?.id === active?.id && now && this.scopes(agent,now).some(scope => scope.id === d.id) && this.current(d, id, rule.rev)
     if (!head) return { status: 'not_found' }
-    if (!this.sameQuoteSource(rule, head)) return this.sourceEvidence(d, head)
+    if (!this.sameQuoteSource(rule, head)) return evidence(head)
     if (!this.canPublishEvidence(head, retained)) return { status: 'not_found' }
-    return verified ? this.sourceEvidence(d, head, true) : retained
+    if (!verified || !this.mayReadSourceSession(head)) return evidence(head)
+    const time = requestedSource && verified.time !== undefined ? {
+      time: verified.time,
+      local_time: new Intl.DateTimeFormat('sv-SE', { year:'numeric', month:'2-digit', day:'2-digit',
+        hour:'2-digit', minute:'2-digit', second:'2-digit', timeZoneName:'shortOffset' }).format(verified.time),
+    } : {}
+    return {...evidence(head, true), ...time,
+      ...(requestedSource && {original_conversation_navigation:'available_via_inline_citation'})}
   }
 }

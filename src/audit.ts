@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { resolve, sep } from 'node:path'
+import { answerCitations, citationOutcome, validCitationTarget, versionRefs } from './answer-sources.ts'
 import { bashScope, literalActionCommand } from './command-scope.ts'
 import type { AccessDomain } from './domain.ts'
 import { indexHintRefs } from './index-policy.ts'
@@ -21,11 +22,12 @@ interface Step {
   step: number
   attempts: number
   exposed: Exposure[]
+  requestedSources: (Ref & { domain:string; call:string; citationTarget?:string | null })[]
   generation?: number
 }
 interface ReadResult {
   domain: string
-  refs: (Ref & { bodyDigest: string; denial?: true })[]
+  refs: (Ref & { bodyDigest: string; denial?: true; requestedSource?: {domain:string; turn:string} })[]
   searchContext?: string
 }
 export function searchContext(agent: Agent, domain: AccessDomain, generation: number) {
@@ -42,8 +44,6 @@ function writeReceiptBodies(results: unknown): (Ref & { bodyDigest: string })[] 
     Number.isSafeInteger(row.rev) && typeof row.stored?.action === 'string' && row.stored.action
       ? [{ id: row.id, rev: row.rev, bodyDigest: searchRowDigest([row.id, row.rev, row.stored]) }] : [])
 }
-const refsIn = (text: string): Ref[] =>
-  Array.from(text.matchAll(/\b(mem-[\da-f-]+)@(\d+)\b/gi), (m) => ({ id: m[1], rev: Number(m[2]) }))
 
 export function registerAudit(memory: ProjectMemory, isAgentLoopRequest: (req: unknown) => boolean) {
   const ctx = memory.ctx
@@ -95,6 +95,7 @@ export function registerAudit(memory: ProjectMemory, isAgentLoopRequest: (req: u
       const step = steps.get(agent.session)
       if (step) {
         step.exposed = []
+        step.requestedSources = []
         step.generation = generation
         step.attempts++
       }
@@ -127,6 +128,15 @@ export function registerAudit(memory: ProjectMemory, isAgentLoopRequest: (req: u
         }
         let result
         try { result = JSON.parse(messageText(message)) } catch { continue }
+        const source = read.refs.find(r => r.requestedSource)
+        if (source?.requestedSource) {
+          const { domain, turn } = source.requestedSource
+          if (step?.turn === turn && memory.scopes(agent, d).some(scope => scope.id === domain) &&
+              source.bodyDigest === searchRowDigest(result))
+            step.requestedSources.push({ id:source.id, rev:source.rev, domain, call:message.toolCallId,
+              ...('citation_target' in result && {citationTarget:validCitationTarget(result.citation_target) ? result.citation_target : null}) })
+          continue
+        }
         const trusted = new Map(read.refs.map(ref => [ref.id, ref.bodyDigest]))
         if (Array.isArray(result?.results)) {
           for (const row of writeReceiptBodies(result.results))
@@ -178,7 +188,7 @@ export function registerAudit(memory: ProjectMemory, isAgentLoopRequest: (req: u
   function auditEvent(session: Session, event: HostEvent) {
     if (event.seq < session.inheritedEventCount) return
     if (event.type === 'step/start') {
-      steps.set(session, { turn: String(event.data.turn), step: event.data.step!, attempts: 0, exposed: [] })
+      steps.set(session, { turn: String(event.data.turn), step: event.data.step!, attempts: 0, exposed: [], requestedSources:[] })
       return
     }
     if (event.type === 'turn/start' || event.type === 'turn/end' || event.type === 'step/end') {
@@ -198,7 +208,17 @@ export function registerAudit(memory: ProjectMemory, isAgentLoopRequest: (req: u
     const refs = step?.generation === generation ? step.exposed : []
     if (event.type === 'assistant/message') {
       if (!step || event.data.turn !== Number(step.turn) || event.data.step !== step.step) return
-      for (const ref of refsIn(messageText(event.data.message))) {
+      if (step.generation === generation && step.requestedSources.length &&
+          event.data.message?.role === 'assistant' && messageText(event.data.message).trim()) {
+        const markup = answerCitations(messageText(event.data.message))
+        for (const ref of step.requestedSources) {
+          const outcome = citationOutcome(ref.citationTarget, markup)
+          if (outcome === false) continue
+          if (memory.scopes(agent,d).some(scope => scope.id === ref.domain))
+            memory.store.audit(ref.domain, agent.id, 'answer_source', {...requestMeta(agent,step), ...ref, outcome, seq:event.seq})
+        }
+      }
+      for (const ref of versionRefs(messageText(event.data.message))) {
         const observed = refs.find(r => r.id === ref.id && r.rev === ref.rev)
         if (observed && memory.scopes(agent, d).some(scope => scope.id === observed.domain))
           memory.store.audit(observed.domain, agent.id, 'cite', { ...requestMeta(agent, step), ...ref, seq: event.seq })
@@ -261,6 +281,10 @@ export function registerAudit(memory: ProjectMemory, isAgentLoopRequest: (req: u
   })
   return {
     expanded: lookUp,
+    requestedSource(agent: Agent, domain: AccessDomain, owner: AccessDomain, call: string, ref: Ref, value: object) {
+      rememberLookup(agent, call, {domain:domain.id, refs:[{ id:ref.id, rev:ref.rev, bodyDigest:searchRowDigest(value),
+        requestedSource:{domain:owner.id, turn:latestTurn(agent.session)} }]})
+    },
     wrote(agent: Agent, domain: AccessDomain, call: string, results: unknown) {
       const refs = writeReceiptBodies(results)
       if (refs.length) rememberLookup(agent, call, { domain: domain.id, refs })

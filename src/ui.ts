@@ -6,7 +6,7 @@ import type { Host } from './host.ts'
 import type { ProjectMemory, publicRule } from './service.ts'
 import type { Ref } from './store.ts'
 
-type MemoryUI = Pick<ProjectMemory, 'view' | 'review' | 'manage' | 'domainOf' | 'store' | 'turnReceipts' |
+type MemoryUI = Pick<ProjectMemory, 'view' | 'review' | 'manage' | 'domainOf' | 'store' | 'turnReceipts' | 'answerSources' |
   'listConsolidation' | 'decideConsolidation'>
 type ReviewView = Pick<ReturnType<MemoryUI['view']>, 'proposals' | 'rules'>
 type ReviewInput = Parameters<MemoryUI['review']>[1]
@@ -223,11 +223,15 @@ export function registerUI(ctx: Host, api: MemoryUI, handoff?: ReturnType<typeof
             hasPending: api.store.inbox(live.projectKey, sessionId).length > 0,
           }) } }
         }
-        if (method === 'turn-receipts') {
+        if (method === 'turn-receipts' || method === 'answer-sources') {
           if (typeof args.answerSeq !== 'number' || !Number.isSafeInteger(args.answerSeq) || args.answerSeq < 0)
             return failure('invalid_input')
           if (signal.aborted) return failure('unavailable')
-          return { ok: true, value: api.turnReceipts(agent, args.answerSeq) }
+          if (method === 'turn-receipts') return { ok: true, value: api.turnReceipts(agent, args.answerSeq) }
+          const before = boundContext ?? context()
+          const result = await api.answerSources(agent, args.answerSeq)
+          if (!stillAllowed() || !matchesContext(before, context())) return failure('unavailable')
+          return {ok:true, value:result}
         }
         if (method === 'consolidation-suggestions' || method === 'decide-consolidation') {
           const project = boundContext ?? context()
@@ -366,7 +370,7 @@ export function registerUI(ctx: Host, api: MemoryUI, handoff?: ReturnType<typeof
     }
     // The panel reads, reviews and manages. Saving a new statement by hand is the /project-memory remember command.
     for (const method of [...backupMethods, ...(handoff ? handoffMethods : []), 'get-settings', 'set-memory-enabled', 'set-consolidation',
-      'context', 'view', 'turn-receipts', 'review', 'manage', 'consolidation-suggestions', 'decide-consolidation']) {
+      'context', 'view', 'turn-receipts', 'answer-sources', 'review', 'manage', 'consolidation-suggestions', 'decide-consolidation']) {
       connection.fetch.register({
         path: '/api/' + endpoint + method,
         methods: ['POST'],

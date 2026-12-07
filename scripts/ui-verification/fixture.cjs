@@ -8,6 +8,22 @@ exports.name = 'project-memory-ui-fixture'
 exports.inject = ['llm', 'agents', 'appReady', 'workspaceRegistry', 'sessionController', 'settings', 'commands']
 exports.apply = (ctx, config) => {
   const spec = JSON.parse(readFileSync(config.spec, 'utf8'))
+  // The original desktop wrote an unlabelled expand receipt and a retained
+  // global quote. Recreate those two old shapes in this throwaway profile.
+  ctx.on('tools/post-execute', async (execution, result, next) => {
+    const decision = await next()
+    if (execution.callId !== 'ui-pre-inline-source' || decision.kind !== 'accept') return decision
+    const value = JSON.parse(result.value)
+    const {DatabaseSync} = require('node:sqlite')
+    const store = new DatabaseSync(path.join(ctx.get('profileContext').dir, 'memory-bond', 'memory.sqlite'))
+    try {
+      const receipt = store.prepare("UPDATE audit SET meta=json_remove(meta,'$.outcome') WHERE event='expand' AND session=? AND memory=? AND json_extract(meta,'$.call')=? AND json_extract(meta,'$.outcome')='lookup'")
+      if (receipt.run(execution.agent.id, value.id, execution.callId).changes !== 1)
+        throw Error('Missing ordinary source lookup for the historical fixture')
+    } finally { store.close() }
+    const {id, rev, scope, quote} = value
+    return {...decision, value:JSON.stringify({id, rev, scope, quote, evidence:'retained_quote'})}
+  })
   const releaseNotes = spec.settingsDemo?.find(entry => entry.scope === 'project')
   const load = createRequire(path.join(spec.runtime, 'package.json'))
   const { LlmAdapter } = load('@deepseek-ai/dsh-llm')
@@ -106,6 +122,56 @@ exports.apply = (ctx, config) => {
       }
       const user = req.messages.findLast(m => m.role === 'user' && m.source?.kind === 'user')
       const message = user?.content.map(b => b.text).join('')
+      if (message && message === spec.copiedTargetQuestion) {
+        const prior = req.messages.filter(m => m.role === 'tool' && !m.isError)
+          .map(m => JSON.parse(m.content[0].text)).find(r => r.citation_target)
+        if (!prior) throw Error('Missing previously issued target for the replay fixture')
+        const text = '这是[重复的文字](' + prior.citation_target + ')。'
+        yield {type:'block-start', blockType:'text', index:0}
+        yield {type:'block-end', index:0, block:{type:'text', text}}
+        yield {type:'finish', reason:{kind:'stop'}}
+        return
+      }
+      if (message && [spec.birthdayQuestion, spec.birthdaySourceQuestion, spec.birthdayHistoryQuestion, spec.birthdayOmittedQuestion].includes(message)) {
+        const results = req.messages.filter(m => m.role === 'tool' && !m.isError)
+          .map(m => JSON.parse(m.content.filter(b => b.type === 'text').map(b => b.text).join('')))
+        const fact = results.flatMap(r => r.rules ?? []).find(r => r.topic === '生日')
+        const turnResults = req.messages.slice(req.messages.lastIndexOf(user) + 1).filter(m => m.role === 'tool' && !m.isError)
+        const origin = turnResults.map(m => JSON.parse(m.content[0].text)).find(r => fact && r.id === fact.id && r.evidence)
+        const wantsSource = message !== spec.birthdayQuestion
+        if (!fact || (wantsSource && !origin)) {
+          const name = fact ? 'project_memory_source' : 'project_memory_search'
+          const args = fact ? {id:fact.id, rev:fact.rev,
+            ...(message !== spec.birthdayHistoryQuestion && {intent:'user_requested_provenance'})}
+            : {query:'生日', subject:'self', topic:'生日', scope:'global'}
+          yield {type:'block-start', blockType:'tool-call', index:0}
+          const id = fact && message === spec.birthdayHistoryQuestion ? 'ui-pre-inline-source' : randomUUID()
+          yield {type:'block-end', index:0, block:{type:'tool-call', id, name, arguments:JSON.stringify(args)}}
+          yield {type:'finish', reason:{kind:'tool-calls'}}
+          return
+        }
+        if (fact.action !== spec.birthday || (wantsSource && origin.quote !== spec.birthday) ||
+            (message === spec.birthdaySourceQuestion && !Number.isFinite(origin.time)))
+          throw Error('The saved birthday or verified original time was not delivered')
+        let answer = '你的生日是 1987 年 4 月 12 日。'
+        if (message === spec.birthdayHistoryQuestion) {
+          if ('citation_target' in origin) throw Error('Expected a pre-inline native source result')
+          answer = '你当时说的是“' + origin.quote + '”。'
+        } else if (wantsSource) {
+          if (!/^about:blank#dsh-memory-source-[a-f0-9]{10}$/u.test(origin.citation_target))
+            throw Error('The model did not receive a verified citation target')
+          if (!origin.citation_template?.includes('](' + origin.citation_target + ')'))
+            throw Error('The citation template did not include the issued destination')
+          if (message === spec.birthdayOmittedQuestion) answer = '当时的记录里有你的出生日期。'
+          else answer = '你在' + new Intl.DateTimeFormat('zh-CN', {
+            dateStyle:'long', timeStyle:'short', timeZone:'Asia/Shanghai',
+          }).format(origin.time) + '（北京时间）的[' + spec.birthdayLinkText + '](' + origin.citation_target + ')里告诉过我。'
+        }
+        yield {type:'block-start', blockType:'text', index:0}
+        yield {type:'block-end', index:0, block:{type:'text', text:answer}}
+        yield {type:'finish', reason:{kind:'stop'}}
+        return
+      }
       if (spec.handoffRequest && message === spec.handoffRequest) {
         const count = req.messages.slice(req.messages.lastIndexOf(user) + 1).filter(m => m.role === 'tool').length
         const command = ['echo handoff-second-check', 'pwd'][count]
@@ -151,6 +217,8 @@ exports.apply = (ctx, config) => {
         [spec.onceOnly, { scope: 'global', kind: 'preference', topic: '报告署名', subject: '本人', action: '署名青禾' }],
         [spec.preferenceMessage, { scope: 'global', kind: 'preference', topic: '书写语言', subject: '本人', action: '使用简体中文', usage: 'proactive' }],
         [spec.birthday, { scope: 'global', kind: 'fact', topic: '生日', subject: '本人', sensitive: true, usage: 'on_demand' }],
+        [spec.birthdayDocument, {scope:'global', kind:'fact', topic:'生日', subject:'本人', sensitive:true,
+          usage:'on_demand', user_quote:spec.birthday, action:spec.birthday}],
         [spec.docsRule, { scope: 'project', kind: 'rule', topic: '发布记录', when: '提交前', usage: 'proactive' }],
         [spec.projectCode, { scope: 'project', kind: 'fact', topic: '归档代号', usage: 'on_demand' }],
         ['以后提交前先更新变更日志', { scope: 'project', kind: 'rule', topic: '变更日志', usage: 'proactive' }],

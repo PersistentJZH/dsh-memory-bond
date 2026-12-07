@@ -173,8 +173,19 @@ export function backupDispatcher(host: Host, api: Api, notify: (target: Target) 
         for (const t of targets) authorize(t, signal, true)
         // Older clients can send includeQuotes. Source wording stays local for all new packages.
         const plans = targets.map(t => store.portable.prepareExport(t.projectKey, false, t.root))
-        const projects = plans.map(({ root, data }) => ({ projectId: data.projectId,
-          name: root ? basename(root) : 'Personal', remote: root ? repoRemoteKey(root) : undefined, data }))
+        const projects = plans.map(({ root, data }) => {
+          // V1 readers accept extra project metadata but have a strict allowlist for individual items.
+          const generalAcrossTasks: string[] = []
+          const records = data.records.map(record => {
+            if (!record.item.generalAcrossTasks) return record
+            generalAcrossTasks.push(record.id)
+            const { generalAcrossTasks: _general, ...item } = record.item
+            return { ...record, item }
+          })
+          return { projectId: data.projectId, name: root ? basename(root) : 'Personal',
+            remote: root ? repoRemoteKey(root) : undefined, data: { ...data, records },
+            ...(generalAcrossTasks.length && { generalAcrossTasks }) }
+        })
         const file = await encryptPortablePackage({ version: 1, createdAt: Date.now(), projects }, args.password)
         for (const t of targets) authorize(t, signal, true)
         store.portable.commitExports(plans)
@@ -198,6 +209,17 @@ export function backupDispatcher(host: Host, api: Api, notify: (target: Target) 
         const projects = pkg.projects.map(p => {
           validatePortableProject(p.data)
           if (p.data.projectId !== p.projectId) throw new StoreError('invalid_backup_file')
+          if (p.generalAcrossTasks !== undefined) {
+            if (!Array.isArray(p.generalAcrossTasks) || p.generalAcrossTasks.length > p.data.records.length)
+              throw new StoreError('invalid_backup_file')
+            const ids = new Set(p.generalAcrossTasks)
+            if (ids.size !== p.generalAcrossTasks.length) throw new StoreError('invalid_backup_file')
+            for (const record of p.data.records) {
+              if (ids.delete(record.id)) record.item.generalAcrossTasks = true
+            }
+            if (ids.size) throw new StoreError('invalid_backup_file')
+            validatePortableProject(p.data)
+          }
           data.set(p.projectId, p.data)
           const bound = store.portable.boundDomain(p.projectId)
           const hasCheckout = bound && (locals.some(t => t.domain === bound) || priorCheckoutStillExists(p.projectId, bound))
