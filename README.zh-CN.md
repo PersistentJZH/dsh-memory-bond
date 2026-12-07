@@ -110,6 +110,9 @@ DeepSeek Harness 鼓励「一切皆插件」：工具、界面和后台服务都
 
 ## 常用命令
 
+<details>
+<summary>展开完整命令参考</summary>
+
 在可写的项目对话中输入以下命令。`<…>` 表示需要替换的参数，`[…]` 表示可选参数；记忆的 `ID@版本` 可通过 `status` 查看。
 
 | 命令 | 用途 |
@@ -182,6 +185,8 @@ DeepSeek Harness 鼓励「一切皆插件」：工具、界面和后台服务都
 | `/project-memory restore [personal] <备份ID>` | 从对应作用域的本机快照恢复符合条件的记忆，并报告恢复与跳过数量。 |
 | `/project-memory clear-quote <ID@版本>` | 清除该记忆各版本的留存引文及受管备份中的对应引文，保留记忆正文。 |
 | `/project-memory clear <ID@版本>` | 清除该记忆各版本的正文与留存来源，并清理受管备份中的对应内容。 |
+
+</details>
 
 </details>
 

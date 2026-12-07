@@ -108,6 +108,9 @@ More plugins and more memories therefore do not make every request more expensiv
 
 ## Common commands
 
+<details>
+<summary>Show the full command reference</summary>
+
 Enter these commands in a writable project chat. `<…>` marks a value to supply, and `[…]` marks an optional argument. Use `status` to find memory IDs and revisions (`ID@rev`).
 
 | Command | What it does |
@@ -180,6 +183,8 @@ After importing files, choose **Remember** or **Ignore** for each suggestion in 
 | `/project-memory restore [personal] <backup-ID>` | Restores eligible memories from a local snapshot in the corresponding scope and reports restored and skipped counts. |
 | `/project-memory clear-quote <ID@rev>` | Removes retained quotes across the entry's revisions and managed backups, while keeping its content. |
 | `/project-memory clear <ID@rev>` | Erases the entry's content and retained sources across revisions and managed backups. |
+
+</details>
 
 </details>
 
