@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "DSH Memory Bond",
-    "description": "DeepSeek Harness 的本地优先记忆插件。新会话可自动召回个人偏好与项目约定，也可载入交接卡继续未完成的任务。",
+    "title": "记忆",
+    "description": "DSH Memory Bond 是一款本地优先的记忆插件，能在新会话中自动带入你的偏好和项目约定，也能通过交接卡继续上次的任务。",
     "detail": "locale/detail.zh.md"
   },
   "ui": {
