@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "DSH Memory Bond",
-    "description": "Local-first memory for DeepSeek Harness. Bring preferences and project agreements into new chats automatically and resume unfinished work with handoff cards.",
+    "title": "Memory",
+    "description": "DSH Memory Bond is a local-first memory plugin that automatically brings your preferences and project agreements into new chats. Use handoff cards to pick up where you left off.",
     "detail": "locale/detail.en.md"
   },
   "ui": {
