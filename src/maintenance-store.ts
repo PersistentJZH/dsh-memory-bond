@@ -13,12 +13,11 @@ import { nextSnapshotCron, normalizeSnapshotCron } from './snapshot-cron.ts'
 export const sourceDetailPaths = "'$.toolResult','$.fileImport','$.formSelection','$.scopeClarification','$.assistantContextSeq'"
 
 // Source coordinates outlive a withdrawn revision, including restores from older snapshots.
-const oneTimeSchema = `CREATE TABLE IF NOT EXISTS one_time_spans(
+export const oneTimeSchema = `CREATE TABLE IF NOT EXISTS one_time_spans(
   event_key TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
   PRIMARY KEY(event_key,start,end)) WITHOUT ROWID;`
 
 export const maintenanceSchema = `
-${oneTimeSchema}
 CREATE TABLE IF NOT EXISTS history_jobs (
   domain TEXT NOT NULL, stream TEXT NOT NULL, session TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
   source TEXT NOT NULL, proof TEXT NOT NULL, state TEXT NOT NULL, token TEXT, deadline INTEGER, epoch INTEGER,

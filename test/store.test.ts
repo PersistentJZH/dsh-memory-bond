@@ -49,6 +49,26 @@ test('paused memory preserves pending decisions, allows rejection and edits, and
   assert.equal(other.list(domain).length, 1)
 })
 
+test('opening an existing v4 profile enables one-time feedback for its saved memories', t => {
+  const profile = tempDirectory('dsh-memory-upgrade-')
+  const observed = { ...source, origin: 'user' as const }
+  const item = { ...rc, evidence: { seq: source.seq, start: 0, end: rc.user_quote.length } }
+  const original = new MemoryStore(profile)
+  const [ref] = original.saveAutomatic(domain, session, observed, [item]).entries
+  original.close()
+
+  const previous = new DatabaseSync(join(profile, 'memory-bond', 'memory.sqlite'))
+  assert.equal(previous.prepare('PRAGMA user_version').get()?.user_version, 4)
+  previous.exec('DROP TABLE one_time_spans')
+  previous.close()
+
+  const upgraded = new MemoryStore(profile)
+  t.after(() => upgraded.close())
+  assert.equal(upgraded.read(domain, ref.id)?.action, item.action)
+  assert.equal(upgraded.undoAutomatic(domain, session, ref, observed.storeId).status, 'revoked')
+  assert.equal(upgraded.saveAutomatic(domain, session, observed, [item]).state, 'stale')
+})
+
 test('one-time feedback blocks overlapping evidence across reviews and scopes, leaving other clauses and later choices eligible', t => {
   const { store, profile } = setup(t)
   const observed = { ...source, origin: 'user' as const }

@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { indexRevision, promptRole, SearchIndex } from './search-index.ts'
 import { hintWordForms, usesAutomaticApplicability } from './index-policy.ts'
 import { EpisodeHistory, episodeBodyDays, episodeSchema } from './maintenance-episodes.ts'
-import { MaintenanceState, maintenanceSchema, sourceDetailPaths } from './maintenance-store.ts'
+import { MaintenanceState, maintenanceSchema, oneTimeSchema, sourceDetailPaths } from './maintenance-store.ts'
 import { PortableStore, portableSchema } from './portable-store.ts'
 import { ReviewLedger } from './turn-review-store.ts'
 import { validGeneralApplicability } from './retention.ts'
@@ -456,6 +456,7 @@ export class MemoryStore {
           CREATE INDEX IF NOT EXISTS audit_request ON audit(
           domain,session,json_extract(meta,'$.store'),json_extract(meta,'$.turn'),json_extract(meta,'$.step')
         ) WHERE ${requestEvents}`)
+        this.db.exec(oneTimeSchema)
         this.db.exec(portableSchema)
         this.db.exec(handoffSchema)
         this.db.exec(knowledgeHookIndexes)
