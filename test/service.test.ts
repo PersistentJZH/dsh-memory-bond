@@ -9,6 +9,7 @@ import { projectAgreement } from '../src/scope-narrowing.ts'
 import { manualItem, resolveDomain } from '../src/policy.ts'
 import { reviewRepositoryGuidance } from '../src/guidance.ts'
 import { semanticSlot } from '../src/personal.ts'
+import { reviewedGeneral } from '../src/retention.ts'
 import { sources } from '../src/sources.ts'
 import { toolErrorStatus } from '../src/index.ts'
 import { MemoryStore, StoreError, type DraftItem } from '../src/store.ts'
@@ -532,6 +533,61 @@ function conversation(memory: ProjectMemory, session: Session, events: HostEvent
     return e
   }
 }
+test('settings limits a selected global agreement to its bound project, preserving evidence and usage', async t => {
+  const { memory, session, events, agent, d, cwd, b } = fixture(t)
+  const quote = 'For release notes, keep titles short.'
+  await conversation(memory, session, events)(quote)
+  const [ref] = memory.propose(agent, { items: [{ kind: 'preference', scope: 'global', topic: 'Release titles',
+    action: quote, user_quote: quote, usage: 'on_demand' }] }).entries
+  const original = memory.store.read(memory.personal.id, ref.id)!
+  const args = { ...ref, scope: 'profile' as const, projectKey: d.id }
+  await assert.rejects(memory.manage(agent, 'limit-to-project', { ...args, rev: ref.rev + 1 }), { code: 'conflict' })
+  cwd.value = b
+  await assert.rejects(memory.manage(agent, 'limit-to-project', args), { code: 'invalid_scope' })
+  assert.ok(memory.store.read(memory.personal.id, ref.id))
+  cwd.value = d.cwd
+  const result = await memory.manage(agent, 'limit-to-project', args)
+  assert.ok('entries' in result)
+  const saved = memory.store.read(d.id, result.entries[0].id)!
+  assert.deepEqual([saved.action, saved.user_quote, saved.evidence, saved.source, saved.kind, saved.usage, saved.when, saved.exceptions],
+    [original.action, original.user_quote, original.evidence, original.source, original.kind, original.usage, original.when, original.exceptions])
+  assert.equal(saved.slot, semanticSlot('project', original.semanticTopic!, original.subject, original))
+  assert.equal(memory.store.read(memory.personal.id, ref.id), undefined)
+  assert.deepEqual(await memory.manage(agent, 'limit-to-project', args), { status: 'duplicate', entries: [{ id: saved.id, rev: saved.rev }] })
+  assert.deepEqual((await memory.search(agent, 'Release titles', 'keyword')).map(row => row.id), [saved.id])
+  cwd.value = b
+  assert.deepEqual(await memory.search(agent, 'Release titles', 'keyword'), [])
+  await assert.rejects(memory.manage(agent, 'limit-to-project', args))
+})
+
+test('settings scope edits reuse identical local agreements, reject conflicts and exclude facts', async t => {
+  const { memory, agent, d, source } = fixture(t)
+  const quote = 'Use short release titles.'
+  const fields = { ...ruleFields('', quote), semanticTopic: 'Release titles', kind: 'rule' as const,
+    usage: 'on_demand' as const }
+  const local = manualItem(d, ruleFields('', quote))
+  const insert = (owner: string, action: string, n: number, kind: 'rule' | 'fact' = 'rule') =>
+    memory.store.commitManual(owner, agent.id, { ...source, seq: n }, { ...fields,
+      ...(owner === d.id ? { guidance: local.guidance, hard: local.hard } : {}),
+      action, kind, slot: semanticSlot(owner === d.id ? 'project' : 'global', fields.semanticTopic) }).entries[0]
+  const move = (ref: { id: string; rev: number }) =>
+    memory.manage(agent, 'limit-to-project', { ...ref, scope: 'profile', projectKey: d.id })
+  const global = insert(memory.personal.id, quote, 1)
+  const conflicting = insert(d.id, 'Write long release titles.', 2)
+  await assert.rejects(move(global), { code: 'scope_move_conflict' })
+  assert.ok(memory.store.read(memory.personal.id, global.id))
+  assert.ok(memory.store.read(d.id, conflicting.id))
+  memory.store.revoke(d.id, conflicting.id, conflicting.rev)
+  const existing = insert(d.id, quote, 3)
+  const result = await move(global)
+  assert.deepEqual(result, { status: 'saved', entries: [existing] })
+  assert.deepEqual(memory.store.list(d.id).map(row => row.id), [existing.id])
+  assert.equal(memory.store.read(memory.personal.id, global.id), undefined)
+  const personalFact = insert(memory.personal.id, 'alex', 4, 'fact')
+  await assert.rejects(move(personalFact), { code: 'invalid_scope' })
+  assert.ok(memory.store.read(memory.personal.id, personalFact.id))
+})
+
 test('scope correction rechecks both user turns, project guidance and the evidence returned by source', async t => {
   const { memory, session, events, agent, d, a, b, cwd } = fixture(t)
   const say = conversation(memory, session, events)
@@ -705,7 +761,7 @@ test('viewing an automatically saved project fact verifies its form answer in th
   await say(correction)
   const changed = memory.propose(agent, { items: [{ ...item, replaces: saved, user_quote: correction, action: correction }] })
   assert.equal(changed.status, 'saved')
-  const undo = await memory.manage(agent, 'undo', changed.entries[0])
+  const undo = await memory.manage(agent, 'undo', { ...changed.entries[0], reason: 'one_time' })
   assert.ok('status' in undo && undo.status === 'restored')
   const restored = memory.store.read(d.id, saved.id)!
   assert.equal(restored.rev, saved.rev + 2)
@@ -737,6 +793,57 @@ test('manager revisions save valid project commands and keep missing targets pen
   assert.equal(pending.items[0].action, 'make missing')
   assert.deepEqual(pending.items[0].replace, current)
   assert.equal((await memory.read(agent, current.id, current.rev)).action, 'make beta')
+})
+
+test('one-time undo restores topical and general delivery without treating the original as a fresh user quote', async t => {
+  const { memory, agent, session, events, d } = fixture(t)
+  const say = conversation(memory, session, events)
+  const drafts = [
+    { topic:'press briefing', action:'Lead with a customer example' },
+    { topic:'formatting', action:'Prefer plain text', [reviewedGeneral]:true },
+    { topic:'editorial', action:'Use the long title' },
+  ]
+  const originals = []
+  for (const draft of drafts) {
+    const quote = 'For this project: ' + draft.action
+    await say(quote)
+    const [initial] = memory.propose(agent, {items:[{ ...draft, scope:'project', kind:'rule',
+      usage:'proactive', user_quote:quote }]}).entries
+    assert.ok(initial)
+    if (draft.topic === 'editorial')
+      await memory.manage(agent, 'revise', {...initial, action:'Use the short title'})
+    originals.push(memory.store.read(d.id, initial.id)!)
+  }
+  const [topical, general, manual] = originals
+  async function checkDelivery() {
+    for (const [task, expected] of [
+      ['Investigate a SQLite lock', [general.id, manual.id]],
+      ['Write a press briefing', [topical.id, general.id, manual.id]],
+    ] as const) {
+      const message = await say(task)
+      memory.captureTask(agent, message.data, Number(latestTurn(session)))
+      assert.deepEqual(memory.index(agent, d, true).included.map(row => row.id).sort(), [...expected].sort())
+    }
+  }
+  await checkDelivery()
+  for (const original of originals) {
+    const action = 'Try a temporary alternative for ' + original.semanticTopic
+    await say(action)
+    const [updated] = memory.propose(agent, { items:[{scope:'project', kind:'rule', usage:'proactive',
+      topic:original.semanticTopic, user_quote:action, action, replaces:{ id:original.id, rev:original.rev }}]}).entries
+    assert.ok(updated && updated.rev === original.rev + 1)
+    const undo = await memory.manage(agent, 'undo', {...updated, reason:'one_time'})
+    assert.ok('status' in undo && undo.status === 'restored')
+    const restored = memory.store.read(d.id, original.id)!
+    assert.equal(restored.generalAcrossTasks, original.generalAcrossTasks)
+    assert.equal(restored.action, original.action)
+    assert.equal(restored.channel, 'owner_card')
+    assert.equal(restored.source.origin, 'manual')
+    assert.equal(restored.quoteType, 'receipt')
+    assert.equal(restored.user_quote, '')
+    assert.equal(restored.evidence, undefined)
+  }
+  await checkDelivery()
 })
 
 test('undo from another directory restores the original file and guidance without reviving erased evidence', async t => {

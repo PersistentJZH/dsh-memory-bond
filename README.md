@@ -72,7 +72,7 @@ Keep the checkout and its `node_modules` directory in place. Restart DeepSeek Ha
 Memory Bond extends what DeepSeek Harness can do through a plugin without hiding the logic where you cannot see it — visible memory, bounded context.
 
 - **Auditable and debuggable.** Every memory has an ID, a revision and a source you can trace back to your original words; what each request received, a hint or the full text, whether it was cited or executed, is recorded in **Memory receipts for this turn**.
-- **Automatic capture and recall.** Bond picks up lasting preferences and project agreements from conversation and brings them into new chats. A memory can span the whole profile or apply to a single project.
+- **Automatic capture and recall.** Bond picks up lasting preferences and project agreements from conversation and brings them into new chats. Select **Only this time** in the turn receipt to undo a one-off save. In **Settings → Memory**, open a global preference or rule’s menu and select **Use only in this project** to narrow its scope.
 - **Rules that fit the checkout.** Bond checks the worktree, branch, Make or Just targets and repository instructions before recall; revisions whose evidence no longer holds are flagged for review.
 - **Handoffs for unfinished tasks.** Capture progress, evidence and next steps in an editable card and continue in a new chat in the same project without re-explaining.
 - **Jump from an answer to the original chat.** Ask “When did I say that?” and follow the link to your original words; revise or withdraw a memory by revision.
@@ -220,7 +220,7 @@ The script took the first result whenever it searched. Under that policy, adding
 
 **What stays on my machine?** Memories, retained quotes and revision history live in your Harness profile. The SQLite database (`memory-bond/memory.sqlite`) and its managed backups are unencrypted. Search runs locally. Memories and quotes included in a model request go to your configured provider. [Storage and data flow](./SECURITY.md)
 
-**Does Bond make extra model calls?** Yes. Reviewing a save can send your message, the proposal, related entries and applicable repository instructions to the provider. Even when you do not ask to save anything, the default end-of-turn review can send eligible excerpts and related non-sensitive memories. Set `turnReviewBudget` to `0` to disable that review. Cross-session duplicate review is off by default. [Model requests](./SECURITY.md#model-requests)
+**Does Bond make extra model calls?** Yes. Reviewing a save can send your message, the proposal, related entries and applicable repository instructions to the provider. Even when you do not ask to save anything, the default end-of-turn review can send eligible excerpts and related non-sensitive memories. Either review may include the immediately preceding assistant message from the same chat to interpret a short reply. Bond keeps the user’s reply as the source quote. Set `turnReviewBudget` to `0` to disable end-of-turn review. Cross-session duplicate review is off by default. [Model requests](./SECURITY.md#model-requests)
 
 **What if it remembers something incorrectly?** Open **Settings → Memory**, inspect the source, then correct or withdraw the entry. A correction creates a new revision. Withdrawing the entry stops future recall. You can also pause saving and recall in Settings.
 

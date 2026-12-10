@@ -879,11 +879,13 @@ test('a generic release lookup shows competing conditions and only a chosen revi
   const selected = choices.find(row => row.when === 'Production builds')!
   const full = await call('project_memory_read', { id: selected.id, rev: selected.rev }, 'read-production')
   assert.equal(full.action, productionAction)
+  assert.equal(full.statement, 'For Production builds, ' + productionAction + ' (exception: Skip retired environments)')
   assert.equal(full.when, selected.when)
   assert.deepEqual(store.usageSignals(project).filter(row => row.opened).map(row => row.id), [production.id])
   const exact = await search({ query: staging.id + '@' + staging.rev }, 'exact-staging')
   assert.equal(exact.match, 'exact_id')
   assert.equal(exact.rules[0].action, stagingAction)
+  assert.equal(exact.rules[0].statement, 'For Staging builds, ' + stagingAction + ' (exception: Skip retired environments)')
 })
 
 test('search returns new evidence in full and compacts only current-turn rows visible to the model', async t => {

@@ -1,10 +1,11 @@
+import { isDeepStrictEqual } from 'node:util'
 import { skipsAutomaticMemory } from './automatic.ts'
 import { digest, type AccessDomain } from './domain.ts'
 import { ForegroundAttempts, foregroundTurnKey } from './foreground-attempts.ts'
 import { guidanceComparisonPrompt, reviewRepositoryGuidance } from './guidance.ts'
 import { messageText, type Agent } from './host.ts'
 import { normalizeLabel, reviewedSubject, semanticSlot, validLabel, type MemorySlot } from './personal.ts'
-import { reviewText, type ReviewSdk } from './model-review.ts'
+import { compareWithModel as compare, type ReviewSdk } from './model-review.ts'
 import { reviewedRetention } from './retention.ts'
 import { resolveSelectedDirective, type SelectionEvidence } from './question-answers.ts'
 import { prompts, proposalReviewPrompt } from './prompt-copy.ts'
@@ -18,7 +19,6 @@ import { StoreError, type Ref, type Rule } from './store.ts'
 type Committed = { status: 'saved' | 'duplicate' } & Ref
 type Outcome = { status: 'skipped'; reason: string; retryScope?: SemanticCandidate['scope'] } |
   (Committed & { stored: ReturnType<typeof storedFields> | null })
-type Route = { provider: string; model: string }
 const skipped = (reason: string): Outcome => ({ status: 'skipped', reason })
 const failures = new Set(['insufficient_evidence', 'one_time_request', 'ambiguous_topic', 'subject_mismatch',
   'topic_mismatch', 'kind_mismatch', 'context_mismatch', 'invalid_scope', 'opted_out'])
@@ -76,17 +76,18 @@ function withTargetLabels(value: unknown, memory: ProjectMemory, domain: AccessD
   return { ...row, kind: row.kind ?? current.kind, topic: row.topic ?? current.semanticTopic }
 }
 
-type BoundSource = Pick<UserBlock, 'seq' | 'block' | 'text' | 'question' | 'formSelections'> & { source: string }
+type BoundSource = Pick<UserBlock, 'seq' | 'block' | 'text' | 'question' | 'assistantContext' | 'formSelections'> & { source: string }
 function sourceIsCurrent(original: BoundSource | undefined, state: ProposalSources) {
   return !!original && !state.reason && state.events.some(event => event.seq === original.seq &&
     event.block === original.block && event.text === original.text && event.question === original.question &&
-    JSON.stringify(event.formSelections) === JSON.stringify(original.formSelections) && utterance(event, state) === original.source)
+    isDeepStrictEqual(event.assistantContext, original.assistantContext) && JSON.stringify(event.formSelections) === JSON.stringify(original.formSelections) && utterance(event, state) === original.source)
 }
 
 interface Comparison {
   index: number
   source: string
   question?: string
+  assistantContext?: UserBlock['assistantContext']
   proposal: SemanticCandidate
   evidenceTokens?: [number, string][]
   submittedOptions?: NonNullable<UserBlock['formSelections']>
@@ -107,33 +108,6 @@ function remember<T>(entries: Map<string, T>, key: string, value: T) {
   entries.set(key, value)
 }
 
-// Keep an adapter that ignores abort from holding a foreground tool or committing a late reply.
-async function compare(memory: ProjectMemory, sdk: ReviewSdk | undefined, route: Route | undefined,
-  kind: string, system: string, input: unknown, caller: AbortSignal, maxTokens: number, authorized: () => void,
-  onRequest?: () => void) {
-  const signal = AbortSignal.any([caller, AbortSignal.timeout(30_000)])
-  const llm = memory.ctx.get('llm')
-  if (!sdk || !route || !llm?.stream) throw new StoreError('model_review_unavailable')
-  signal.throwIfAborted()
-  let stop!: () => void
-  const cancelled = new Promise<never>((_, reject) => {
-    stop = () => reject(new StoreError('model_review_unavailable'))
-    signal.addEventListener('abort', stop, { once: true })
-  })
-  const run = async () => {
-    const prepared = await llm.prepareCall?.({ ...route, maxTokens }, signal,
-      (controls: object, info: { reasoning?: { efforts: { id: string }[] } }) =>
-        info.reasoning?.efforts.some(e => e.id === 'off') ? { ...controls, reasoningEffort: 'off' } : controls)
-    signal.throwIfAborted()
-    authorized()
-    onRequest?.()
-    return reviewText(prepared ?? llm, sdk, { ...route, maxTokens, ...prepared?.config, system, signal,
-      messages: [sdk.createUserMessage({ source: { kind }, content: [{ type: 'text', text: JSON.stringify(input) }] })] })
-  }
-  try { return await Promise.race([run(), cancelled]) }
-  finally { signal.removeEventListener('abort', stop) }
-}
-
 export async function prepareProjectGuidance(memory: ProjectMemory, root: Agent, items: SemanticCandidate[],
   sdk: ReviewSdk | undefined, sourceTurn: string, signal: AbortSignal, generation: number, authorize?: () => void, onRequest?: () => void) {
   const scope = memory.rootDomain(root, true)
@@ -149,7 +123,7 @@ export async function prepareProjectGuidance(memory: ProjectMemory, root: Agent,
   const original = memory.proposalSources(root, root, scope, sourceTurn, generation)
   function sourceSnapshot(state: typeof original) {
     return projectItems.map(item => state.events.filter(e => e.text.includes(item.user_quote)).map(e =>
-      [e.seq, e.block, e.question, e.text, e.formSelections, messageText(state.records.get(e.seq)?.data)]))
+      [e.seq, e.block, e.question, e.text, e.assistantContext, e.formSelections, messageText(state.records.get(e.seq)?.data)]))
   }
   const initial = sourceSnapshot(original)
   if (original.reason || initial.some(e => e.length !== 1)) return
@@ -231,7 +205,7 @@ function interpret(proposal: Comparison, response: Record<string, unknown>): Dec
     return { reason: 'insufficient_evidence' }
   const selected = resolveSelectedDirective(action, response.selectedOption, proposal.submittedOptions, kind !== 'fact')
   if (!selected || (same && selected.action !== target!.action)) return { reason: 'insufficient_evidence' }
-  const lasting = reviewedRetention(response.retention, { ...row, kind, usage }, proposal.source)
+  const lasting = reviewedRetention(response.retention, { ...row, kind, usage }, proposal.source, proposal.assistantContext)
   if (!lasting) return { reason: 'insufficient_evidence' }
   const { action: selectedDirective, selection } = selected
   if (!target) return { selection, row: { ...row, ...lasting, kind, topic, action: selectedDirective, subject: identity.subject,
@@ -432,7 +406,7 @@ export async function reviewProposals(memory: ProjectMemory, agent: Agent, input
       const start = (event.offset ?? 0) + event.text.indexOf(row.user_quote)
       exclusions.set(index, {domain:owner.id, seq:event.seq, start, end:start + row.user_quote.length})
       originals.set(index, { ...event, source })
-      const operation = digest(JSON.stringify([store, generation, owner.id, route, event.seq, event.block, event.question, event.formSelections, source, row]))
+      const operation = digest(JSON.stringify([store, generation, owner.id, route, event.seq, event.block, event.question, event.assistantContext, event.formSelections, source, row]))
       operations.set(index, operation)
       const replay = cache.committed.get(operation)
       if (replay) {
@@ -478,7 +452,7 @@ export async function reviewProposals(memory: ProjectMemory, agent: Agent, input
         })
       }
       const submittedOptions = event.formSelections
-      const comparison = { index, source, question: event.question, proposal: row,
+      const comparison = { index, source, question: event.question, assistantContext:event.assistantContext, proposal: row,
         ...(row.kind === 'fact' && { evidenceTokens: evidenceTokens(row.user_quote) }),
         ...(submittedOptions && { submittedOptions }),
         candidates: heads.filter(r => !skipsAutomaticMemory([r.subject, r.semanticTopic].join(' '))).map(projection) }
@@ -532,14 +506,14 @@ export async function reviewProposals(memory: ProjectMemory, agent: Agent, input
           if (reason) throw new StoreError(reason)
         }
       }
-      const claims = items.map(({proposal, submittedOptions, ...item}) => {
+      const claims = items.map(({proposal, submittedOptions, assistantContext, ...item}) => {
         const { action, keywords, ...fields } = proposal
         // Only offer a suggested value when the source actually contains it. A paraphrase
         // or composite from the first model can otherwise anchor the second model's answer.
-        return { ...item, ...(submittedOptions && {submittedOptions: submittedOptions.map(({question, label}) => ({question, label}))}),
+        return { ...item, ...(assistantContext && {assistantContext: assistantContext.text}), ...(submittedOptions && {submittedOptions: submittedOptions.map(({question, label}) => ({question, label}))}),
           proposal: { ...fields, ...(proposal.user_quote.includes(action) && { action }) } }
       })
-      const system = proposalReviewPrompt(items.some(item => item.candidates.length > 0), items.some(item => item.submittedOptions?.length))
+      const system = proposalReviewPrompt(items.some(item => item.candidates.length > 0), items.some(item => item.submittedOptions?.length), items.some(item => item.assistantContext))
       const text = await compare(memory, sdk, route, 'project-memory-interpret', system,
         { items: claims }, signal, 2048, authorized, () => reviewRequests.interpretation++)
       live()

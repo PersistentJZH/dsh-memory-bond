@@ -229,10 +229,11 @@ exports.apply = (ctx, config) => {
         if (message === spec.nameMessage && propose) {
           const system = JSON.stringify([req.system, ...req.messages.filter(m => m.role === 'system')])
           writeFileSync(spec.guidanceEvidence, JSON.stringify({
-            quietReadsAndWrites: system.includes('避免在正文复述存储、搜索过程或工具名'),
-            askAboutUnknownIdentity: system.includes('个人事实查不到时直接向用户确认') && system.includes('避免用系统账号或 Git 作者信息推断身份'),
-            answerDirectly: system.includes('日常答复专注用户的问题'),
-            perItemSaveStatus: propose.description.includes('stored') && /saved (?:or|或) duplicate/u.test(propose.description),
+            quietReadsAndWrites: /日常读写由界面回执说明|UI handles routine receipts/u.test(system),
+            askAboutUnknownIdentity: /个人细节未知或适用条件不明时询问用户|clarify unknown personal details/u.test(system) &&
+              /勿从系统或 Git 账号推断身份|Never infer identity from OS or Git accounts/u.test(system),
+            answerDirectly: /普通回忆直接回答|Answer ordinary recall directly/u.test(system),
+            perItemSaveStatus: /confirmedIndices.{1,60}stored/u.test(system),
           }))
         }
         const args = { items: [{ user_quote: message, action: message, ...decision }] }

@@ -55,6 +55,7 @@ const spec = join(temp, 'spec.json')
 const release = join(temp, 'finish-turn')
 const area = join(temp, 'electron')
 const displayName = '云杉'
+const nameStatement = lang === 'zh' ? '你的称呼是云杉' : 'Your preferred name is 云杉'
 const nameMessage = '以后请称呼我为' + displayName
 const recallMessage = '我叫什么名字？'
 const preferenceMessage = '以后回复请使用简体中文。'
@@ -63,6 +64,7 @@ const projectCode = '本项目的归档代号是雪桦十二。'
 const reviseCode = '本项目的归档代号改为白鹭九号。'
 const reviseDocs = '发布之前检查周报。'
 const birthday = '我出生于1987年4月12日'
+const birthdayStatement = birthday
 const birthdayDocument = [
   ...Array.from({length:18}, (_,i) => '报名资料第' + (i+1) + '项暂时沿用初稿。'),
   birthday,
@@ -959,7 +961,7 @@ async function verifySourceNavigation(page, sessionId, title, quote, number, ima
   assert.notEqual(await chat.getAttribute('data-conversation-session'), sessionId)
   const dialog = await openSettings(page)
   await dialog.getByRole('navigation').getByRole('button', { name: /^(Memory|记忆)$/ }).click()
-  const row = dialog.locator('[data-memory-rule]').filter({ has: page.getByRole('button', {name: title, exact: true}) })
+  const row = dialog.locator('[data-memory-rule]').filter({ has: page.locator('.dpm-row-toggle .dpm-text').filter({hasText: title}) })
   await setRowOpen(row)
   const source = row.locator('.dpm-source')
   const openSource = await expectSourceLinkOnly(row)
@@ -1185,6 +1187,24 @@ async function verifyRecordPages(page, projectDomain) {
   await dialog.getByRole('button', { name: /^(Close|关闭)$/ }).click()
 }
 
+async function verifyProjectScopeEdit(page) {
+  await promptInNewSession(page, 'Review writing preferences for this project.', 'UI fixture completed.', 'Docs project')
+  const dialog = await openMemorySettings(page)
+  const pane = dialog.getByRole('region', { name: t('records'), exact: true })
+  await pane.getByRole('searchbox', { name: t('search') }).fill('简体中文')
+  const agreements = pane.locator('[data-memory-rule]').filter({ hasText: '简体中文' })
+  const global = agreements.filter({ has: page.locator('[data-memory-scope="profile"]') })
+  await chooseRowAction(global, 'scope.limitToProject')
+  const confirm = global.locator('.dpm-row-confirm')
+  const name = basename(secondRepo)
+  await confirm.getByText(t('scope.limitToNamedProject', { name }), { exact: true }).waitFor()
+  await confirm.getByRole('button', { name: t('scope.limitToProject'), exact: true }).click()
+  await dialog.getByText(t('notice.projectOnly'), { exact: true }).waitFor()
+  await agreements.getByText(t('scope.rowProject', { name }), { exact: true }).waitFor()
+  await global.waitFor({ state: 'detached' })
+  await closeSettings(dialog)
+}
+
 async function verifyManager(page) {
   // Simulate a preference pinned before opening Settings.
   const store = new MemoryStore(join(dshHome, 'profiles', mode))
@@ -1240,10 +1260,10 @@ async function verifyManager(page) {
   const search = pane.getByRole('searchbox', { name: t('search') })
   const globalRows = pane.getByRole('region', { name: t('scope.global'), exact: true })
   const projectRows = pane.getByRole('region', { name: t('scope.project'), exact: true })
-  const releaseRule = projectRows.getByText('列出包名与版本', { exact: true })
-  const docsOnly = projectRows.getByText(docsRule, { exact: true })
+  const releaseRule = projectRows.locator('.dpm-row-toggle .dpm-text').filter({ hasText: '列出包名与版本' })
+  const docsOnly = projectRows.locator('.dpm-row-toggle .dpm-text').filter({ hasText: docsRule })
   const rows = pane.locator('[data-memory-rule]')
-  const record = title => rows.filter({ has: page.getByRole('button', { name: title, exact: true }) })
+  const record = action => rows.filter({ has: page.locator('.dpm-row-toggle .dpm-text').filter({ hasText: action }) })
   async function expectScope(row, project) {
     const label = row.locator('[data-memory-scope]')
     await label.waitFor()
@@ -1265,6 +1285,7 @@ async function verifyManager(page) {
   assert.ok(await master.isChecked(), 'memory starts enabled')
   assert.equal(await pane.getByRole('combobox').count(), 1, 'All has one scope picker')
   const nameRow = globalRows.locator('[data-memory-rule]').filter({ hasText: displayName })
+  await record(displayName).getByRole('button', { name: nameStatement, exact: true }).waitFor()
   const recordsCard = pane.locator('.dpm-records-card')
   assert.equal(await recordsCard.locator('.dpm-records-toolbar').count(), 1)
   await assertMatchingFrames(manager)
@@ -1368,7 +1389,7 @@ async function verifyManager(page) {
   const enabledItems = actions.getByRole('menuitem', { disabled:false })
   await enabledItems.first().and(nameRow.locator(':focus')).waitFor()
   assert.deepEqual(await actions.getByRole('menuitem').allTextContents(),
-    ['edit', 'switchOnDemand', 'withdraw'].map(key => t(key)))
+    ['edit', 'switchOnDemand', 'scope.limitToProject', 'withdraw'].map(key => t(key)))
   assert.equal(await actions.getByRole('separator').count(), 1)
   assert.equal(await nameRow.evaluate(row => row.getBoundingClientRect().height), height, 'menu overlays the row')
   assert.ok(await actions.evaluate(menu => {
@@ -1381,6 +1402,11 @@ async function verifyManager(page) {
   await page.keyboard.press('Escape')
   await actions.waitFor({ state:'hidden' })
   assert.ok(await more.evaluate(node => document.activeElement === node))
+  await chooseRowAction(nameRow, 'scope.limitToProject')
+  const scopeConfirmation = nameRow.locator('.dpm-row-confirm')
+  await scopeConfirmation.getByRole('button', { name: t('scope.limitToProject') }).waitFor()
+  await scopeConfirmation.getByRole('button', { name: t('cancel') }).click()
+  await more.and(nameRow.locator(':focus')).waitFor()
   await more.press('ArrowDown')
   await actions.getByRole('menuitem', {name:t('edit'), exact:true}).and(nameRow.locator(':focus')).waitFor()
   await page.keyboard.press('Enter')
@@ -2157,7 +2183,7 @@ try {
       const project = settingsDemo.find(entry => entry.scope === 'project')
       await promptInNewSession(page, project.quote, project.savedReply)
       const saved = await openSavedEntry(page, project.topic)
-      await saved.getByText(project.action, { exact: true }).waitFor()
+      await saved.locator('.dpm-saved-content').filter({ hasText: project.action }).waitFor()
       const ref = (await saved.getAttribute('data-memory-saved-entry')) + '@1'
       await screenshotDemoTurn(page, 'memory-turn-saved')
       await promptInNewSession(page, project.recallPrompt, project.recallReply)
@@ -2177,10 +2203,10 @@ try {
       await manager.getByRole('switch', { name: t('settings.enable'), checked: true }).waitFor()
       await manager.getByRole('switch', { name: t('consolidation.title'), checked: false }).waitFor()
       for (const { action, scope } of settingsDemo) {
-        const row = manager.locator('[data-memory-rule]').filter({ has: page.getByRole('button', { name: action, exact: true }) })
+        const row = manager.locator('[data-memory-rule]').filter({ has: page.locator('.dpm-row-toggle .dpm-text').filter({ hasText: action }) })
         await row.locator('[data-memory-scope="' + (scope === 'global' ? 'profile' : 'project') + '"]').waitFor()
       }
-      const row = manager.locator('[data-memory-rule]').filter({ has: page.getByRole('button', { name: project.action, exact: true }) })
+      const row = manager.locator('[data-memory-rule]').filter({ has: page.locator('.dpm-row-toggle .dpm-text').filter({ hasText: project.action }) })
       await setRowOpen(row)
       await expectSourceLinkOnly(row)
       await page.mouse.move(0, 0)
@@ -2242,7 +2268,7 @@ try {
     await screenshot(disclosure, 'memory-turn-collapsed')
     await summary.press('Enter')
     await nameSaved.waitFor()
-    await saved.getByText(displayName, { exact: true }).waitFor()
+    await saved.getByText(nameStatement, { exact: true }).waitFor()
     assert.ok(savedReads.length > 0, 'expanding the receipt fetches the saved conclusion')
     page.off('request', trackSavedRead)
     assert.ok(await undo.isEnabled())
@@ -2259,10 +2285,10 @@ try {
     }), 'the expanded receipt lists delivered memories before the saved entries')
     await summary.press('Space')
     await nameSaved.waitFor({ state: 'hidden' })
-    await saved.getByText(displayName, { exact: true }).waitFor({ state: 'detached' })
+    await saved.getByText(nameStatement, { exact: true }).waitFor({ state: 'detached' })
     assert.ok(await summary.evaluate(node => document.activeElement === node))
     await summary.click()
-    await saved.getByText(displayName, { exact: true }).waitFor()
+    await saved.getByText(nameStatement, { exact: true }).waitFor()
     await disclosure.locator('[data-memory-ref]').first().waitFor()
     await screenshot(disclosure, 'memory-turn-saved')
     await summary.click()
@@ -2362,9 +2388,10 @@ try {
     const standing = '以后提交前先更新变更日志'
     await promptInNewSession(page, standing, 'UI fixture completed.')
     const line = await openSavedEntry(page, t('saved.remembered', { topic: '变更日志' }))
-    const undone = page.waitForResponse(res => res.url().endsWith('/api/project-memory-ui/manage'))
-    await line.locator('[data-memory-undo]').click()
-    await undone
+    const undone = page.waitForResponse(res => res.url().endsWith('/api/project-memory-ui/manage') &&
+      res.request().postDataJSON()?.payload?.op === 'undo')
+    await line.getByRole('button', { name: t('saved.undo', { action: t('saved.oneTime'), topic: '变更日志' }) }).click()
+    assert.equal((await undone).request().postDataJSON().payload.args.reason, 'one_time')
     await line.waitFor({ state: 'detached' })
     assert.equal(await page.locator('[data-memory-turn-receipts] > summary').first().innerText(), t('turnReceipts.title'),
       'withdrawing the only new memory removes the count')
@@ -2387,19 +2414,19 @@ try {
     await promptInNewSession(page, birthday, 'UI fixture completed.')
     const birthReceipt = page.locator('[data-memory-turn-receipts]').first()
     await birthReceipt.locator(':scope > summary').getByText(t('turnReceipts.added', { count: 1 }), { exact: true }).waitFor()
-    assert.equal(await birthReceipt.getByText(birthday, { exact: true }).count(), 0)
+    assert.ok(!(await birthReceipt.textContent()).includes(birthday))
     const birthNotice = await openSavedEntry(page, '生日')
-    await birthNotice.getByText(birthday, { exact: true }).waitFor()
+    await birthNotice.getByText(birthdayStatement, { exact: true }).waitFor()
     assert.equal(await page.locator('[data-memory-card], [data-memory-receipt]').count(), 0)
     const birthdaySettings = await openSettings(page)
     await birthdaySettings.getByRole('navigation').getByRole('button', { name: /^(Memory|记忆)$/ }).click()
     const birthdayRow = birthdaySettings.locator('[data-memory-rule]').filter({
-      has: page.getByRole('button', { name: birthday, exact: true }),
+      has: page.getByRole('button', { name: birthdayStatement, exact: true }),
     })
     const birthdayMeta = rowToggle(birthdayRow).locator('.dpm-scope-meta')
-    const expectedMeta = [t('scope.rowGlobal'), t('subject.self'), '生日'].join(' · ')
+    const expectedMeta = [t('scope.rowGlobal'), t('kind.fact')].join(' · ')
     await birthdayMeta.waitFor()
-    assert.equal(await rowToggle(birthdayRow).locator('.dpm-text').textContent(), birthday)
+    assert.equal(await rowToggle(birthdayRow).locator('.dpm-text').textContent(), birthdayStatement)
     assert.equal(await birthdayMeta.textContent(), expectedMeta)
     await chooseRowAction(birthdayRow, 'edit')
     assert.equal(await birthdayRow.getByLabel(t('content')).inputValue(), birthday)
@@ -2436,7 +2463,7 @@ try {
     await revisionSummary.getByText(t('turnReceipts.updated', { count: 1 }), { exact: true }).waitFor()
     assert.equal(await revisionSummary.getByText(t('turnReceipts.added', { count: 1 }), { exact: true }).count(), 0)
     await revisionSummary.click()
-    await revisionReceipt.locator('[data-memory-saved]').getByText(reviseCode, { exact: true }).waitFor()
+    await revisionReceipt.locator('[data-memory-saved] .dpm-saved-content').filter({ hasText: reviseCode }).waitFor()
     await submitPrompt(page, reviseDocs, 'UI fixture completed.')
     const { card: docsCard, dialog: docsDialog } = await openSuggestion(page, reviseDocs)
     await docsCard.getByRole('button', { name: t('edit'), exact: true }).click()
@@ -2490,6 +2517,7 @@ try {
     } finally { importedDb.close() }
     await verifyLongTitle(page, importedDomain)
     await verifyRecordPages(page, importedDomain)
+    await verifyProjectScopeEdit(page)
     console.log(JSON.stringify({ profile: mode, turnReceiptsVerified: true, fileReviewCard: true, consolidationVerified: true, automaticSaveInReceipt: true, undoFromTurn: true, uncertainNameSkipped: true, birthdayWithoutCard: true, bundle: packed.version, host: hostVersion, adapter: 'scripted local model', chatManager: false,
       settingsManager: true, crossScopePagination: true, expandedRowUsageHistory: true, inlineConfirmation: true, filteredResultCounts: true, switchOnlyActivation: true, nativeSectionSwitch: true, pluginLanguage: lang, ...(mode === 'web' ? { liveLanguageSwitch: true } : {}),
       localizedCard: true, localizedDetail: true, localizedComponent: true, combinedRecordsToolbar: true, compactRowMenu: true, factUsageFixed: true, icon: true, exclusiveScopes: true, distinctProjects: true, aggregateScopes: true, scopeLabels: true, aggregateProjectRouting: true, usageOverrideVerified: true,

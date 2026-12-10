@@ -1,4 +1,4 @@
-import { retentionInstructions } from './retention.ts'
+import { assistantContextInstructions, retentionInstructions } from './retention.ts'
 
 export type PromptLanguage = 'en' | 'zh'
 
@@ -11,9 +11,9 @@ export const submittedOptionInstructions =
   "The entries in submittedOptions are verified labels written by the form author and selected by the user. Read the user’s own words to decide whether a choice applies beyond this occasion. A description of their usual practice can establish a lasting preference. A selection alone cannot. Skip one-time or hypothetical uses. " +
   'For EVERY retained rule or preference with submittedOptions, include selectedOption in the output, even for an unrelated choice. When an option completes the user’s standing instruction or habit, return its zero-based index, e.g. "selectedOption":0. Copy the operative words from the user. The service adds the label. For an independent preference or rule return "selectedOption":null explicitly.'
 
-export function turnReviewPrompt(language: PromptLanguage, hasSubmittedOptions: boolean, hasTopics: boolean) {
+export function turnReviewPrompt(language: PromptLanguage, hasSubmittedOptions: boolean, hasTopics: boolean, hasAssistantContext = false) {
   const fields = prompts[language].review
-  return [fields, retentionInstructions,
+  return [fields, retentionInstructions, hasAssistantContext && assistantContextInstructions,
     'Return an empty items array only if the entire batch has no eligible claims. Read actionFormat on each excerpt. For a single standing rule or preference covering the entire excerpt, copy it to user_quote; whole_or_verbatim allows action:true, verbatim requires action as the exact operative words. For a fact, form choice or partial excerpt, always return the literal value or directive in action. Preserve scope, negation and qualifiers.',
     'Example: {"items":[{"turn":"1","owner":"speaker","kind":"preference","scope":"global","usage":"on_demand","topic":"reading light","user_quote":"I prefer warm light.","action":true,"retention":{"basis":"standing_preference","cue":"I prefer","applicability":"general"}}]}',
     hasTopics && 'existingTopics are current comparisons, never evidence of the new claim. Use replaces:{id,rev} and the canonical labels only for the same owner, kind, exact attribute and applicability. equivalentQualifiers:true means the complete conditions and exceptions are unchanged.',
@@ -29,8 +29,8 @@ For a new or changed rule or preference return directive:true if user_quote expr
 const existingComparison = `Compare each offered candidate. Replace an old value, or restate an equivalent value, only when owner, kind, exact attribute and applicability match. Copy its canonical topic and return target as the offered ID. An explicit target of the wrong kind/attribute must be skipped. An unrelated candidate never blocks create. A direct new assertion can update a fact without correction wording.
 For restate use the existing action; when it is hidden, use replace and extract the supported current value. For an implicit alias across different names use the canonical subject and aliasQuote verbatim identifying both. equivalentQualifiers:true requires unchanged complete conditions and exceptions. It is independent of retention.equivalentProposedWhen, which compares a draft condition to the source.`
 
-export function proposalReviewPrompt(hasCandidates: boolean, hasSubmittedOptions: boolean) {
-  return [comparisonInstructions, retentionInstructions, hasCandidates && existingComparison,
+export function proposalReviewPrompt(hasCandidates: boolean, hasSubmittedOptions: boolean, hasAssistantContext = false) {
+  return [comparisonInstructions, retentionInstructions, hasAssistantContext && assistantContextInstructions, hasCandidates && existingComparison,
     hasSubmittedOptions && submittedOptionInstructions].filter(Boolean).join('\n')
 }
 

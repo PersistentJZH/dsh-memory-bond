@@ -10,6 +10,7 @@ export interface IndexRule {
   usage?: string
   usageOverride?: boolean
   channel?: string
+  provenance?: unknown
   generalAcrossTasks?: boolean
   sensitive?: boolean
   subject?: string
@@ -129,10 +130,18 @@ const framing = new Set((
 const occasionTerms = (text: string) => [...new Set(contextWords(text))]
   .filter(term => !generic.has(term) && !framing.has(term))
 
+export function usesAutomaticApplicability(row: Pick<IndexRule, 'channel' | 'provenance' | 'slot'>) {
+  // Restoring an automatic version creates a manual receipt. Portable records
+  // can have a semantic slot without the original write channel.
+  return row.channel === 'automatic' || row.provenance === 'restored_automatic' ||
+    (row.channel === undefined && isSemanticSlot(row.slot))
+}
+
 function appliesToTask(row: IndexRule, words?: ReadonlySet<string>) {
-  // Portable packages omit local write-channel metadata and keep the semantic slot.
-  const automatic = row.channel === 'automatic' || (row.channel === undefined && isSemanticSlot(row.slot))
-  if (!automatic || row.pinned || row.usageOverride) return true
+  if (row.pinned || row.usageOverride) return true
+  // Editing a saved semantic rule, or restoring its earlier version, preserves its trigger.
+  const editedCondition = row.channel === 'owner_card' && isSemanticSlot(row.slot) && Boolean(row.when.trim())
+  if (!usesAutomaticApplicability(row) && !editedCondition) return true
   if (row.when.trim()) {
     if (!words) return false
     const terms = occasionTerms(row.when)

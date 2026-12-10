@@ -49,6 +49,29 @@ test('paused memory preserves pending decisions, allows rejection and edits, and
   assert.equal(other.list(domain).length, 1)
 })
 
+test('one-time feedback blocks overlapping evidence across reviews and scopes, leaving other clauses and later choices eligible', t => {
+  const { store, profile } = setup(t)
+  const observed = { ...source, origin: 'user' as const }
+  const first = { ...rc, slot: undefined, user_quote: 'Keep it simple', action: 'Keep it simple',
+    evidence: { seq: source.seq, start: 0, end: 14 } }
+  const [ref] = store.saveAutomatic(domain, session, observed, [first]).entries
+  assert.throws(() => store.undoAutomatic(domain, 'another-chat', ref, observed.storeId), hasCode('invalid_source'))
+  assert.throws(() => store.undoAutomatic(domain, session, ref, 'other-store'), hasCode('invalid_source'))
+  assert.equal(store.undoAutomatic(domain, session, ref, observed.storeId).status, 'revoked')
+
+  const reopened = new MemoryStore(profile)
+  t.after(() => reopened.close())
+  assert.equal(reopened.read(domain, ref.id), undefined)
+  const fragment = { ...first, action: 'simple', user_quote: 'simple', evidence: { seq: source.seq, start: 8, end: 14 } }
+  const another = { ...first, action: 'use English', user_quote: 'use English', evidence: { seq: source.seq, start: 16, end: 27 } }
+  assert.equal(reopened.maintenance.blockedHistory('other', observed, fragment), true)
+  assert.equal(reopened.saveAutomatic('other', session, observed, [fragment]).state, 'stale')
+  assert.equal(reopened.saveAutomatic('other', session, observed, [another]).state, 'saved')
+  const later = { ...observed, seq: observed.seq + 1, turnId: 'new-turn' }
+  assert.equal(reopened.saveAutomatic(domain, session, later, [{ ...first,
+    evidence: { ...first.evidence, seq: later.seq } }]).state, 'saved')
+})
+
 test('batch commits once, validates exact card, survives reopen, isolates identical repository data',t => {
   const {store,profile} = setup(t)
   const one = {...rc,evidence:{seq:source.seq,start:3,end:19}}

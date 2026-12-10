@@ -6,11 +6,12 @@ import test, { type TestContext } from 'node:test'
 import { type Host, type HostEvent, type Session } from '../src/host.ts'
 import { reviewProposals } from '../src/proposal-review.ts'
 import { reviewedSubject } from '../src/personal.ts'
+import type { GuidanceComparison } from '../src/guidance.ts'
 import { ProjectMemory } from '../src/service.ts'
 import { revisionDraft } from '../src/store.ts'
 import { fixtureRetention } from './scripted-memory-review.cjs'
 
-type Report = { index: number; source: string; submittedOptions?: {label:string; question:string}[]; evidenceTokens: [number,string][]; proposal: { user_quote: string; kind: string; topic: string; action?: string }
+type Report = { index: number; assistantContext?: string; source: string; submittedOptions?: {label:string; question:string}[]; evidenceTokens: [number,string][]; proposal: { user_quote: string; kind: string; topic: string; action?: string }
   candidates: { id: string; topic: string; kind: string; action?: string; sensitive: boolean; rev: number }[] }
 type Answer = (rows: Report[]) => unknown | Promise<unknown>
 type ScopeReview = { previous: { id: string; topic: string; action: string }; source: string; excerpt: string }
@@ -33,7 +34,8 @@ test('named owners must be identified in the source and an implicit alias must c
   assert.deepEqual(reviewedSubject('named', 'ada lovelace', target, true, named('Ada Lovelace')), target)
 })
 
-function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeReview) => unknown) {
+function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeReview) => unknown,
+  assess?: (input: GuidanceComparison) => string | Promise<string>) {
   const dir = mkdtempSync(join(tmpdir(), 'semantic-write-'))
   const cwd = join(dir, 'project')
   mkdirSync(cwd)
@@ -59,8 +61,9 @@ function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeRevi
       return
     }
     if (source.kind === 'project-memory-guidance') {
+      const relation = assess ? await assess(input) : 'compatible'
       result = input.candidates.map((c: {candidate: number; files: number[]}) => ({
-        candidate: c.candidate, assessments: c.files.map(file => ({file, relation: 'compatible', quote: input.documents[file].text})),
+        candidate: c.candidate, assessments: c.files.map(file => ({file, relation, quote: input.documents[file].text})),
       }))
     } else {
       const response = await answer(input.items)
@@ -84,7 +87,7 @@ function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeRevi
     const seq = events.length
     events.push({ type, data, seq })
     return seq
-  })
+  }, sdk)
   t.after(() => { memory.retrieval.close(); memory.store.close(); rmSync(dir, {recursive: true, force: true}) })
   let turn = 0
   const say = async (text: string) => {
@@ -93,6 +96,12 @@ function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeRevi
     events.push(event)
     memory.capture(session, event)
     await Promise.resolve()
+  }
+  const reply = (text: string) => {
+    const seq = events.length
+    events.push({type:'assistant/message', seq, data:{turn, step:1, message:{role:'assistant', content:[{type:'text',text}]}}})
+    events.push({type:'turn/end', seq:events.length, data:{turn, reason:{kind:'completed'}}})
+    return seq
   }
   const select = async (question: string, offered: string[], selected: string) => {
     const callSeq = events.length
@@ -107,9 +116,126 @@ function fixture(t: TestContext, answer: Answer, scopeAnswer?: (input: ScopeRevi
     await Promise.resolve()
     return result
   }
-  return { memory, agent, events, cwd, calls, say, select, sdk, submit: (items: object[]) => reviewProposals(memory, agent, {items}, sdk) }
+  return { memory, agent, events, cwd, calls, say, reply, select, sdk, submit: (items: object[]) => reviewProposals(memory, agent, {items}, sdk) }
 }
+
+test('settings checks project instructions before a scope move and withholds unreviewed agreements locally', async t => {
+  let relation = 'compatible'
+  let duringReview = () => {}
+  const { memory, agent, cwd, calls } = fixture(t, () => assert.fail('unexpected interpretation'), undefined, payload => {
+    assert.equal(payload.documents.length, 1)
+    assert.deepEqual(Object.keys(payload.candidates[0]).sort(), ['action', 'candidate', 'exceptions', 'files', 'paths', 'when'])
+    assert.doesNotMatch(JSON.stringify(payload), /original conversation|sessionId|user_quote|--token/)
+    duringReview()
+    return relation
+  })
+  const project = memory.rootDomain(agent)
+  const doc = join(cwd, 'AGENTS.md')
+  writeFileSync(doc, 'Keep all headings in sentence case.')
+  let seq = 0
+  const global = (action: string, extras = {}) => memory.store.saveAutomatic(memory.personal.id, agent.id,
+    { storeId: 'writer', sessionId: agent.id, turnId: String(++seq), seq, origin: 'user' },
+    [{ action, when: '', exceptions: '', paths: [], conflicts_with_repo_guidance: false, kind: 'rule', usage: 'proactive',
+      user_quote: 'From the original conversation: ' + action, ...extras }]).entries[0]
+  const move = (ref: {id: string; rev: number}) =>
+    memory.manage(agent, 'limit-to-project', {...ref, scope:'profile', projectKey: project.id})
+  const good = global('Use short paragraphs.')
+  const moved = await move(good)
+  assert.equal(moved.status, 'saved')
+  assert.equal(memory.current(project, moved.entries[0].id)?.guidance?.status, 'clear')
+  assert.deepEqual(calls, ['project-memory-guidance'])
+
+  relation = 'conflict'
+  const contradicted = global('Write headings in all caps.')
+  const conflict = await move(contradicted)
+  assert.equal(conflict.status, 'review_required')
+  assert.ok(memory.store.proposal(project.id, agent.id, conflict.proposal_id)?.items[0].replace)
+  assert.equal(memory.store.read(memory.personal.id, contradicted.id), undefined)
+  assert.equal(memory.current(project, conflict.entries[0].id), undefined)
+  assert.deepEqual(await memory.read(agent, conflict.entries[0].id), {status:'not_found'})
+  assert.ok(!memory.index(agent, project, true).text.includes('Write headings in all caps.'))
+  assert.equal((await move(contradicted)).status, 'review_required')
+  assert.equal(calls.length, 2)
+
+  for (const ref of [global('Handle this discreetly.', {sensitive:true, usage:'on_demand'}), global('Use compact lists.', {when:'Testing --token private'})]) {
+    const result = await move(ref)
+    assert.equal(result.status, 'review_required')
+    assert.equal(memory.current(project, result.entries[0].id), undefined)
+  }
+  const offline = global('Use short section titles.')
+  memory.store.setMemoryEnabled(false)
+  const held = await move(offline)
+  assert.equal(held.status, 'review_required')
+  assert.equal(memory.store.read(memory.personal.id, offline.id), undefined)
+  assert.equal(calls.length, 2, 'protected content and disabled memory never invoke the model')
+  memory.store.setMemoryEnabled(true)
+  const card = memory.store.proposal(project.id, agent.id, held.proposal_id)!
+  const receipt = memory.review(agent, { ...card, selections: [{ index:0, guidanceReviewed:true }] }, undefined, 'owner_card')
+  assert.equal(memory.current(project, receipt.entries[0].id)?.action, 'Use short section titles.')
+
+  relation = 'compatible'
+  const changed = global('Use a blank line before lists.')
+  duringReview = () => writeFileSync(doc, 'Avoid blank lines.')
+  await assert.rejects(move(changed), {code:'stale_guidance'})
+  assert.ok(memory.store.read(memory.personal.id, changed.id))
+  duringReview = () => memory.store.setMemoryEnabled(false)
+  await assert.rejects(move(changed), {code:'unavailable'})
+  assert.ok(memory.store.read(memory.personal.id, changed.id))
+})
 const name = (quote: string, action: string) => ({ topic: '姓名', subject: '本人', scope: 'global', kind: 'fact', user_quote: quote, action })
+
+test('foreground review grounds a short answer in its adjacent question without claiming the assistant’s words', async t => {
+  const once = '这篇介绍要怎么改？'
+  const recurring = '以后每次写项目介绍时，你希望用什么风格？'
+  const when = '每次写项目介绍时'
+  const answer = '简单一点的就行，不要 AI 味太重的'
+  const seen: (string | undefined)[] = []
+  const f = fixture(t, ([row]) => {
+    seen.push(row.assistantContext)
+    assert.equal(row.source, answer)
+    if (row.assistantContext === once) return [{index:0, decision:'skip', reason:'one_time_request'}]
+    const overgeneral = row.proposal.topic === '所有场景'
+    return [{index:0, decision:'create', owner:'speaker', kind:'preference', topic:row.proposal.topic,
+      directive:row.proposal.topic === '伪造引文' ? '你希望用什么风格' : true,
+      retention:{basis:'standing_preference', cue:'简单一点', applicability:overgeneral ? 'general' : 'conditional',
+        ...(!overgeneral && {when}), contextUse:'answer'}}]
+  })
+  const item = {scope:'global', kind:'preference', topic:'项目介绍文风', usage:'proactive', user_quote:answer, action:answer}
+  await f.say('我正在写项目介绍')
+  f.reply(once)
+  await f.say(answer)
+  assert.equal((await f.submit([item])).results[0].reason, 'one_time_request')
+  const questionSeq = f.reply(recurring)
+  await f.say(answer)
+  assert.equal((await f.submit([{...item, topic:'伪造引文'}])).results[0].reason, 'insufficient_evidence')
+  assert.equal((await f.submit([{...item, topic:'所有场景'}])).results[0].reason, 'insufficient_evidence')
+  assert.equal((await f.submit([item])).status, 'saved')
+  const [rule] = f.memory.store.list(f.memory.personal.id)
+  assert.deepEqual([rule.user_quote,rule.action,rule.when,rule.source.assistantContextSeq], [answer,answer,when,questionSeq])
+  assert.equal(rule.generalAcrossTasks, undefined)
+  // Another user turn breaks adjacency. Even a fabricated positive review cannot borrow the earlier condition.
+  await f.say(answer)
+  assert.equal((await f.submit([item])).results[0].reason, 'insufficient_evidence')
+  assert.deepEqual(seen, [once, recurring, recurring, recurring, undefined])
+})
+
+test('a separate assertion survives an unrelated question, and a credential prompt never sends its reply for review', async t => {
+  const question = '这次的封面希望用什么颜色？'
+  const f = fixture(t, ([row]) => {
+    assert.equal(row.assistantContext, question)
+    return [{index:0, decision:'create', topic:'姓名', kind:'fact', owner:'speaker', action:'alex',
+      retention:{basis:'stable_fact', cue:'我叫', applicability:'general', contextUse:'independent'}}]
+  })
+  await f.say('我们聊一下封面')
+  f.reply(question)
+  await f.say('对了，我叫 alex')
+  assert.equal((await f.submit([name('我叫 alex','alex')])).status, 'saved')
+  assert.equal(f.memory.store.list(f.memory.personal.id)[0].source.assistantContextSeq, undefined)
+  f.reply('What is your OTP?')
+  await f.say('384135')
+  assert.equal((await f.submit([name('384135','384135')])).results[0].reason, 'invalid_source')
+  assert.equal(f.calls.length, 1)
+})
 
 test('foreground proposals need independently cited reuse evidence and retain the recurring task boundary', async t => {
   const edit = '不要举代码的例子呢，因为用这个的不一定是程序员'

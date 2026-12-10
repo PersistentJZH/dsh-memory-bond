@@ -10,9 +10,15 @@ import { nextSnapshotCron, normalizeSnapshotCron } from './snapshot-cron.ts'
 
 // Settled proposal receipts need their event identity. Detailed evidence belongs only to
 // the erasable revision and to managed snapshots that share its deletion policy.
-export const sourceDetailPaths = "'$.toolResult','$.fileImport','$.formSelection','$.scopeClarification'"
+export const sourceDetailPaths = "'$.toolResult','$.fileImport','$.formSelection','$.scopeClarification','$.assistantContextSeq'"
+
+// Source coordinates outlive a withdrawn revision, including restores from older snapshots.
+const oneTimeSchema = `CREATE TABLE IF NOT EXISTS one_time_spans(
+  event_key TEXT NOT NULL, start INTEGER NOT NULL, end INTEGER NOT NULL,
+  PRIMARY KEY(event_key,start,end)) WITHOUT ROWID;`
 
 export const maintenanceSchema = `
+${oneTimeSchema}
 CREATE TABLE IF NOT EXISTS history_jobs (
   domain TEXT NOT NULL, stream TEXT NOT NULL, session TEXT NOT NULL, seq INTEGER NOT NULL, kind TEXT NOT NULL,
   source TEXT NOT NULL, proof TEXT NOT NULL, state TEXT NOT NULL, token TEXT, deadline INTEGER, epoch INTEGER,
@@ -113,6 +119,7 @@ export class MaintenanceState {
     try {
       chmodSync(path, 0o600)
       this.archive.exec(`PRAGMA busy_timeout=3000; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;
+        ${oneTimeSchema}
         CREATE TABLE IF NOT EXISTS portable_guards(domain TEXT NOT NULL,id TEXT NOT NULL,mode TEXT NOT NULL,
           PRIMARY KEY(domain,id,mode));
         CREATE TABLE IF NOT EXISTS consent_events(
@@ -489,10 +496,24 @@ export class MaintenanceState {
   retiredInput(domain: string, key: string) {
     return this.suppressed(domain, key)
   }
+  markOneTime(source: Source, span: NonNullable<DraftItem['evidence']>) {
+    const insert = 'INSERT OR IGNORE INTO one_time_spans VALUES(?,?,?)'
+    const key = eventKey(source, span.seq)
+    this.db.prepare(insert).run(key, span.start, span.end)
+    this.guards.push(() => this.archive.prepare(insert).run(key, span.start, span.end))
+  }
+  private wasOneTime(source: Source, item: DraftItem) {
+    if (source.origin === 'manual') return false
+    const span = item.evidence
+    const key = eventKey(source, span?.seq)
+    const query = 'SELECT 1 FROM one_time_spans WHERE event_key=? AND start<? AND end>? LIMIT 1'
+    const args = [key, span?.end ?? Number.MAX_SAFE_INTEGER, span?.start ?? 0] as const
+    return !!(this.db.prepare(query).get(...args) || this.archive.prepare(query).get(...args))
+  }
   blockedOccurrence(domain: string, source: Source, item: DraftItem) {
     const span = spanKey(source, item)
     return (
-      this.suppressed(domain, eventKey(source, item.evidence?.seq)) ||
+      this.wasOneTime(source, item) || this.suppressed(domain, eventKey(source, item.evidence?.seq)) ||
       (!!span && this.suppressed(domain, span)) ||
       this.suppressed(domain, hash(['occurrence', eventKey(source, item.evidence?.seq), meaning(item)]))
     )

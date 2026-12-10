@@ -29,6 +29,8 @@ export interface UserSource {
   offset?: number
   /** The host-verified form question labels the answer. Only text is quotable. */
   question?: string
+  /** Neighboring assistant text is context, never a user quote. */
+  assistantContext?: { seq: number; text: string }
   formSelections?: SubmittedOption[]
   /** Preserve the profile choice in effect when this message was received. */
   memoryGeneration?: number | null
@@ -46,6 +48,7 @@ export interface LocalException {
   machine: string
 }
 interface Source {
+  assistantContextSeq?: number
   formSelection?: SubmittedOption
   seq: number
   start: number

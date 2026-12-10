@@ -1,4 +1,5 @@
 import { proposalContract, proposalReply } from '../src/propose-contract.ts'
+import { memoryStatement } from '../src/memory-statement.ts'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, realpathSync, unlinkSync} from 'node:fs'
@@ -205,6 +206,27 @@ test('legacy model conflict flags cannot change the decision and changed files i
   writeFileSync(guide,text)
   assert.equal(manualItem(domain,ruleFields(omitted)).guidance.status,'review_required')
 })
+test('memory statements describe the current value, speaker and applicability without expanding a pointer', () => {
+  const name = { kind:'fact', subject:'self', topic:'name', action:'alex' }
+  assert.equal(memoryStatement(name, 'zh'), '你的姓名是 alex')
+  assert.equal(memoryStatement(name, 'en'), 'Your name is alex')
+  assert.equal(memoryStatement({...name, action:'Robin'}, 'en', true), 'The user’s name is Robin')
+  assert.equal(memoryStatement({...name, topic:'birth_date', action:'2001-03-04'}, 'zh'), '你的出生日期是 2001-03-04')
+  assert.equal(memoryStatement({...name, subject:'Riley', topic:'timezone', action:'UTC'}, 'en'), 'Riley’s timezone is UTC')
+  assert.equal(memoryStatement({ ...name, action:'我叫 alex' }, 'zh'), '我叫 alex')
+  assert.equal(memoryStatement({kind:'preference', subject:'self', topic:'界面配色', action:'我喜欢暖色'}, 'zh'),
+    '关于界面配色，我喜欢暖色')
+  assert.equal(memoryStatement({ topic:'birth_date', subject:'self' }, 'zh'), '')
+  assert.equal(memoryStatement({action:'Keep the changelog up to date'}, 'en'), 'Keep the changelog up to date')
+
+  const rule = {...row, kind:'rule', subject:'project', action:'保留链接', when:'交接时', exceptions:'链接过期',
+    semanticTopic:'交接文档', paths:[], id:'mem-1', familyId:'family', rev:1, confirmedAt:1, usage:'proactive'}
+  const claim = '交接时，关于交接文档，保留链接（例外：链接过期）'
+  assert.equal(memoryStatement({...rule, topic:rule.semanticTopic}, 'zh'), claim)
+  assert.equal(buildIndex([rule], []).text, 'project 交接文档 交接时 → 保留链接；例外：链接过期 [mem-1@1]')
+  assert.doesNotMatch(buildIndex([{ ...rule, sensitive:true }], []).text, /交接|保留链接|例外|mem-1/)
+})
+
 test('index places related variants together, preserves exceptions and bounds notices and token cost',()=>{
   const mk=(id,familyId,action,when,pinned=false,confirmedAt=1)=>({...row,id,rev:1,familyId,action,when,pinned,confirmedAt,usage:'proactive'})
   const first=mk('mem-1','release','make integration','候选版'), second=mk('mem-2','release','make test-all','夜间')
@@ -365,4 +387,13 @@ test('command validation and audit check effective directories, operands and sym
   assert.ok(validateRule(domain,draft('git 提交信息使用中文，保留英文对照。')).ok)
   assert.ok(validateRule(domain,draft('在概览里比较 A 和 B，注明路径举例，优先中文。')).ok)
   assert.ok(validateRule(domain,draft('不要运行 `cd ../archive && make test`。')).ok)
+})
+
+test('editing or restoring a contextual memory keeps automatic delivery tied to its occasion', () => {
+  const rule = { id: 'rule', rev: 3, familyId: 'rule', slot: 'profile.topic.' + 'a'.repeat(64),
+    subject: 'self', kind: 'preference', channel: 'owner_card', usage: 'proactive', confirmedAt: 1,
+    action: 'Keep the opening short', when: 'customer emails', paths: [], exceptions: '' }
+  const visible = (query: string) => buildIndex([rule], [], {}, () => taskMatcher(query)).included.length
+  assert.equal(visible('draft customer emails'), 1)
+  assert.equal(visible('explain the database changes'), 0)
 })

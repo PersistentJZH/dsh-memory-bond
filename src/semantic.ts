@@ -1,8 +1,8 @@
 import { skipsAutomaticMemory } from './automatic.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { normalizeLabel, semanticSlot, validLabel } from './personal.ts'
-import type { ProposalFields } from './policy.ts'
-import { reviewedGeneral } from './retention.ts'
+import type { ProposalFields, UserSource } from './policy.ts'
+import { reviewedContext, reviewedGeneral } from './retention.ts'
 import { StoreError, type DraftItem, type Ref, type Rule } from './store.ts'
 
 export interface SemanticCandidate extends ProposalFields {
@@ -15,6 +15,7 @@ export interface SemanticCandidate extends ProposalFields {
   keywords: string[]
   replaces?: Ref
   [reviewedGeneral]?: true
+  [reviewedContext]?: UserSource['assistantContext']
 }
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -50,6 +51,7 @@ export function parseCandidate(row: unknown): SemanticCandidate {
     throw new StoreError('invalid_input')
   return {
     ...(row.subject !== undefined && { subject: row.subject.trim() }),
+    ...(reviewedContext in row && { [reviewedContext]: row[reviewedContext] as UserSource['assistantContext'] }),
     ...(reviewedGeneral in row && row[reviewedGeneral] === true && { [reviewedGeneral]: true }),
     usage: row.kind !== 'fact' && row.usage === 'proactive' && !row.sensitive ? 'proactive' : 'on_demand',
     scope: row.scope, kind: row.kind, topic: row.topic.trim(), user_quote: row.user_quote, action: row.action.trim(),
@@ -87,7 +89,8 @@ export function semanticDraft(row: SemanticCandidate, draft: DraftItem, previous
 // The model supplies the applicable occasion. Only independent, evidenced scopes may
 // coexist under one topic; an omitted qualifier cannot establish a separate context.
 export function separateContexts(a: DraftItem, b: DraftItem) {
-  const named = (item: DraftItem) => item.when && item.user_quote.includes(item.when)
+  const named = (item: DraftItem) => item.when && (item.user_quote.includes(item.when) ||
+    (object(item.source) && Number.isSafeInteger(item.source.assistantContextSeq)))
   if (a.when !== b.when && named(a) && named(b)) return true
   return a.paths.length > 0 && b.paths.length > 0 && a.paths.every(p => b.paths.every(q =>
     p !== '.' && q !== '.' && p !== q && !p.startsWith(q + '/') && !q.startsWith(p + '/')))

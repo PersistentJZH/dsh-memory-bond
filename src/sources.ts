@@ -4,9 +4,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { authoredRanges, hasProtectedContent, refusesAutomaticMemory, skipsAutomaticMemory } from './automatic.ts'
 import { digest, projectPath, type AccessDomain } from './domain.ts'
-import { messageText, type Host, type Message, type Session, type RecordEvent } from './host.ts'
+import { messageText, type Host, type HostEvent, type Message, type Session, type RecordEvent } from './host.ts'
 import type { LoadedGuidance, UserSource } from './policy.ts'
-import { questionForm, type SubmittedOption } from './question-answers.ts'
+import { eligiblePrompt, questionForm, type SubmittedOption } from './question-answers.ts'
 
 const BINDING = 'plugin:project-memory/source'
 // At most one warning per process: sourceStore() runs on every captured message and every
@@ -77,6 +77,49 @@ export function authoredTextBlocks(message: Message) {
   }
   return parts
 }
+// Only the immediately preceding completed exchange can qualify a conversational reply.
+// Bind both user messages to the same memory generation and project. Never reuse a
+// question across another user message, a tool interaction, a fork or a cwd change.
+function adjacentContext(events: HostEvent[], index: number,
+  reply: Pick<UserSource, 'domainId' | 'storeId' | 'memoryGeneration'>): UserSource['assistantContext'] | 'protectedQuestion' {
+  if (reply.memoryGeneration == null) return
+  let started = false
+  let previousTurn: number | undefined
+  let assistant: UserSource['assistantContext'] | 'protectedQuestion'
+  for (let i = index - 1; i >= 0; i--) {
+    const event = events[i]
+    if (event.type === 'working-directory/change') return
+    if (event.type === 'turn/start') {
+      if (started || previousTurn !== undefined) return
+      started = true
+    }
+    if (event.type === 'turn/end') {
+      if (!started || previousTurn !== undefined || event.data.reason?.kind !== 'completed' || event.data.turn === undefined) return
+      previousTurn = event.data.turn
+    }
+    if (event.type === 'user/message' && event.data.source?.kind === 'user') {
+      if (!assistant || skipsAutomaticMemory(messageText(event.data))) return
+      const bindings = events.filter(e => e.type === BINDING && e.data.sourceSeq === event.seq)
+      if (bindings.length && bindings.every(({data}) => data.domainId === reply.domainId && data.storeId === reply.storeId &&
+          data.turnId === String(previousTurn) && data.memoryGeneration === reply.memoryGeneration)) return assistant
+      return
+    }
+    if (assistant) continue
+    if (event.type === 'tool/call' || event.type === 'tool/result') return
+    if (event.type !== 'assistant/message') continue
+    const message = event.data.message
+    if (previousTurn === undefined || event.data.turn !== previousTurn || message?.role !== 'assistant' ||
+        (event.surfaceOp && event.surfaceOp !== 'append')) return
+    const text = messageText(message).trim()
+    // Do not clip off a limiting clause, or send hidden and protected content for interpretation.
+    if (!text || text.length > 1024) return
+    if (!eligiblePrompt(text)) {
+      if (!/[?？]$/u.test(text)) return
+      // The reply alone may look innocuous, e.g. six digits after an OTP question.
+      assistant = 'protectedQuestion'
+    } else assistant = {seq:event.seq, text}
+  }
+}
 export function boundTurnSources(
   session: Session,
   domain: Pick<AccessDomain, 'id'>,
@@ -106,7 +149,8 @@ export function boundTurnSources(
     }
   }
   const userGenerations = new Set<number>()
-  const blocks = events.filter((e) => bindings.has(e.seq)).flatMap((e): UserSource[] => {
+  const blocks = events.flatMap((e, index): UserSource[] => {
+    if (!bindings.has(e.seq)) return []
     const identity = { domainId: domain.id, storeId, sessionId: session.id, seq: e.seq,
       memoryGeneration: bindings.get(e.seq) }
     if (e.type === 'tool/result' && String(e.data.turn) === turnId) {
@@ -121,13 +165,15 @@ export function boundTurnSources(
     if (e.type !== 'user/message' || e.data.source?.kind !== 'user') return []
     const input = messageText(e.data)
     if (refusesAutomaticMemory(input)) return [{...identity, refused:true, text:''}]
+    const formSelections = choices.get(e.seq)
+    const assistantContext = !formSelections && adjacentContext(events, index, identity)
+    if (assistantContext === 'protectedQuestion') return []
     // The native user event can authorize a new tool observation even when its
     // entire text was transferred and supplies no new user quote.
     if (input.trim() && typeof identity.memoryGeneration === 'number' && !hasProtectedContent(input))
       userGenerations.add(identity.memoryGeneration)
     const parts = authoredTextBlocks(e.data)
-    const formSelections = choices.get(e.seq)
-    return parts.map(part => ({...identity, ...part, ...(formSelections && {formSelections})}))
+    return parts.map(part => ({...identity, ...part, ...(assistantContext && {assistantContext}), ...(formSelections && {formSelections})}))
   })
   return {blocks, userGenerations}
 }

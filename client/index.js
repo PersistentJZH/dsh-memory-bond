@@ -1,5 +1,5 @@
 // The host loads a single browser script. The build supplies both locale dictionaries.
-export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, createSourceNavigation, registerAnswerCitations) {
+export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, createSourceNavigation, registerAnswerCitations, memoryStatement) {
   window.__ModuleLoader__.load({
     id: 'dsh-memory-bond',
     factory(require) {
@@ -419,7 +419,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         ctl.call('manage', { op: 'read', args: { id, rev } }, abort.signal)
           .then(({ result }) => {
             if (result?.status) throw Error(result.status)
-            if (!abort.signal.aborted) setReply({ ctl, id, rev, action: result.action })
+            if (!abort.signal.aborted) setReply({ ctl, id, rev, result })
           })
           .catch(error => { if (!abort.signal.aborted) setReply({ ctl, id, rev, error }) })
         return () => abort.abort()
@@ -428,7 +428,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         return h('p', { role: 'status' }, t('loading'))
       if (reply.error) return h('p', { role: 'alert' }, uiError(reply.error), ' ',
         h('button', { type: 'button', onClick: () => setRetry(n => n + 1) }, t('reload')))
-      return h('p', { className: 'dpm-saved-content' }, reply.action)
+      return h('p', { className: 'dpm-saved-content' }, memoryStatement(reply.result, t('language')))
     }
     function Saved({ ctl, items, open, readOnly, memoryEnabled }) {
       const [busy, setBusy] = useState(() => new Set())
@@ -439,13 +439,13 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         else next.delete(id)
         return next
       })
-      async function undo(item, button) {
+      async function undo(item, button, reason) {
         if (busy.has(item.id)) return
         const summary = button.matches(':focus-visible') && button.closest('details')?.querySelector('summary')
         mark(item.id, true)
         setError('')
         try {
-          await ctl.call('manage', { op: 'undo', args: { id: item.id, rev: item.rev } })
+          await ctl.call('manage', { op: 'undo', args: { id: item.id, rev: item.rev, reason } })
           if (summary?.isConnected && (document.activeElement === document.body || document.activeElement === button))
             summary.focus({ preventScroll: true })
         } catch (e) {
@@ -467,7 +467,11 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
               h('span', { title: detail }, t(item.rev === 1 ? 'saved.remembered' : 'saved.updated', { topic })),
               !item.reviewed && h('button', { type: 'button', disabled: readOnly || busy.has(item.id),
                 'data-memory-undo': item.id, 'aria-label': t('saved.undo', { action: undoLabel, topic }),
-                'aria-description': detail, onClick: event => undo(item, event.currentTarget) }, undoLabel)),
+                'aria-description': detail, onClick: event => undo(item, event.currentTarget) }, undoLabel),
+              !item.reviewed && item.canMarkOneTime && h('button', { type: 'button', disabled: readOnly || busy.has(item.id),
+                title: t(item.hasPrevious ? 'saved.oneTimeRestore' : 'saved.oneTimeWithdraw'),
+                'aria-label': t('saved.undo', { action: t('saved.oneTime'), topic }),
+                onClick: event => undo(item, event.currentTarget, 'one_time') }, t('saved.oneTime'))),
             open && h(SavedContent, { ctl, id: item.id, rev: item.rev }))
         }),
         error ? h('p', { role: 'alert' }, error) : null)
@@ -492,7 +496,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       for (const item of byVersion.values()) {
         const rule = rulesByVersion.get(item.ref)
         if (!item.title && item.signals.has('body') && rule?.usage === 'proactive' && rule.sensitive === false && rule.action) {
-          const characters = Array.from(rule.action.trim().replace(/\s+/gu, ' '))
+          const characters = Array.from(memoryStatement(rule, t('language')).replace(/\s+/gu, ' '))
           item.title = characters.slice(0, 64).join('') + (characters.length > 64 ? '…' : '')
         }
         item.shortId = item.id.replace(/^mem-/, '').slice(0, 8)
@@ -1478,7 +1482,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         : projectName ? t('scope.rowProject', { name: projectName }) : t('scope.project')
       return h('span', { className: 'dpm-scope-label', 'data-memory-scope': scope, title: label }, label)
     }
-    function ManageRow({ rule, scope, projectName, ctl, readOnly, perform, reload, announce, query, memoryEnabled, renewal, withheld = false }) {
+    function ManageRow({ rule, scope, projectName, destination, ctl, readOnly, perform, reload, announce, query, memoryEnabled, renewal, withheld = false }) {
       const [expanded, setExpanded] = useState(false)
       const [panel, setPanel] = useState(null)
       const [draft, setDraft] = useState('')
@@ -1547,22 +1551,24 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         if (busy || readOnly || stale || (withheld && op !== 'forget')) return
         const button = disclosure.current
         const row = button.closest('li')
-        const nextFocus = op === 'forget' ? row.nextElementSibling?.querySelector('.dpm-row-toggle')
+        const nextFocus = (op === 'forget' || op === 'limit-to-project') ? row.nextElementSibling?.querySelector('.dpm-row-toggle')
           || row.previousElementSibling?.querySelector('.dpm-row-toggle')
           || row.closest('.dpm-pane')?.querySelector('input[type=search]') : button
         setBusy(true)
         setError('')
         try {
           const answer = await perform(op, { id: rule.id, rev: panel?.rev ?? rule.rev,
+            ...(op === 'limit-to-project' && { projectKey: destination?.key }),
             ...(op === 'revise' ? { action: draft.trim() } : {}),
             ...(op === 'usage' ? { usage: rule.usage === 'proactive' ? 'on_demand' : 'proactive' } : {}) })
           if (row.contains(document.activeElement) || document.activeElement === document.body)
             nextFocus?.focus({ preventScroll: true })
           if (panel && openedForAction.current) collapseRow()
           setPanel(null)
-          announce(answer?.status === 'pending' ? t('notice.pending') : t({
+          announce(answer?.status === 'review_required' ? t('notice.projectOnlyReview')
+            : answer?.status === 'pending' ? t('notice.pending') : t({
             revise: 'notice.revise', forget: 'notice.forget',
-            usage: 'notice.usage',
+            usage: 'notice.usage', 'limit-to-project': 'notice.projectOnly',
           }[op]))
           reload()
         } catch (e) {
@@ -1575,14 +1581,15 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const onDemand = rule.usage !== 'proactive'
       const kind = kindLabels[rule.kind] ? t(kindLabels[rule.kind]) : rule.kind
       const showFactTopic = scope === 'profile' && rule.kind === 'fact' && Boolean(rule.topic)
-      const labels = showFactTopic ? [subjectLabel(rule.subject), topicLabel(rule.topic)] : [kind]
-      const title = rule.action || t(rule.scope === 'profile' ? 'withheld.profile' : 'withheld.project', { kind: kind || t('memory') })
+      const title = (withheld ? rule.action : memoryStatement(rule, t('language'))) ||
+        t(rule.scope === 'profile' ? 'withheld.profile' : 'withheld.project', { kind: kind || t('memory') })
       const usageLabel = onDemand ? (rule.kind === 'fact' ? '' : t('usage.onDemand')) : t('usage.proactive')
-      const meta = withheld ? rule.reasonText || t('reason.unavailable') : [...labels, usageLabel,
+      const meta = withheld ? rule.reasonText || t('reason.unavailable') : [kind, usageLabel,
         rule.pinned && !onDemand ? t('pinned') : ''].filter(Boolean).join(' · ')
       const actions = [
         !withheld && { label: t('edit'), run: () => select('revise') },
         !withheld && rule.canChangeUsage && { label: onDemand ? t('switchProactive') : t('switchOnDemand'), run: () => action('usage') },
+        !withheld && rule.canLimitToProject && destination && { label: t('scope.limitToProject'), run: () => select('limit-to-project') },
         { label: t('withdraw'), run: () => select('forget'), danger: true },
       ].filter(Boolean)
       const editing = panel?.op === 'revise'
@@ -1592,7 +1599,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
             'aria-label': title, 'aria-describedby': detailsId + '-meta',
             'aria-expanded': expanded, 'aria-controls': expanded ? detailsId : undefined, 'aria-disabled': busy || undefined },
             h('span', { className: 'dpm-row-copy' },
-              h('span', { className: 'dpm-text' }, highlight(title, query)),
+              h('span', { id: detailsId + '-title', className: 'dpm-text' }, highlight(title, query)),
               h('span', { id: detailsId + '-meta', className: 'dpm-meta dpm-scope-meta' },
                 h(ScopeLabel, { scope, projectName }), meta && ' · ', meta))),
           !readOnly && h(RowMenu, { disabled: busy || Boolean(panel), actions, trigger: menuTrigger })),
@@ -1608,13 +1615,19 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
             if (draft.trim() && draft.trim() !== rule.action) void action('revise')
           } },
             label(t('content'), h('textarea', { value: draft, required: true, maxLength: 4096,
-              'aria-describedby': showFactTopic ? detailsId + '-meta' : undefined,
+              'aria-describedby': showFactTopic ? detailsId + '-title' : undefined,
               autoFocus: true, readOnly: readOnly || busy, onChange: e => setDraft(e.target.value) })),
             h('div', { className: 'dpm-actions' },
               h('button', { type: 'button', onClick: cancel, disabled: busy }, t('cancel')),
               h('button', { type: 'submit', className: 'dpm-primary',
                 disabled: busy || stale || readOnly || !draft.trim() || draft.trim() === rule.action }, t('saveEdit')))) :
             h(React.Fragment, null,
+              panel?.op === 'limit-to-project' && destination && h('div', { className: 'dpm-row-confirm', role: 'group', 'aria-describedby': detailsId + '-scope' },
+                h('p', { id: detailsId + '-scope' }, t('scope.limitToNamedProject', { name: destination.name })),
+                h('div', { className: 'dpm-actions' },
+                  h('button', { type: 'button', autoFocus: true, disabled: busy, onClick: cancel }, t('cancel')),
+                  h('button', { type: 'button', className: 'dpm-primary', disabled: readOnly || busy || stale,
+                    onClick: () => action('limit-to-project') }, t('scope.limitToProject')))),
               panel?.op === 'forget' && h('div', { className: 'dpm-row-confirm', role: 'group', 'aria-describedby': detailsId + '-confirm' },
                 h('p', { id: detailsId + '-confirm' }, t(rule.scope === 'profile' ? 'withdraw.global' : 'withdraw.project')),
                 h('div', { className: 'dpm-actions' },
@@ -1907,7 +1920,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const rows = items('rows'), invalid = items('invalid'), pending = items('pending'), suggestions = items('suggestions')
       function renderRule({ owner, item: rule }, withheld = false) {
         return h(ManageRow, { key: owner.key + rule.id, rule, withheld, scope: owner.scope, projectName: owner.projectName,
-          ctl: owner.ctl, perform: (op, args) => perform(owner, op, args), reload: owner.ctl.refresh,
+          ctl: owner.ctl, perform: (op, args) => perform(owner, op, args), reload: owner.ctl.refresh, destination: owner.destination,
           readOnly: owner.readOnly, memoryEnabled: owner.memoryEnabled, renewal: owner, announce, query: text })
       }
       const noResults = !incomplete && !loading && !errors.length && !rows.length && !invalid.length && !pending.length && !suggestions.length
@@ -2064,6 +2077,8 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       function add(scope, sessionId, ctx, pendingOnly = false) {
         const { root, cwd, projectKey, readOnly } = ctx
         targets.push({ scope, sessionId, pendingOnly, projectName: scope === 'project' ? projectName(root) : null,
+          ...(scope === 'profile' && projectKey && root && !readOnly && sessionId === openedFrom &&
+            (chosen.retainedBy?.mainView || choices.length === 1) && { destination: { key: projectKey, name: projectName(root) } }),
           context: { root, cwd, projectKey, readOnly } })
       }
       if (searchable) {

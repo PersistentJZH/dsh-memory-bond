@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { indexRevision, promptRole, SearchIndex } from './search-index.ts'
-import { hintWordForms } from './index-policy.ts'
+import { hintWordForms, usesAutomaticApplicability } from './index-policy.ts'
 import { EpisodeHistory, episodeBodyDays, episodeSchema } from './maintenance-episodes.ts'
 import { MaintenanceState, maintenanceSchema, sourceDetailPaths } from './maintenance-store.ts'
 import { PortableStore, portableSchema } from './portable-store.ts'
@@ -19,6 +19,7 @@ import { HandoffStore, handoffSchema } from './handoff-store.ts'
 import type { SubmittedOption } from './question-answers.ts'
 
 export interface Source {
+  assistantContextSeq?: number
   formSelection?: SubmittedOption
   fileImport?: ImportFile
   scopeClarification?: { turnId: string; seq: number; start: number; end: number; previous: Ref }
@@ -325,6 +326,14 @@ export function revisionDraft(rule: Rule): DraftItem {
   const { id, rev, domainId, familyId, confirmedAt, pinned, source, quoteType, channel, ...draft } = rule
   return draft
 }
+export function canMarkOneTime(rule: Rule, session: string, storeId: string) {
+  return rule.channel === 'automatic' && rule.source.sessionId === session && rule.source.storeId === storeId &&
+    rule.quoteType === 'user_quote' && Boolean(rule.evidence)
+}
+export function canLimitToProject(rule: Rule) {
+  return rule.domainId === 'profile:personal' && (rule.kind === 'preference' || rule.kind === 'rule' || rule.kind === undefined) &&
+    !rule.knowledge && !rule.localException && !rule.paths.length && (!rule.slot || isPersonalSlot(rule.slot))
+}
 // A quote is associated with one occurrence in a particular physical session store. Older
 // manual receipts without offsets can only be matched to the exact retained wording in that event.
 function quoteKey(source: Partial<Source>, evidence: DraftItem['evidence'], quote: string) {
@@ -432,7 +441,8 @@ export class MemoryStore {
           this.searchIndex.create()
         }
         this.db.exec(`DROP TRIGGER IF EXISTS release_proposal_evidence;
-          CREATE TRIGGER IF NOT EXISTS release_settled_evidence AFTER UPDATE OF state ON proposals
+          DROP TRIGGER IF EXISTS release_settled_evidence;
+          CREATE TRIGGER IF NOT EXISTS release_settled_source_details AFTER UPDATE OF state ON proposals
           WHEN NEW.state<>'pending' AND NEW.source<>json_remove(NEW.source,${sourceDetailPaths}) BEGIN
             UPDATE proposals SET source=json_remove(NEW.source,${sourceDetailPaths}) WHERE domain=NEW.domain AND id=NEW.id;
           END;
@@ -1130,11 +1140,73 @@ export class MemoryStore {
         .run(project, idem, stream, source.seq, source.time ?? null,
           clockSlot(slot), target.id, target.rev)
       this.turnReviews.noteHandled(project, source, [span])
-      this.revokeCurrent(profile, old.id, old.rev, source.sessionId)
-      this.maintenance.releaseTransferredRevision(profile, old.id, old.rev)
-      this.audit(project, source.sessionId, 'narrow_scope', { ...target, turn: source.turnId, seq: source.seq, store: source.storeId })
+      this.finishScopeMove(project, old, target, source)
       return { status: 'saved' as const, entries }
     })
+  }
+  projectLimitReplay(project: string, ref: Ref): Ref | undefined {
+    const row = this.db.prepare(`SELECT s.id,s.rev FROM automatic_sources s JOIN heads h USING(domain,id,rev)
+      JOIN revisions r USING(domain,id,rev) WHERE s.domain=? AND s.occurrence=? AND r.state='confirmed'`)
+      .get(project, 'scope-edit:' + ref.id + '@' + ref.rev)
+    return row && { id: String(row.id), rev: Number(row.rev) }
+  }
+  /** An explicit settings action selects the current revision, including older agreements. */
+  limitToProject(project: string, ref: Ref, edit: Source,
+    prepare: (old: Rule) => Pick<DraftItem, 'guidance' | 'hard'> & {needsReview: boolean}) {
+    const profile = 'profile:personal'
+    return this.tx(() => {
+      if (!project || project === profile || edit.origin !== 'manual') throw new StoreError('invalid_scope')
+      const old = this.read(profile, ref.id, ref.rev)
+      if (!old) {
+        const replay = this.projectLimitReplay(project, ref)
+        if (replay) return { status: 'duplicate' as const, entries: [replay] }
+        throw new StoreError('conflict')
+      }
+      if (!canLimitToProject(old)) throw new StoreError('invalid_scope')
+      const slot = old.semanticTopic ? semanticSlot('project', old.semanticTopic, old.subject, old) : undefined
+      if (old.slot && !slot) throw new StoreError('invalid_scope')
+      const {needsReview, guidance, hard} = prepare(old)
+      const item = { ...revisionDraft(old), guidance, hard, slot }
+      const identical = this.duplicate(project, hash(fields(item)))
+      const decision = 'scope-edit:' + ref.id + '@' + ref.rev
+      let target: Ref
+      if (identical) {
+        target = { id: String(identical.id), rev: Number(identical.rev) }
+        const existing = this.read(project, target.id, target.rev)!
+        if (existing.pinned !== old.pinned || existing.channel !== old.channel)
+          throw new StoreError('scope_move_conflict')
+      } else {
+        if ((slot && this.currentSlot(project, slot)) || (old.semanticTopic &&
+          this.canonicalTopicHeads(project, 'project', old.semanticTopic, old.subject).some(row => row.when === item.when && !row.paths.length)))
+          throw new StoreError('scope_move_conflict')
+        const source = old.source.storeId ? old.source : edit
+        if (this.maintenance.blockedHistory(project, source, item)) throw new StoreError('scope_move_conflict')
+        validateBatch(project, edit.sessionId, source, [item])
+        const batch = this.createBatch(project, edit.sessionId, source, [item], 'settings', decision, 'auto')
+        const result = this.finishBatch(project, edit.sessionId, batch.id, batch.revision, batch.digest, [{ index: 0 }],
+          { decision, channel: old.channel }, true)
+        target = result.entries[0]
+        this.db.prepare('UPDATE evidence SET type=?,source=? WHERE domain=? AND id=? AND rev=?')
+          .run(old.quoteType, JSON.stringify(old.source), project, target.id, target.rev)
+        if (old.pinned) this.db.prepare('UPDATE heads SET pinned=1 WHERE domain=? AND id=? AND rev=?')
+          .run(project, target.id, target.rev)
+      }
+      this.db.prepare('INSERT INTO automatic_sources VALUES(?,?,?,?,?,?,?,?)')
+        .run(project, decision, hash([edit.storeId, edit.sessionId]), edit.seq, Date.now(), slot ? clockSlot(slot) : null, target.id, target.rev)
+      this.finishScopeMove(project, old, target, edit)
+      if (needsReview) {
+        const draft = { ...item, user_quote: '', evidence: undefined, replace: target }
+        const card = this.createBatch(project, edit.sessionId, edit, [draft], 'settings', decision + ':review', 'p')
+        this.audit(project, edit.sessionId, 'propose', { turn: edit.turnId, seq: edit.seq, store: edit.storeId })
+        return { status: 'review_required' as const, entries: [target], proposal_id: card.id }
+      }
+      return { status: 'saved' as const, entries: [target] }
+    })
+  }
+  private finishScopeMove(project: string, old: Ref, target: Ref, source: Source) {
+    this.revokeCurrent('profile:personal', old.id, old.rev, source.sessionId)
+    this.maintenance.releaseTransferredRevision('profile:personal', old.id, old.rev)
+    this.audit(project, source.sessionId, 'narrow_scope', { ...target, turn: source.turnId, seq: source.seq, store: source.storeId })
   }
   commitManual(
     domain: string,
@@ -1144,21 +1216,50 @@ export class MemoryStore {
     replace?: Ref,
     channel: 'owner_card' | 'user_command' = 'user_command',
   ): Receipt {
+    return this.tx(() => this.writeManual(domain, session, source, item, replace, channel))
+  }
+
+  private writeManual(domain: string, session: string, source: Source, item: DraftItem,
+    replace: Ref | undefined, channel: 'owner_card' | 'user_command', restored?: Rule): Receipt {
     if (source.origin !== 'manual') throw new StoreError('invalid_source')
-    const draft = { ...item, user_quote: '', evidence: undefined, source: undefined }
-    delete draft.generalAcrossTasks
+    const draft: DraftItem = { ...item, user_quote: '', evidence: undefined, source: undefined }
+    if (restored && usesAutomaticApplicability(restored)) {
+      draft.provenance = 'restored_automatic'
+    } else {
+      delete draft.generalAcrossTasks
+      if (draft.provenance === 'restored_automatic') draft.provenance = 'manual'
+    }
     validateBatch(domain, session, source, [draft])
+    const idem = hash(['manual', source, draft, replace, channel])
+    const previous = this.db.prepare('SELECT receipt FROM proposals WHERE domain=? AND session=? AND idem=?')
+      .get(domain, session, idem)
+    if (previous?.receipt) return parse(previous.receipt)
+    const p = this.createBatch(domain, session, source, [draft], source.turnId, idem, 'auto')
+    return this.finishBatch(domain, session, p.id, p.revision, p.digest, [{ index: 0, replace }], {
+      decision: idem, channel,
+    })
+  }
+
+  undoAutomatic(domain: string, session: string, ref: Ref, oneTimeStore: string | undefined,
+    restore?: { previousRev: number; source: Source }) {
     return this.tx(() => {
-      const idem = hash(['manual', source, draft, replace, channel])
-      const previous = this.db
-        .prepare('SELECT receipt FROM proposals WHERE domain=? AND session=? AND idem=?')
-        .get(domain, session, idem)
-      if (previous?.receipt) return parse(previous.receipt)
-      const p = this.createBatch(domain, session, source, [draft], source.turnId, idem, 'auto')
-      return this.finishBatch(domain, session, p.id, p.revision, p.digest, [{ index: 0, replace }], {
-        decision: idem,
-        channel,
-      })
+      const rule = this.read(domain, ref.id, ref.rev)
+      if (!rule) throw new StoreError('conflict')
+      if (rule.channel !== 'automatic') throw new StoreError('invalid_command')
+      if (oneTimeStore !== undefined) {
+        if (!rule.evidence || !canMarkOneTime(rule, session, oneTimeStore)) throw new StoreError('invalid_source')
+        this.maintenance.markOneTime(rule.source, rule.evidence)
+        this.audit(domain, session, 'one_time', ref)
+      }
+      if (!restore) {
+        this.revokeCurrent(domain, ref.id, ref.rev, session)
+        return { status: 'revoked', ...ref }
+      }
+      const before = this.previous(domain, ref.id, ref.rev)
+      if (before?.rev !== restore.previousRev) throw new StoreError('conflict')
+      const item = { ...revisionDraft(before), replace: ref, provenance: 'manual', actionInferred: true }
+      const receipt = this.writeManual(domain, session, restore.source, item, ref, 'owner_card', before)
+      return { status: 'restored', entries: receipt.entries }
     })
   }
 
@@ -1384,6 +1485,7 @@ export class MemoryStore {
     digest: string,
     selections: Selection[],
     options?: Omit<ReviewOptions, 'channel'> & { channel?: SaveChannel },
+    transferringExisting = false,
   ): Receipt {
     this.expire(domain)
     const row = this.getProposalRow(domain, session, id)
@@ -1393,7 +1495,7 @@ export class MemoryStore {
     if (!Array.isArray(selections) || selections.length > 32) throw new StoreError('invalid_selection')
     const answer = hash(options?.decision ?? selections)
     if (row.answer === answer && p.receipt) return p.receipt
-    if (selections.some(selection => !selection.replace) && !this.memoryEnabled())
+    if (!transferringExisting && selections.some(selection => !selection.replace) && !this.memoryEnabled())
       throw new StoreError('memory_disabled')
     if (p.state !== 'pending' || (selections.length && this.epoch(domain) !== p.epoch))
       throw new StoreError('conflict', '请重新打开收件箱，核对现行条目后再提交。')

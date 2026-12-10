@@ -338,6 +338,28 @@ test('the scoped manager returns one list projection and only the review choices
   assert.equal((await request('forget', 'project')).error.code, 'invalid_input')
 })
 
+test('settings requires an explicit current writable project for a global scope edit', async () => {
+  let project: { root: string; cwd: string; id: string } | undefined = { root: '/repo', cwd: '/repo/src', id: 'project-A' }
+  let writes = 0
+  const { post, access } = browserFixture({
+    domainOf: () => project,
+    manage: () => { writes++; return { status: 'saved' } },
+  })
+  const expectedContext = { root: project.root, cwd: project.cwd, projectKey: project.id }
+  const payload = { sessionId: 'root', op: 'limit-to-project', scope: 'profile', expectedContext,
+    args: { id: 'global-ref', rev: 1, projectKey: project.id } }
+  const submit = async (extra = {}) => (await (await post('manage', { ...payload, ...extra })).json()).result
+  for (const extra of [{ scope: 'project' }, { expectedContext: undefined }, { args: { ...payload.args, projectKey: 'another' } }])
+    assert.equal((await submit(extra)).error.code, 'unavailable')
+  access.sessionMode = 'read-only'
+  assert.equal((await submit()).error.code, 'read_only')
+  access.sessionMode = 'write'
+  assert.equal((await submit()).ok, true)
+  project = undefined
+  assert.equal((await submit()).error.code, 'unavailable')
+  assert.equal(writes, 1)
+})
+
 test('manager reads and actions stay bound to their session directory, domain and current permissions', async () => {
   let project: { root: string; cwd: string; id: string } | undefined =
     { root: '/repo', cwd: '/repo/app', id: 'project-key' }

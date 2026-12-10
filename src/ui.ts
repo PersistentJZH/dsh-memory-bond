@@ -249,7 +249,7 @@ export function registerUI(ctx: Host, api: MemoryUI, handoff?: ReturnType<typeof
         if (method === 'manage') {
           if (
             !args.op ||
-            !['list', 'search', 'read', 'source', 'revise', 'usage', 'forget', 'undo', 'pin', 'unpin', 'clear-quote'].includes(
+            !['list', 'search', 'read', 'source', 'revise', 'usage', 'forget', 'undo', 'pin', 'unpin', 'clear-quote', 'limit-to-project'].includes(
               args.op,
             ) ||
             !args.args ||
@@ -266,12 +266,14 @@ export function registerUI(ctx: Host, api: MemoryUI, handoff?: ReturnType<typeof
             return failure('invalid_input')
           const write = !['list', 'search', 'read', 'source'].includes(args.op)
           const before = boundContext ?? context()
+          if (args.op === 'limit-to-project' && (!boundContext?.projectKey || args.scope !== 'profile' ||
+              args.args.projectKey !== boundContext.projectKey)) return failure('unavailable')
           if (before.readOnly && write) return failure('read_only', '当前会话处于只读模式')
           const listLease = args.op === 'list' && args.page && args.scope ? 'list:' + args.scope : ''
           const initial = listLease ? stamp(before, args.scope) : ''
           if (unchanged(listLease, initial)) return { ok: true, value: { unchanged: true, lease: args.lease } }
           const check = { reusable: false }
-          const result = await api.manage(agent, args.op, { ...args.args, scope: args.scope }, listLease ? check : undefined, args.page)
+          const result = await api.manage(agent, args.op, { ...args.args, scope: args.scope }, listLease ? check : undefined, args.page, signal)
           if (!stillAllowed()) return failure('unavailable')
           const live = context()
           if (!matchesContext(before, live)) return failure('unavailable')
@@ -338,7 +340,7 @@ export function registerUI(ctx: Host, api: MemoryUI, handoff?: ReturnType<typeof
             .map(chatRule)
           const notices = saved.map(row => ({
             id: row.id, rev: row.rev, scope: row.scope, turnId: row.turnId, topic: row.topic,
-            usage: row.usage, hasPrevious: !!row.previous,
+            usage: row.usage, hasPrevious: !!row.previous, ...(row.canMarkOneTime && { canMarkOneTime: true }),
           }))
           const lease = check.reusable && initial && initial === stamp(live) ? grant('chat', initial) : undefined
           return { ok: true, value: { proposals: conversationCards, rules: visibleRules, saved: notices, context: live, version, lease,

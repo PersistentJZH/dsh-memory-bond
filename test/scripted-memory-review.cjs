@@ -40,7 +40,7 @@ function fixtureRetention(kind, quote, when) {
   return {basis, cue:quote, applicability:when ? 'conditional' : 'general', ...(when && {when})}
 }
 
-function fixtureInterpretation({index, source, proposal, candidates, evidenceTokens}, cases) {
+function fixtureInterpretation({index, source, assistantContext, proposal, candidates, evidenceTokens}, cases) {
   const quote = proposal.user_quote
   if (!source.includes(quote)) throw Error('Fixture received unbound proposal evidence')
   const expected = cases.get(quote) ?? {}
@@ -59,6 +59,7 @@ function fixtureInterpretation({index, source, proposal, candidates, evidenceTok
   if (proposal.replaces && !target) return {index,decision:'skip',reason:'ambiguous_topic'}
   const topic = target && aliases.includes(target.topic) ? target.topic : proposedTopic
   const retention = fixtureRetention(kind, quote, proposal.when)
+  if (assistantContext) retention.contextUse = 'independent'
   const claim = {index,owner,kind,topic, scope:expected.scope ?? proposal.scope, usage:expected.usage ?? proposal.usage,
     retention, ...(owner === 'named' && {subject:expected.subject ?? subject})}
   const value = kind === 'fact' ? selectedValue(action, quote, evidenceTokens) : {directive:action === quote ? true : action}

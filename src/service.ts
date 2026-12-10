@@ -1,3 +1,4 @@
+import { reviewedContext } from './retention.ts'
 import { type PromptLanguage, prompts } from './prompt-copy.ts'
 import { indexLimits, taskMatcher, taskTerms } from './index-policy.ts'
 import { Retrieval, newSearchTrace, recordConditionCandidates, structuredConditionCandidates, type RankedRow, type SearchMode, type SearchOptions, type SearchTrace } from './retrieval.ts'
@@ -11,8 +12,9 @@ import { refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory, submitte
 import { resolveDomainCached, type AccessDomain } from './domain.ts'
 import {
   MemoryStore,
+  canLimitToProject,
+  canMarkOneTime,
   inputClaimKey,
-  revisionDraft,
   StoreError,
   type DraftItem,
   type Proposal,
@@ -51,6 +53,8 @@ import { currentImport, scanImport, type FileSelection } from './file-import.ts'
 import { notifyUI } from './ui.ts'
 import { actionInDomain } from './command-scope.ts'
 import { previousScopeAgreement } from './scope-narrowing.ts'
+import { currentGuidance, guidanceComparisonPrompt, reviewRepositoryGuidance } from './guidance.ts'
+import { compareWithModel, type ReviewSdk } from './model-review.ts'
 
 export const indexName = 'project-memory:index'
 // Set by a complete scoped projection only when its rows depend exclusively on SQLite and
@@ -89,7 +93,7 @@ export const publicRule = (r: Rule) => ({
 })
 function managerRule(rule: Rule, indexed: boolean, delivered: boolean) {
   const canChangeUsage = !rule.sensitive && rule.kind !== 'fact' && !isKnowledge(rule)
-  return { ...publicRule(rule), canChangeUsage, indexed, delivered }
+  return { ...publicRule(rule), canChangeUsage, canLimitToProject: canLimitToProject(rule), indexed, delivered }
 }
 const exactMemoryId = /^(mem-[\da-f-]+)(?:@(\d+))?$/u
 
@@ -230,7 +234,9 @@ export class ProjectMemory {
   readonly profile: string
   readonly config: PluginConfig
   readonly append: RecordEvent
-  constructor(ctx: Host, profile: string, config: PluginConfig, append: RecordEvent) {
+  private readonly reviewSdk?: ReviewSdk
+  constructor(ctx: Host, profile: string, config: PluginConfig, append: RecordEvent, reviewSdk?: ReviewSdk) {
+    this.reviewSdk = reviewSdk
     this.append = append
     this.store = new MemoryStore(profile, config.historyDays)
     this.retrieval = new Retrieval(this.store)
@@ -560,11 +566,12 @@ export class ProjectMemory {
   async manage(
     agent: Agent,
     op: string,
-    args: { id?: unknown; rev?: unknown; sourceRev?: unknown; query?: unknown; action?: unknown; mode?: unknown; usage?: unknown; scope?: 'project' | 'profile'; locale?: 'en' | 'zh' },
+    args: { id?: unknown; rev?: unknown; sourceRev?: unknown; query?: unknown; action?: unknown; mode?: unknown; usage?: unknown; reason?: unknown; projectKey?: unknown; scope?: 'project' | 'profile'; locale?: 'en' | 'zh' },
     check?: ProjectionCheck,
     page?: {offset: number; limit: number},
+    signal?: AbortSignal,
   ) {
-    const write = ['revise', 'usage', 'forget', 'undo', 'pin', 'unpin', 'clear-quote'].includes(op)
+    const write = ['revise', 'usage', 'forget', 'undo', 'pin', 'unpin', 'clear-quote', 'limit-to-project'].includes(op)
     const d = this.rootDomain(agent, write)
     if (op === 'list') {
       const view = this.view(agent, args.scope, check)
@@ -590,12 +597,28 @@ export class ProjectMemory {
     if (op === 'read' || op === 'source') return this.readManagedRule(agent, owner, ref, op === 'source')
     if (!write) throw new StoreError('invalid_command')
     const old = this.store.read(owner.id, ref.id, ref.rev)
+    if (op === 'limit-to-project' && !old && owner.id === this.personal.id && args.scope === 'profile' &&
+      d.id !== this.personal.id && args.projectKey === d.id) {
+      const replay = this.store.projectLimitReplay(d.id, ref)
+      if (replay) {
+        const moved = this.store.read(d.id, replay.id, replay.rev)
+        if (moved) return { status: this.validity(d, moved).ok ? 'duplicate' : 'review_required', entries: [replay] }
+      }
+    }
     if (!old) throw new StoreError('conflict')
     switch (op) {
+      case 'limit-to-project': {
+        if (args.scope !== 'profile' || owner.id !== this.personal.id || d.id === this.personal.id ||
+          args.projectKey !== d.id || !canLimitToProject(old)) throw new StoreError('invalid_scope')
+        const result = await this.limitManagedToProject(agent, d, old, signal ?? new AbortController().signal)
+        notifyUI(this.ctx, agent.id)
+        return result
+      }
       case 'revise':
         return this.reviseManagedRule(agent, owner, old, args.action)
       case 'undo': {
-        const result = this.undoAutomaticSave(agent, owner, old)
+        if (args.reason !== undefined && args.reason !== 'one_time') throw new StoreError('invalid_item')
+        const result = this.undoAutomaticSave(agent, owner, old, args.reason === 'one_time')
         notifyUI(this.ctx, agent.id)
         return result
       }
@@ -629,6 +652,49 @@ export class ProjectMemory {
     if (!owner || (args.scope && args.scope !== (owner.id === this.personal.id ? 'profile' : 'project')))
       throw new StoreError('not_found')
     return { owner, ref }
+  }
+  private async limitManagedToProject(agent: Agent, project: AccessDomain, old: Rule, signal: AbortSignal) {
+    const generation = this.store.enabledGeneration()
+    const route = agent.model?.current()
+    const loaded = loadedGuidance(agent.session, project, this.ctx)
+    const fields = ruleFields(old)
+    const draft = manualItem(project, fields, loaded)
+    const check = () => {
+      signal.throwIfAborted()
+      const current = this.rootDomain(agent, true)
+      const activeRoute = agent.model?.current()
+      if (current.id !== project.id || current.root !== project.root || current.cwd !== project.cwd ||
+          this.store.enabledGeneration() !== generation || activeRoute?.model !== route?.model ||
+          activeRoute?.provider !== route?.provider) throw new StoreError('unavailable')
+      if (!isDeepStrictEqual(this.store.read(this.personal.id, old.id, old.rev), old)) throw new StoreError('conflict')
+      if (draft.guidance.status !== 'unavailable' && !currentGuidance(project, old.paths, draft.guidance))
+        throw new StoreError('stale_guidance')
+    }
+    if (draft.guidance.status === 'review_required' && generation !== undefined && this.reviewSdk && route && !old.sensitive &&
+      !skipsAutomaticMemory([old.action, old.when, old.exceptions, old.user_quote, old.subject, old.semanticTopic,
+        ...old.paths, ...(old.keywords ?? [])].join('\n'))) {
+      await reviewRepositoryGuidance(project, [fields], loaded, async (payload, filesCurrent) => {
+        const checkRequest = () => {
+          check()
+          if (!filesCurrent()) throw new StoreError('stale_guidance')
+        }
+        const reply = await compareWithModel(this, this.reviewSdk, route, 'project-memory-guidance',
+          guidanceComparisonPrompt, payload, signal, 4096, checkRequest)
+        checkRequest()
+        return reply
+      })
+    }
+    check()
+    return this.store.limitToProject(project.id, old, this.recordEdit(agent, old), () => {
+      check()
+      const item = manualItem(project, fields, loadedGuidance(agent.session, project, this.ctx))
+      const valid = validateRule(project, item)
+      const needsReview = !valid.ok && (item.guidance.status === 'unavailable' ||
+        ['repo_guidance_review_required', 'needs_clarification'].includes(valid.reason ?? ''))
+      if (!valid.ok && !needsReview) throw new StoreError(valid.reason ?? 'needs_review')
+      if (this.projectConflict(project.id, item)) throw new StoreError('scope_move_conflict')
+      return { guidance: item.guidance, hard: item.hard, needsReview }
+    })
   }
   private async searchManagedRules(
     agent: Agent, d: AccessDomain, query: string, mode?: SearchMode, filter?: SearchOptions['scope'], locale?: 'en' | 'zh',
@@ -751,19 +817,15 @@ export class ProjectMemory {
     notifyUI(this.ctx, agent.id)
     return { status: 'saved', entries: receipt.entries }
   }
-  private undoAutomaticSave(agent: Agent, owner: AccessDomain, rule: Rule) {
+  private undoAutomaticSave(agent: Agent, owner: AccessDomain, rule: Rule, oneTime: boolean) {
+    const oneTimeStore = oneTime ? this.storeId(agent.session) : undefined
+    if (oneTimeStore !== undefined && !canMarkOneTime(rule, agent.id, oneTimeStore)) throw new StoreError('invalid_source')
     if (rule.channel !== 'automatic') throw new StoreError('invalid_command')
     const ref = { id: rule.id, rev: rule.rev }
-    const before = isKnowledge(rule) ? undefined : this.restorable(owner, rule)
-    if (!before) {
-      this.store.revoke(owner.id, ref.id, ref.rev, agent.id)
-      return { status: 'revoked', ...ref }
-    }
-    // The restored revision keeps its applicability and receives a new manual edit receipt.
-    const source = this.recordEdit(agent, ref)
-    const item = { ...revisionDraft(before), replace: ref, provenance: 'manual', actionInferred: true }
-    const receipt = this.store.commitManual(owner.id, agent.id, source, item, ref, 'owner_card')
-    return { status: 'restored', entries: receipt.entries }
+    const previous = isKnowledge(rule) ? undefined : this.restorable(owner, rule)
+    return this.store.undoAutomatic(owner.id, agent.id, ref, oneTimeStore, previous && {
+      previousRev: previous.rev, source: this.recordEdit(agent, ref),
+    })
   }
   private withdrawn(agent: Agent, d: AccessDomain) {
     const withdrawn = new Set(this.store.withdrawn(d.id, agent.id))
@@ -1019,7 +1081,7 @@ export class ProjectMemory {
     if (blocks.length && !authorized.length) return { events: [], records, reason: 'source_unavailable' }
     const events = authorized.filter(block => (root === agent || !block.question) && !skipsAutomaticMemory(block.text) &&
       !skipsUserMemory(messageText(records.get(block.seq)?.data)))
-    return { events: agent === root ? events : events.map(({formSelections, ...block}) => block), records }
+    return { events: agent === root ? events : events.map(({formSelections, assistantContext, ...block}) => block), records }
   }
   private applyProposals(root: Agent, agent: Agent, d: AccessDomain, turnId: string, input: unknown,
     options: { background?: boolean; reviewEpochs?: Map<string, number>; inputSlots?: readonly MemorySlot[]; selections?: readonly (SelectionEvidence | undefined)[] }) {
@@ -1056,6 +1118,12 @@ export class ProjectMemory {
         }
         const [prepared] = prepareItems(d, { items: [ruleFields(row)] }, events, row.scope === 'project' ? guidance : [])
         const seq = prepared.evidence!.seq
+        const assistantContext = row[reviewedContext]
+        if (assistantContext) {
+          if (!events.some(e => e.seq === seq && e.block === prepared.source?.block &&
+              isDeepStrictEqual(e.assistantContext, assistantContext))) throw new StoreError('invalid_source')
+          prepared.source = { ...prepared.source!, assistantContextSeq:assistantContext.seq }
+        }
         const selection = selections?.[index]
         if (selection) {
           const eligible = root === agent && row.kind !== 'fact' &&
@@ -1320,7 +1388,9 @@ export class ProjectMemory {
       action: string
       exceptions: string
       previous?: string
+      canMarkOneTime?: true
     }[] = []
+    const receiptStore = this.storeId(agent.session)
     for (const scope of scopes) {
       const profile = scope.id === this.personal.id
       for (const ref of this.store.delivered(scope.id, agent.id)) delivered.add(ref.id + '@' + ref.rev)
@@ -1346,6 +1416,7 @@ export class ProjectMemory {
             action: rule.action,
             exceptions: rule.exceptions,
             ...(before ? { previous: before } : {}),
+            ...(canMarkOneTime(rule, agent.id, receiptStore) && { canMarkOneTime: true as const }),
           })
         }
         if (status.ok) eligible.push(rule)
@@ -1511,7 +1582,8 @@ export class ProjectMemory {
       ...(r.source.formSelection && this.mayReadSourceSession(r) && { formSelection: r.source.formSelection }),
       ...(verified && r.evidence && this.mayReadSourceSession(r) && {
         evidence: 'verified_user_quote',
-        source: { session_id: r.source.sessionId, turn: r.source.turnId, ...r.evidence },
+        source: { session_id: r.source.sessionId, turn: r.source.turnId, ...r.evidence,
+          ...(r.source.assistantContextSeq !== undefined && {assistant_context_seq: r.source.assistantContextSeq}) },
       }),
     }
   }

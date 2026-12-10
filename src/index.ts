@@ -3,7 +3,8 @@ import { newCitationTarget } from './answer-sources.ts'
 import { isAbsolute } from 'node:path'
 import { ProjectMemory, indexName, publicRule } from './service.ts'
 import { indexLimits } from './policy.ts'
-import { prompts } from './prompt-copy.ts'
+import { prompts, type PromptLanguage } from './prompt-copy.ts'
+import { memoryStatement } from './memory-statement.ts'
 import { proposalContract, proposalReply } from './propose-contract.ts'
 import { reviewProposals } from './proposal-review.ts'
 import { registerMaintenance } from './maintenance.ts'
@@ -35,8 +36,11 @@ const parameters = (properties: object, required: string[]) => ({
 const string = { type: 'string' }
 type Input = Record<string, unknown>
 // The assistant uses the same scope names to search, read and write a memory.
-const modelRule = <T extends { scope: string }>(row: T) =>
-  row.scope === 'profile' ? { ...row, scope: 'global' } : row
+function modelRule<T extends { scope: string; action?: string }>(row: T, language: PromptLanguage) {
+  const statement = memoryStatement(row, language, true)
+  return { ...row, scope: row.scope === 'profile' ? 'global' : row.scope,
+    ...(statement && statement !== row.action ? { statement } : {}) }
+}
 /**
  * Map a tool execution failure to the short status code sent back to the model. Never send
  * filesystem paths or driver diagnostics in a model result. StoreError's own `.code` is the clean
@@ -108,7 +112,7 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
     return unavailable('@deepseek-ai/dsh-session or @deepseek-ai/dsh-session-store.appendPluginRecord')
   const hostIssues = reviewSdk ? [] : ['model_review_sdk_unavailable']
   if (hostIssues.length) ctx.logger.warn('Memory Bond automatic writes and background review need the host model SDK. See /project-memory status.')
-  const memory = new ProjectMemory(ctx, profile, { ...config, ...indexLimits(config) }, appendPluginRecord)
+  const memory = new ProjectMemory(ctx, profile, { ...config, ...indexLimits(config) }, appendPluginRecord, reviewSdk)
   ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
     try { memory.captureTask(agent, message, turn) } catch { /* A failed scope read leaves the ordinary search hint available. */ }
   })
@@ -296,7 +300,7 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
         const seen = shownSearchRows(agent, context)
         let noNewEvidence = Boolean(seen)
         const results = rows.map(rule => {
-          const full = modelRule(publicRule(rule))
+          const full = modelRule(publicRule(rule), memory.promptLanguage(agent))
           if (!seen?.has(rule.id) || seen.get(rule.id) !== searchRowDigest(full)) {
             noNewEvidence = false
             return full
@@ -343,7 +347,7 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
       if (memory.assistantGeneration() !== generation) return { status: 'memory_disabled' }
       const d = memory.domain(agent)
       if (!d || d.id !== initial.id) return { status: 'not_found' }
-      const result = 'scope' in row ? modelRule(row) : row
+      const result = 'scope' in row ? modelRule(row, memory.promptLanguage(agent)) : row
       if ('id' in row && row.id !== undefined) {
         const owner = memory.owner(agent, d, row.id)
         const current = owner && memory.current(owner, row.id, row.rev)
