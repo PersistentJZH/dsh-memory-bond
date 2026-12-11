@@ -7,6 +7,7 @@
   <a href="https://www.npmjs.com/package/dsh-memory-bond"><img src="https://img.shields.io/npm/v/dsh-memory-bond.svg" alt="npm version"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   <a href="https://github.com/PersistentJZH/dsh-memory-bond/actions/workflows/test.yml"><img src="https://github.com/PersistentJZH/dsh-memory-bond/actions/workflows/test.yml/badge.svg" alt="Build and test status"></a>
+  <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-community-1c1c1e.svg" alt="LINUX DO community"></a>
 </p>
 <p align="center"><a href="./README.zh-CN.md">简体中文</a> · <a href="#quick-install">Install</a> · <a href="#features">Features</a> · <a href="#common-commands">Common commands</a> · <a href="#privacy">Privacy</a> · <a href="./docs/development/README.md">Development and release guide</a></p>
 
@@ -240,3 +241,7 @@ We welcome pull requests that improve the code, tests or documentation. For sour
 ## License
 
 The Memory Bond core plugin is distributed under the [MIT License](./LICENSE). For the sources and licenses of the optional embedding models and their inference runtime, see the [third-party notices](./native/embeddings/NOTICE.md).
+
+## Community
+
+This project is shared in the [LINUX DO](https://linux.do/) community.
