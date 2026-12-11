@@ -104,17 +104,25 @@ const auxiliary = new Set('do does did have has had be am is are was were will w
 const choiceDelimiter = /([，。；,;!?！？、]|\b(?:and|but|or|nor|yet)\b|以及|和|但|但是|而|却|不过|\.(?=\s|$))/u
 const contrastDelimiter = /^(?:but|yet|但|但是|却|不过|而)$/u
 const wholeDelimiter = new RegExp('^(?:' + choiceDelimiter.source + ')$', 'u')
-const choiceVerb = /喜爱|热爱|偏好|偏爱|喜欢|讨厌|反感|厌恶|拒绝|希望|想要|(?<![可恋])爱|恨|prefer|like|love|enjoy|want|hate|dislike|avoid|adore|favor|favour/iu
+// Whole tokens only: "gloves" must stay an object rather than matching "love".
+const predicateWord = /^(?:喜爱|热爱|偏好|偏爱|喜欢|讨厌|反感|厌恶|拒绝|希望|想要|爱|恨|prefers?|preferred|likes?|liked|loves?|loved|enjoys?|enjoyed|wants?|wanted|hates?|hated|dislikes?|disliked|avoids?|avoided|adores?|adored|favou?rs?|favou?red)$/iu
 // Whole tokens only: an object such as 不锈钢 must stay a choice anchor.
 const negationWord = /^(?:not|never|without|no|n['’]t|don['’]?t|doesn['’]?t|didn['’]?t|isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t|won['’]?t|wouldn['’]?t|can['’]?t|cannot|couldn['’]?t|shouldn['’]?t|不|没|没有|无|别|勿|非|未|从不|从未|(?:我|你|他|她|它|我们|你们|他们|她们|都|也|还|并)(?:不|没))$/iu
 // Only the chosen object is a choice anchor. Predicates, pronouns, negations and
 // auxiliaries otherwise hide a swapped object by matching themselves.
-const isAnchor = (word: string) => !preferenceFraming.has(word) && !choiceVerb.test(word) &&
+const isAnchor = (word: string) => !preferenceFraming.has(word) && !predicateWord.test(word) &&
   !negationWord.test(word) && !auxiliary.has(word)
+// Limited to plural/comparative suffixes: "port" must not cover "portals".
 function phraseCovers(words: Set<string>, token: string) {
   if (words.has(token)) return true
-  if (token.length < 4 || !/^[a-z]+$/u.test(token)) return false
-  for (const word of words) if (word.startsWith(token) && word.length - token.length <= 3) return true
+  if (!/^[a-z]+$/u.test(token)) return false
+  for (const word of words) {
+    if (!/^[a-z]+$/u.test(word) || word.length <= token.length) continue
+    const suffix = word.slice(token.length)
+    if (suffix === 's' || suffix === 'es' || suffix === 'er' || suffix === 'est') return true
+    if (token.endsWith('e') && (word === token.slice(0, -1) + 'er' || word === token.slice(0, -1) + 'est')) return true
+    if (token.endsWith('y') && (word === token.slice(0, -1) + 'ier' || word === token.slice(0, -1) + 'iest')) return true
+  }
   return false
 }
 function choicePhrases(text: string) {
@@ -129,7 +137,7 @@ function choicePhrases(text: string) {
     }
     const words = searchWords(part)
     const local = negativePreference.test(part)
-    const independent = local || choiceVerb.test(part)
+    const independent = local || words.some(word => predicateWord.test(word))
     const negative: boolean = independent ? local : contrast ? false : inherited
     if (independent || contrast) inherited = negative
     contrast = false
