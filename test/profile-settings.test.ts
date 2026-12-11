@@ -508,3 +508,28 @@ test('an enable rejected by either database at commit cannot grant capture', t =
     } finally { reopened.close() }
   }
 })
+
+test('settings report installed semantic models and pending index work without exposing memory text', async () => {
+  const store = {
+    memoryEnabled: () => true,
+    setMemoryEnabled: () => {},
+    consolidation: { status: () => ({ enabled: false }) },
+    vectorProgress: (languages: readonly string[]) => ({ pending: languages.includes('zh') ? 3 : 0, total: 5 }),
+  }
+  const { post } = browserFixture({ store, retrieval: { vectors: { languages: ['zh'] } } })
+  const result = (await (await post('get-settings', {})).json()).result
+  assert.deepEqual(result.value.semantic, { languages: ['zh'], pending: 3, total: 5 })
+  assert.equal(result.value.semantic.languages.length, 1)
+  assert.equal('action' in result.value, false)
+})
+
+test('settings keep keyword search available when semantic models are absent', async () => {
+  const store = {
+    memoryEnabled: () => true,
+    setMemoryEnabled: () => {},
+    consolidation: { status: () => ({ enabled: false }) },
+  }
+  const { post } = browserFixture({ store })
+  const result = (await (await post('get-settings', {})).json()).result
+  assert.deepEqual(result.value.semantic, { languages: [], pending: 0, total: 0 })
+})

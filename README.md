@@ -49,22 +49,14 @@ Memory Bond supports DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`. For changes in ea
 
 <a id="optional-language-models"></a>
 <a id="optional-semantic-search"></a>
+<a id="semantic-search"></a>
 
 <details>
-<summary>Optional semantic search: search by meaning</summary>
+<summary>Semantic search: included by default, computed locally</summary>
 
-**The core plugin uses keyword search by default. Semantic search models are a separate install.** The core plugin can already save memories and bring applicable agreements into new chats. Semantic search adds local matching by meaning. For example, asking “What should I check before shipping?” can surface a memory titled “Release verification steps.”
+Memory Bond installs its English and Chinese embedding models with the plugin, so **Settings → Memory** shows the local index state without a separate setup step. Embedding computation runs on your machine; memories included in a chat still go to your configured model provider as usual.
 
-The model files ship with the Memory Bond source. Clone the repository, change into its root directory and run `npm ci` with Node.js **22.18 or later**. [Source repository](https://github.com/PersistentJZH/dsh-memory-bond)
-
-Quit DeepSeek Harness and run the command for each language you want from that same directory. Here, `$PWD` is the repository root and `link:` links the local language pack into the profile that holds the core plugin. These commands use the Desktop profile.
-
-```sh
-dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/en"
-dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/zh"
-```
-
-Keep the checkout and its `node_modules` directory in place. Restart DeepSeek Harness and run `/project-memory status`. `embeddingLanguages` lists the detected languages. Bond indexes existing entries in the background.
+The models are shipped as optional npm packages. If an installer skips optional dependencies (for example with `--omit=optional`), keyword search keeps working and the status line in **Settings → Memory** says semantic search is not active; no index is built while no model is available. When a model is available, Bond indexes existing memories in the background and reports how many entries are left. Semantic results can be incomplete until indexing finishes. The [source repository](https://github.com/PersistentJZH/dsh-memory-bond) lists the model packages and their hashes.
 
 </details>
 
@@ -77,7 +69,7 @@ Memory Bond extends what DeepSeek Harness can do through a plugin without hiding
 - **Rules that fit the checkout.** Bond checks the worktree, branch, Make or Just targets and repository instructions before recall; revisions whose evidence no longer holds are flagged for review.
 - **Handoffs for unfinished tasks.** Capture progress, evidence and next steps in an editable card and continue in a new chat in the same project without re-explaining.
 - **Jump from an answer to the original chat.** Ask “When did I say that?” and follow the link to your original words; revise or withdraw a memory by revision.
-- **Local storage and search.** Memories live in local SQLite and search by keyword; install the English or Chinese embedding model to also find related wording by meaning.
+- **Local storage and search.** Memories live in local SQLite and search by keyword; the included English and Chinese models also find related wording by meaning.
 - **Backups and transfers.** Restore a manual or scheduled snapshot, or move selected memories to another computer in a passphrase-encrypted package.
 - **Repository knowledge.** Import conventions from `AGENTS.md`, `CLAUDE.md` or Claude Code project memory after review; export shared agreements to the worktree for Git review.
 
@@ -119,7 +111,7 @@ Enter these commands in a writable project chat. `<…>` marks a value to supply
 | `/project-memory help` | Lists command syntax. |
 | `/project-memory status` | Shows current entries, their IDs and revisions, entries needing review and installed embedding languages. |
 | `/project-memory inbox` | Lists pending suggestions and the parameters needed to review them. |
-| `/project-memory search [mode] <query>` | Searches memories. Choose `--keyword`, `--semantic` or `--hybrid`; semantic search requires a local embedding model for the relevant language. |
+| `/project-memory search [mode] <query>` | Searches memories. Choose `--keyword`, `--semantic` or `--hybrid`; semantic search uses the local embedding models included with the plugin. |
 | `/project-memory read <ID@rev>` | Reads an entry and its applicability conditions. |
 | `/project-memory source <ID@rev>` | Shows verifiable sources and retained quotes. |
 | `/project-memory why <ID@rev>` | Shows source evidence and the history of revisions, withdrawals and other changes. |
@@ -217,7 +209,7 @@ The script took the first result whenever it searched. Under that policy, adding
 
 ## FAQ and privacy
 
-**Do I need another model or a vector service?** Your configured Harness model handles capture and review. Keyword search works as soon as the plugin is enabled. English and Chinese embedding models run locally and are optional. [Set up semantic search](#optional-semantic-search)
+**Do I need another model or a vector service?** Your configured Harness model handles capture and review. Keyword search works as soon as the plugin is enabled. English and Chinese embedding models are installed with the plugin and run locally. [Learn about semantic search](#semantic-search)
 
 **What stays on my machine?** Memories, retained quotes and revision history live in your Harness profile. The SQLite database (`memory-bond/memory.sqlite`) and its managed backups are unencrypted. Search runs locally. Memories and quotes included in a model request go to your configured provider. [Storage and data flow](./SECURITY.md)
 

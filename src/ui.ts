@@ -6,7 +6,7 @@ import type { Host } from './host.ts'
 import type { ProjectMemory, publicRule } from './service.ts'
 import type { Ref } from './store.ts'
 
-type MemoryUI = Pick<ProjectMemory, 'view' | 'review' | 'manage' | 'domainOf' | 'store' | 'turnReceipts' | 'answerSources' |
+type MemoryUI = Pick<ProjectMemory, 'view' | 'review' | 'manage' | 'domainOf' | 'store' | 'retrieval' | 'turnReceipts' | 'answerSources' |
   'listConsolidation' | 'decideConsolidation'>
 type ReviewView = Pick<ReturnType<MemoryUI['view']>, 'proposals' | 'rules'>
 type ReviewInput = Parameters<MemoryUI['review']>[1]
@@ -66,6 +66,15 @@ function chatRule<T extends ReturnType<typeof publicRule>>(rule: T) {
   return rule.usage === 'on_demand' && rule.topic
     ? { id: rule.id, rev: rule.rev, scope: rule.scope, topic: rule.topic, usage: rule.usage }
     : rule
+}
+// Settings read this snapshot without exposing any memory text: only which models are
+// installed and how many heads still wait in the durable vector queue. A profile without
+// the optional model packages reports no languages, which the settings page renders as off.
+function semanticSettings(api: MemoryUI) {
+  const languages = api.retrieval?.vectors.languages ?? []
+  if (!languages.length) return { languages: [], pending: 0, total: 0 }
+  const progress = api.store.vectorProgress?.(languages) ?? { pending: 0, total: 0 }
+  return { languages: [...languages], pending: progress.pending, total: progress.total }
 }
 function hasReviewCards(value: object): value is ReviewView {
   return 'proposals' in value && Array.isArray(value.proposals) && 'rules' in value
@@ -155,6 +164,7 @@ export function registerUI(ctx: Host, api: MemoryUI, handoff?: ReturnType<typeof
             }
           }
           return { ok: true, value: { memoryEnabled: api.store.memoryEnabled(), consolidation: api.store.consolidation.status(),
+            semantic: semanticSettings(api),
             readOnly, version: settings.version, snapshotVersion: api.store.maintenance?.backupVersion(),
             scheduleVersion: api.store.maintenance?.scheduleVersion() } }
         }

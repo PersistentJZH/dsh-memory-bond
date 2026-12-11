@@ -1,0 +1,55 @@
+name: Publish Memory Bond models
+
+# The embedding packages are static artifacts with independent versions. Publish them
+# manually (dry run by default), in dependency order, and only from main. This workflow is
+# separate from the core release so the verified core tarball is never rebuilt here.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Package to publish'
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - runtime
+          - en
+          - zh
+      dry_run:
+        description: 'Pack and check only; do not upload'
+        required: true
+        default: true
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: publish-memory-bond-models
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # npm Trusted Publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Publish selected packages
+        env:
+          TARGET: ${{ inputs.target }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--target "$TARGET")
+          if [[ "$DRY_RUN" == "true" ]]; then args+=(--dry-run); fi
+          node scripts/publish-models.mjs "${args[@]}"
