@@ -285,8 +285,14 @@ test('reviewed prose preserves taste, frequency and identity while allowing a na
     ['I like coffee and dislike tea.', 'The user dislikes coffee and likes tea.'],
     ['I don’t like coffee and tea.', 'The user dislikes coffee but likes tea.'],
     ['I don’t like coffee and tea.', 'The user dislikes coffee but tea is great.'],
+    ['I don’t like coffee and tea.', 'I don’t like tea but like coffee.'],
+    ['I love coffee and dislike tea.', 'I love tea and dislike coffee.'],
+    ['I love coffee and hate tea.', 'I hate coffee and love tea.'],
     ['我不喜欢咖啡和茶。', '用户喜欢咖啡和茶。'],
     ['我不喜欢咖啡和茶。', '用户不喜欢咖啡，但茶很好。'],
+    ['我不喜欢咖啡和茶。', '我不喜欢茶，但喜欢咖啡。'],
+    ['我喜爱咖啡，讨厌茶。', '我喜爱茶，讨厌咖啡。'],
+    ['我喜欢不锈钢。', '用户不喜欢塑料。'],
     ['I prefer warm light.', 'The user always prefers warm light.'],
     ['I prefer warm light.', 'The user dislikes warm light.'],
     ['I prefer warm light.', 'The user prefers coffee.'],
@@ -297,6 +303,10 @@ test('reviewed prose preserves taste, frequency and identity while allowing a na
   assert.equal(summarize('I usually prefer warm light.', 'The user normally prefers warmer light.'), 'The user normally prefers warmer light.')
   assert.equal(summarize('I like coffee and tea.', 'The user likes tea and coffee.'), 'The user likes tea and coffee.')
   assert.equal(summarize('我喜欢咖啡和茶。', '用户喜欢茶和咖啡。'), '用户喜欢茶和咖啡。')
+  assert.equal(summarize('我不吃辣。', '用户不吃辣。'), '用户不吃辣。')
+  assert.equal(summarize('我不喜欢咖啡。', '用户不喜欢咖啡。'), '用户不喜欢咖啡。')
+  assert.equal(summarize('I love coffee and hate tea.', 'I hate tea and love coffee.'), 'I hate tea and love coffee.')
+  assert.equal(summarize('我喜爱咖啡，讨厌茶。', '我讨厌茶，喜爱咖啡。'), '我讨厌茶，喜爱咖啡。')
 })
 
 test('a new context inheriting a sensitive topic omits the reviewer’s prose', () => {

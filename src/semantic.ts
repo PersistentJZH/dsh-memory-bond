@@ -93,7 +93,10 @@ const preferenceQualifiers = [
   /最多|至多|不超过|\b(?:at most|no more than|up to)\b/iu,
   /最少|至少|不少于|\b(?:at least|no fewer than)\b/iu,
 ]
-const preferenceFraming = new Set('用户 本人 偏好 喜好 喜欢 希望 一点 一些 少 就 行 一般 通常 偶尔 i my me we user users prefer prefers like likes usually less'.split(' '))
+const preferenceFraming = new Set(('用户 本人 偏好 喜好 喜欢 希望 一点 一些 少 就 行 一般 通常 偶尔 ' +
+  'i me my mine we us our ours you your yours he him his she her hers they them their theirs it its ' +
+  'user users prefer prefers like likes usually less').split(' '))
+const auxiliary = new Set('do does did have has had be am is are was were will would can could should may might must'.split(' '))
 // Coordinating conjunctions split choices so "like coffee and dislike tea" cannot
 // be validated as one negative phrase. A fragment without its own predicate
 // inherits the previous choice's polarity, except across a contrast: "dislikes
@@ -101,7 +104,19 @@ const preferenceFraming = new Set('用户 本人 偏好 喜好 喜欢 希望 一
 const choiceDelimiter = /([，。；,;!?！？、]|\b(?:and|but|or|nor|yet)\b|以及|和|但|但是|而|却|不过|\.(?=\s|$))/u
 const contrastDelimiter = /^(?:but|yet|但|但是|却|不过|而)$/u
 const wholeDelimiter = new RegExp('^(?:' + choiceDelimiter.source + ')$', 'u')
-const choiceVerb = /喜欢|偏好|偏爱|讨厌|反感|厌恶|拒绝|希望|想要|prefer|like|love|enjoy|want|hate|dislike|avoid|favor|favour/iu
+const choiceVerb = /喜爱|热爱|偏好|偏爱|喜欢|讨厌|反感|厌恶|拒绝|希望|想要|(?<![可恋])爱|恨|prefer|like|love|enjoy|want|hate|dislike|avoid|adore|favor|favour/iu
+// Whole tokens only: an object such as 不锈钢 must stay a choice anchor.
+const negationWord = /^(?:not|never|without|no|n['’]t|don['’]?t|doesn['’]?t|didn['’]?t|isn['’]?t|aren['’]?t|wasn['’]?t|weren['’]?t|won['’]?t|wouldn['’]?t|can['’]?t|cannot|couldn['’]?t|shouldn['’]?t|不|没|没有|无|别|勿|非|未|从不|从未|(?:我|你|他|她|它|我们|你们|他们|她们|都|也|还|并)(?:不|没))$/iu
+// Only the chosen object is a choice anchor. Predicates, pronouns, negations and
+// auxiliaries otherwise hide a swapped object by matching themselves.
+const isAnchor = (word: string) => !preferenceFraming.has(word) && !choiceVerb.test(word) &&
+  !negationWord.test(word) && !auxiliary.has(word)
+function phraseCovers(words: Set<string>, token: string) {
+  if (words.has(token)) return true
+  if (token.length < 4 || !/^[a-z]+$/u.test(token)) return false
+  for (const word of words) if (word.startsWith(token) && word.length - token.length <= 3) return true
+  return false
+}
 function choicePhrases(text: string) {
   let inherited = false
   let contrast = false
@@ -120,7 +135,7 @@ function choicePhrases(text: string) {
     contrast = false
     phrases.push({
       words:new Set(words),
-      anchors:words.filter(word => !preferenceFraming.has(word)),
+      anchors:words.filter(isAnchor),
       negative,
     })
   }
@@ -134,10 +149,11 @@ function supportedPreference(row: SemanticCandidate, text: string) {
   if (preferenceQualifiers.some(cue => cue.test(original) !== cue.test(summary))) return false
   const phrases = choicePhrases(summary)
   // A choice keeps its own polarity: reversing which object is liked and which is
-  // disliked must not become a valid paraphrase.
+  // disliked must not become a valid paraphrase. Every chosen object must appear
+  // in one matching phrase, so a shared verb or pronoun cannot mask the swap.
   return choicePhrases(degrees(row.action)).every(({ anchors, negative }) =>
     !anchors.length || phrases.some(phrase =>
-      phrase.negative === negative && anchors.some(word => phrase.words.has(word))))
+      phrase.negative === negative && anchors.every(word => phraseCovers(phrase.words, word))))
 }
 
 function supportedStatement(row: SemanticCandidate) {
