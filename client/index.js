@@ -1262,7 +1262,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const unsubscribeWorkspaces = ctx.workspaces.list.subscribe(listener)
       return () => { unsubscribeSessions(); unsubscribeWorkspaces() }
     }
-    function SourceConversation({ source, ctl, id, rev, headRev = rev, profileQuote, onRead }) {
+    function SourceConversation({ source, ctl, id, rev, headRev = rev, expectedQuote, onRead }) {
       const close = React.useContext(CloseSettings)
       const sessionId = source.session_id
       const turnLabel = React.useId()
@@ -1270,7 +1270,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const pending = React.useRef(null)
       const [opening, setOpening] = useState(false)
       const [error, setError] = useState(false)
-      useEffect(() => () => pending.current?.abort(), [ctl, id, rev, headRev, sessionId, source.seq, source.turn, profileQuote])
+      useEffect(() => () => pending.current?.abort(), [ctl, id, rev, headRev, sessionId, source.seq, source.turn, expectedQuote])
       async function open(event) {
         if (pending.current || !close || sourceLinkState(sessionId) !== 'available') return
         const request = new AbortController()
@@ -1285,13 +1285,13 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
           onRead(result, document.activeElement === trigger)
           if (result?.evidence !== 'verified_user_quote' || result.id !== id || result.rev !== rev ||
               result.source?.session_id !== sessionId || result.source.seq !== source.seq || result.source.turn !== source.turn ||
-              (profileQuote !== undefined && result.quote !== profileQuote) ||
+              (expectedQuote !== undefined && result.quote !== expectedQuote) ||
               sourceLinkState(sessionId) !== 'available') return
           openSource(result.source, result.quote)
           close()
         } catch (err) {
           if (!request.signal.aborted) {
-            if (profileQuote !== undefined && ['unavailable', 'conflict', 'not_found'].includes(err.code))
+            if (expectedQuote !== undefined && ['unavailable', 'conflict', 'not_found'].includes(err.code))
               onRead({ status: err.code }, document.activeElement === trigger)
             else setError(true)
           }
@@ -1319,40 +1319,58 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       return h(React.Fragment, null, h('dt', null, t(label)), h('dd', null, value))
     }
     function RuleSource({ data, ctl, onRead }) {
-      if (data.evidence === 'verified_user_quote' && data.source?.session_id)
-        return h(SourceConversation, { source: data.source, id: data.id, rev: data.rev, ctl, onRead,
-          profileQuote: data.scope === 'profile' ? data.quote : undefined })
+      if (data.quote && ['verified_user_quote', 'retained_quote'].includes(data.evidence))
+        return h(React.Fragment, null, data.evidence === 'verified_user_quote' && data.source?.session_id
+          ? h(SourceConversation, { source: data.source, id: data.id, rev: data.rev, ctl, onRead, expectedQuote: data.quote })
+          : h('span', { className: 'dpm-muted', role: 'status' }, t('source.conversationUnavailable')),
+        h(QuoteDisclosure, { key: data.id + '/' + data.rev, ctl, rule: data, sourceRev: data.rev, label: t('source.viewQuote') }))
       if (data.manualEdit) return h(React.Fragment, null, h('span', null, t('source.manualEdit')), ' · ',
-        h('span', { className: 'dpm-meta' }, t('source.version', { rev: data.rev })))
+        h('span', { className: 'dpm-meta' }, t('source.version', { rev: data.rev })),
+        data.sourceRevisions?.length > 0 && h(QuoteDisclosure, { key: data.rev + '/' + data.sourceRevisions[0],
+          ctl, rule: data, sourceRev: data.sourceRevisions[0], label: t('source.versionQuote', { rev: data.sourceRevisions[0] }) }))
       let status = 'source.none'
       if (data.quote || data.fileImport || data.toolResult) status = 'source.conversationUnavailable'
       else if (data.scope === 'project' && data.hasRetainedQuote) status = 'source.historical'
       return h('span', { className: 'dpm-muted', role: 'status' }, t(status))
     }
-    function RuleDetail({ data, ctl, onRead, sourceError, sourceLoading }) {
+    function conditionFields(data, statement) {
+      const normalize = value => (value || '').normalize('NFKC').toLowerCase().trim()
+      const text = normalize(statement)
+      const when = normalize(data.when)
+      const exception = normalize(data.exceptions)
+      const includesWhen = when && text.includes(when) && (
+        /^(?:when|while|before|after|during|if|unless)\b|(?:时|前|后|期间)$/u.test(when) ||
+        ['when ' + when, 'during ' + when, 'for ' + when + ',', when + '时', when + '期间'].some(clause => text.includes(clause)))
+      const includesException = exception && text.includes(exception) && (
+        /^(?:unless|except)\b|^(?:除非|除了|例外)/u.test(exception) ||
+        ['exception: ', 'except ', 'unless ', '例外:', '除非', '除了'].some(prefix => text.includes(prefix + exception)))
+      return [when && !includesWhen && detailField('detail.when', data.when),
+        exception && !includesException && detailField('review.exceptions', data.exceptions)].filter(Boolean)
+    }
+    function RuleDetail({ data, statement, ctl, onRead, sourceError, sourceLoading }) {
       return h(React.Fragment, null,
         h('dl', { className: 'dpm-detail-fields' },
-          data.when && detailField('detail.when', data.when),
+          ...conditionFields(data, statement),
           data.paths?.length > 0 && detailField('detail.paths',
             data.paths.map(path => h('div', { key: path }, h('code', null, path)))),
           h('dt', null, t('source')), h('dd', { className: 'dpm-source' }, sourceError ?
             h('p', { role: 'alert' }, sourceError) : sourceLoading ?
             h('p', { className: 'dpm-muted', role: 'status' }, t('source.loading')) : h(RuleSource, { data, ctl, onRead })),
-          data.exceptions && detailField('review.exceptions', data.exceptions),
           data.localException && detailField('detail.localException', [data.localException.environment, data.localException.scope].join(' · '))),
         h(KnowledgeDetail, { knowledge: data.knowledge }))
     }
-    function HistoricalQuote({ ctl, id, headRev, sourceRev, focusTarget }) {
+    function SourceQuote({ ctl, rule: { id, rev: headRev, scope }, sourceRev, focusTarget }) {
       const [source, setSource] = useState(null)
       useEffect(() => {
         const request = new AbortController()
-        ctl.call('manage', { op: 'source', args: { id, rev: headRev, sourceRev } }, request.signal)
+        const args = sourceRev === headRev ? { id, rev: headRev } : { id, rev: headRev, sourceRev }
+        ctl.call('manage', { op: 'source', args }, request.signal)
           .then(({ result }) => { if (!request.signal.aborted) setSource(result) })
           .catch(err => { if (!request.signal.aborted) setSource({ status: err.code || err.message }) })
         return () => request.abort()
       }, [ctl, id, headRev, sourceRev])
       if (!source) return h('span', { className: 'dpm-muted', role: 'status' }, t('source.loading'))
-      if (source.id !== id || source.rev !== sourceRev || source.scope !== 'profile' || !source.quote ||
+      if (source.id !== id || source.rev !== sourceRev || source.scope !== scope || !source.quote ||
           !['verified_user_quote', 'retained_quote'].includes(source.evidence))
         return h('span', { role: 'status', className: 'dpm-muted' }, source.status && source.status !== 'not_found'
           ? uiError(Error(source.status)) : t('source.none'))
@@ -1361,20 +1379,21 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         setSource(result || { status: 'not_found' })
       }
       return h(React.Fragment, null,
-        source.evidence === 'verified_user_quote' && source.source?.session_id &&
+        sourceRev !== headRev && source.evidence === 'verified_user_quote' && source.source?.session_id &&
           h(SourceConversation, { source: source.source, id, rev: sourceRev, headRev, ctl,
-            profileQuote: source.quote, onRead: update }),
+            expectedQuote: source.quote, onRead: update }),
         h('blockquote', { className: 'dpm-profile-quote' }, source.quote))
     }
-    function VersionSource({ ctl, rule, sourceRev, single, usageToggle }) {
+    function QuoteDisclosure({ ctl, rule, sourceRev, label }) {
       const [open, setOpen] = useState(false)
       const toggle = React.useRef(null)
-      const quote = (single || open) && h(HistoricalQuote, { ctl, id: rule.id, headRev: rule.rev,
-        sourceRev, focusTarget: single ? usageToggle : toggle })
+      return h('details', { className: 'dpm-quote-disclosure', onToggle: event => setOpen(event.currentTarget.open) },
+        h('summary', { ref: toggle }, label), open && h(SourceQuote, { ctl, rule, sourceRev, focusTarget: toggle }))
+    }
+    function VersionSource({ ctl, rule, sourceRev, single, usageToggle }) {
       return h(React.Fragment, null, h('dt', null, t('source.versionQuote', { rev: sourceRev })),
-        h('dd', { 'data-memory-source-rev': sourceRev }, single ? quote :
-          h('details', { className: 'dpm-quote-disclosure', onToggle: event => setOpen(event.currentTarget.open) },
-            h('summary', { ref: toggle }, t('viewSource')), quote)))
+        h('dd', { 'data-memory-source-rev': sourceRev }, single ? h(SourceQuote, { ctl, rule, sourceRev, focusTarget: usageToggle }) :
+          h(QuoteDisclosure, { ctl, rule, sourceRev, label: t('viewSource') })))
     }
     function UsageSummary({ rule, memoryEnabled, withheld, ctl, sourceRevisions }) {
       const [open, setOpen] = useState(false)
@@ -1497,6 +1516,9 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const detailsId = React.useId()
       const source = expanded && loaded?.rule === rule && loaded.renewal === renewal ? loaded : null
       const stale = panel != null && panel.rev !== rule.rev
+      const editing = panel?.op === 'revise'
+      const edited = draft.trim()
+      const canSaveEdit = editing && edited.length > 0 && edited.length <= 4096 && edited !== panel.original.trim()
       useEffect(() => {
         // Withheld entries expose only the summary supplied by list/search for this scope.
         if (!expanded || withheld) return
@@ -1535,11 +1557,11 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
           { rule, renewal, error: uiError(Error(result?.status || 'not_found')) })
       }
       function select(op) {
-        if (op === 'revise') setDraft(rule.action)
+        if (op === 'revise') setDraft(title)
         openedForAction.current = !expanded
         setExpanded(true)
         setError('')
-        setPanel({ op, rev: rule.rev })
+        setPanel({ op, rev: rule.rev, ...(op === 'revise' && { original: title }) })
       }
       function cancel() {
         restoreMenuFocus.current = true
@@ -1549,6 +1571,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       }
       async function action(op) {
         if (busy || readOnly || stale || (withheld && op !== 'forget')) return
+        if (op === 'revise' && !canSaveEdit) return
         const button = disclosure.current
         const row = button.closest('li')
         const nextFocus = (op === 'forget' || op === 'limit-to-project') ? row.nextElementSibling?.querySelector('.dpm-row-toggle')
@@ -1559,7 +1582,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         try {
           const answer = await perform(op, { id: rule.id, rev: panel?.rev ?? rule.rev,
             ...(op === 'limit-to-project' && { projectKey: destination?.key }),
-            ...(op === 'revise' ? { action: draft.trim() } : {}),
+            ...(op === 'revise' ? { action: edited } : {}),
             ...(op === 'usage' ? { usage: rule.usage === 'proactive' ? 'on_demand' : 'proactive' } : {}) })
           if (row.contains(document.activeElement) || document.activeElement === document.body)
             nextFocus?.focus({ preventScroll: true })
@@ -1583,6 +1606,8 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const showFactTopic = scope === 'profile' && rule.kind === 'fact' && Boolean(rule.topic)
       const title = (withheld ? rule.action : memoryStatement(rule, t('language'))) ||
         t(rule.scope === 'profile' ? 'withheld.profile' : 'withheld.project', { kind: kind || t('memory') })
+      const detail = { ...rule, ...source?.result }
+      const editorConditions = editing ? conditionFields(detail, draft) : []
       const usageLabel = onDemand ? (rule.kind === 'fact' ? '' : t('usage.onDemand')) : t('usage.proactive')
       const meta = withheld ? rule.reasonText || t('reason.unavailable') : [kind, usageLabel,
         rule.pinned && !onDemand ? t('pinned') : ''].filter(Boolean).join(' · ')
@@ -1592,7 +1617,6 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         !withheld && rule.canLimitToProject && destination && { label: t('scope.limitToProject'), run: () => select('limit-to-project') },
         { label: t('withdraw'), run: () => select('forget'), danger: true },
       ].filter(Boolean)
-      const editing = panel?.op === 'revise'
       return h('li', { className: 'dpm-row', [withheld ? 'data-invalid-memory' : 'data-memory-rule']: rule.id },
         h('div', { className: 'dpm-memory-head' },
           h('button', { ref: disclosure, type: 'button', className: 'dpm-row-toggle', onClick: toggle,
@@ -1612,15 +1636,16 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
           } },
           editing ? h('form', { className: 'dpm-editor', onSubmit: e => {
             e.preventDefault()
-            if (draft.trim() && draft.trim() !== rule.action) void action('revise')
+            void action('revise')
           } },
             label(t('content'), h('textarea', { value: draft, required: true, maxLength: 4096,
               'aria-describedby': showFactTopic ? detailsId + '-title' : undefined,
               autoFocus: true, readOnly: readOnly || busy, onChange: e => setDraft(e.target.value) })),
+            editorConditions.length > 0 && h('dl', { className: 'dpm-detail-fields' }, ...editorConditions),
             h('div', { className: 'dpm-actions' },
               h('button', { type: 'button', onClick: cancel, disabled: busy }, t('cancel')),
               h('button', { type: 'submit', className: 'dpm-primary',
-                disabled: busy || stale || readOnly || !draft.trim() || draft.trim() === rule.action }, t('saveEdit')))) :
+                disabled: busy || stale || readOnly || !canSaveEdit }, t('saveEdit')))) :
             h(React.Fragment, null,
               panel?.op === 'limit-to-project' && destination && h('div', { className: 'dpm-row-confirm', role: 'group', 'aria-describedby': detailsId + '-scope' },
                 h('p', { id: detailsId + '-scope' }, t('scope.limitToNamedProject', { name: destination.name })),
@@ -1637,10 +1662,10 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
               withheld ? h(React.Fragment, null,
                 rule.quote && h(React.Fragment, null, h('strong', null, t('source.savedExcerpt')), h('blockquote', null, rule.quote)),
                 rule.time != null && h('p', { className: 'dpm-muted' }, new Date(rule.time).toLocaleString(t('language')))) :
-                h(RuleDetail, { data: { ...rule, ...source?.result }, ctl, onRead: updateSource,
+                h(RuleDetail, { data: detail, statement: title, ctl, onRead: updateSource,
                   sourceError: source?.error, sourceLoading: !source }),
               h(UsageSummary, { rule, memoryEnabled, withheld, ctl,
-                sourceRevisions: !withheld && scope === 'profile' ? source?.result?.sourceRevisions : undefined })),
+                sourceRevisions: !withheld ? source?.result?.sourceRevisions : undefined })),
           (stale || error) && h('p', { role: 'alert' }, stale ? t('error.conflict') : error)))
     }
     function Section({ title, label = title, items, count = items.length, render }) {

@@ -42,6 +42,7 @@ export interface DraftItem {
   sensitive?: boolean
   user_quote: string
   action: string
+  statement?: string
   when: string
   exceptions: string
   paths: string[]
@@ -182,11 +183,15 @@ function fields(item: DraftItem) {
     ...(item.generalAcrossTasks === true ? ['generalAcrossTasks'] : []),
   ]
 }
+export function validStatement(value: unknown) {
+  return value === undefined || typeof value === 'string' && value.length <= 4096 && !!value.trim() && !value.includes('\0')
+}
 function validateItem(item: DraftItem) {
   if (
     !item ||
     typeof item.action !== 'string' ||
     !item.action.trim() ||
+    !validStatement(item.statement) ||
     typeof item.when !== 'string' ||
     typeof item.exceptions !== 'string' ||
     typeof item.user_quote !== 'string' ||

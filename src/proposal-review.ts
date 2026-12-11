@@ -9,7 +9,7 @@ import { compareWithModel as compare, type ReviewSdk } from './model-review.ts'
 import { reviewedRetention } from './retention.ts'
 import { resolveSelectedDirective, type SelectionEvidence } from './question-answers.ts'
 import { prompts, proposalReviewPrompt } from './prompt-copy.ts'
-import { candidateRows, parseCandidate, reviewedQualifiers, semanticDraft, skipsCandidate, targetMismatch, type SemanticCandidate } from './semantic.ts'
+import { candidateRows, parseCandidate, reviewedQualifiers, reviewedStatement, semanticDraft, skipsCandidate, targetMismatch, type SemanticCandidate } from './semantic.ts'
 import { prepareItems } from './policy.ts'
 import { latestTurn, ruleFields, type ProjectMemory } from './service.ts'
 import { previousScopeAgreement, projectAgreement } from './scope-narrowing.ts'
@@ -208,9 +208,10 @@ function interpret(proposal: Comparison, response: Record<string, unknown>): Dec
   const lasting = reviewedRetention(response.retention, { ...row, kind, usage }, proposal.source, proposal.assistantContext)
   if (!lasting) return { reason: 'insufficient_evidence' }
   const { action: selectedDirective, selection } = selected
-  if (!target) return { selection, row: { ...row, ...lasting, kind, topic, action: selectedDirective, subject: identity.subject,
+  const wording = typeof response.statement === 'string' ? { [reviewedStatement]: response.statement } : {}
+  if (!target) return { selection, row: { ...row, ...lasting, ...wording, kind, topic, action: selectedDirective, subject: identity.subject,
     usage: row.sensitive ? 'on_demand' : usage } }
-  return { selection, row: { ...row, ...lasting, kind, action: selectedDirective, topic: target.topic!, subject: target.subject, usage: target.usage ?? row.usage,
+  return { selection, row: { ...row, ...lasting, ...wording, kind, action: selectedDirective, topic: target.topic!, subject: target.subject, usage: target.usage ?? row.usage,
     sensitive: row.sensitive || target.sensitive,
     ...reviewedQualifiers({ ...row, when: lasting.when }, target, response.equivalentQualifiers),
     replaces: { id: target.id, rev: target.rev } } }
@@ -218,10 +219,10 @@ function interpret(proposal: Comparison, response: Record<string, unknown>): Dec
 
 interface ReviewCounts { interpretation: number; repositoryGuidance: number }
 function storedFields(rule: Rule, scope: SemanticCandidate['scope']) {
-  const { subject, semanticTopic: topic, kind, usage, action, when, exceptions, paths } = rule
-  if (rule.sensitive || skipsAutomaticMemory([subject, topic, action, when, exceptions, ...paths].join(' ')))
+  const { subject, semanticTopic: topic, kind, usage, action, statement, when, exceptions, paths } = rule
+  if (rule.sensitive || skipsAutomaticMemory([subject, topic, action, statement, when, exceptions, ...paths].join(' ')))
     return { scope, protected: true as const }
-  return { scope, kind, subject, topic, usage, action, when, exceptions, paths }
+  return { scope, kind, subject, topic, usage, action, ...(statement && { statement }), when, exceptions, paths }
 }
 
 // Read the exact committed head. A concurrent replacement or withdrawal can leave a

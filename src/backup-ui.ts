@@ -176,15 +176,17 @@ export function backupDispatcher(host: Host, api: Api, notify: (target: Target) 
         const projects = plans.map(({ root, data }) => {
           // V1 readers accept extra project metadata but have a strict allowlist for individual items.
           const generalAcrossTasks: string[] = []
+          const statements: Record<string, string> = {}
           const records = data.records.map(record => {
-            if (!record.item.generalAcrossTasks) return record
-            generalAcrossTasks.push(record.id)
-            const { generalAcrossTasks: _general, ...item } = record.item
+            const { generalAcrossTasks: general, statement, ...item } = record.item
+            if (general) generalAcrossTasks.push(record.id)
+            if (statement) statements[record.id] = statement
             return { ...record, item }
           })
           return { projectId: data.projectId, name: root ? basename(root) : 'Personal',
             remote: root ? repoRemoteKey(root) : undefined, data: { ...data, records },
-            ...(generalAcrossTasks.length && { generalAcrossTasks }) }
+            ...(generalAcrossTasks.length && { generalAcrossTasks }),
+            ...(Object.keys(statements).length && { statements }) }
         })
         const file = await encryptPortablePackage({ version: 1, createdAt: Date.now(), projects }, args.password)
         for (const t of targets) authorize(t, signal, true)
@@ -218,8 +220,20 @@ export function backupDispatcher(host: Host, api: Api, notify: (target: Target) 
               if (ids.delete(record.id)) record.item.generalAcrossTasks = true
             }
             if (ids.size) throw new StoreError('invalid_backup_file')
-            validatePortableProject(p.data)
           }
+          if (p.statements !== undefined) {
+            if (!p.statements || typeof p.statements !== 'object' || Array.isArray(p.statements))
+              throw new StoreError('invalid_backup_file')
+            const statements = new Map(Object.entries(p.statements))
+            for (const record of p.data.records) {
+              if (!statements.has(record.id)) continue
+              if (record.item.statement !== undefined) throw new StoreError('invalid_backup_file')
+              record.item.statement = statements.get(record.id)
+              statements.delete(record.id)
+            }
+            if (statements.size) throw new StoreError('invalid_backup_file')
+          }
+          if (p.generalAcrossTasks !== undefined || p.statements !== undefined) validatePortableProject(p.data)
           data.set(p.projectId, p.data)
           const bound = store.portable.boundDomain(p.projectId)
           const hasCheckout = bound && (locals.some(t => t.domain === bound) || priorCheckoutStillExists(p.projectId, bound))

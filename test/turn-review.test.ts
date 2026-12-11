@@ -106,11 +106,12 @@ test('batched turn review keeps an answer to a recurring question scoped and its
   const recurring = '以后每次写项目介绍时，你希望用什么风格？'
   const when = '每次写项目介绍时'
   const answer = '简单一点的就行，不要 AI 味太重的'
+  const statement = '每次写项目介绍时，我偏好简单、自然的表达，少一点 AI 味。'
   const f = fixture(t, entries => entries.flatMap(entry => {
     if (entry.text !== answer || entry.assistantContext === once) return []
     const item = {...row(entry, '项目介绍文风'), kind:'preference', owner:'speaker', usage:'proactive', action:true,
       retention:{basis:'standing_preference', cue:'简单一点', applicability:'conditional', when, contextUse:'answer'}}
-    return [item, {...item, topic:'伪造引文', action:'你希望用什么风格', user_quote:'你希望用什么风格'}]
+    return [{...item, statement}, {...item, topic:'伪造引文', action:'你希望用什么风格', user_quote:'你希望用什么风格'}]
   }))
   await f.start('我正在写项目介绍')
   f.reply(once)
@@ -124,6 +125,8 @@ test('batched turn review keeps an answer to a recurring question scoped and its
   assert.deepEqual(f.calls[0].filter(entry => entry.text === answer).map(entry => entry.assistantContext), [once, recurring, undefined])
   const [rule] = f.memory.store.list(f.memory.personal.id)
   assert.deepEqual([rule.user_quote,rule.action,rule.when,rule.source.assistantContextSeq], [answer,answer,when,questionSeq])
+  assert.equal(rule.statement, statement)
+  assert.ok(f.memory.store.keywordMatches([f.memory.personal.id], '自然', '').some(hit => hit.id === rule.id))
   assert.equal(rule.generalAcrossTasks, undefined)
   const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
   assert.equal(report.saved, 1)

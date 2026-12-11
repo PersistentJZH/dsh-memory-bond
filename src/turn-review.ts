@@ -10,7 +10,7 @@ import { prepareProjectGuidance } from './proposal-review.ts'
 import { isSemanticSlot, normalizeLabel, reviewedSubject } from './personal.ts'
 import type { UserSource } from './policy.ts'
 import { questionForm, resolveSelectedDirective, type SelectionEvidence, type SubmittedOption } from './question-answers.ts'
-import { reviewedQualifiers, parseCandidates as validateCandidates, type SemanticCandidate } from './semantic.ts'
+import { reviewedQualifiers, reviewedStatement, parseCandidates as validateCandidates, type SemanticCandidate } from './semantic.ts'
 import { knownWriteReason, type ProjectMemory } from './service.ts'
 import { sources } from './sources.ts'
 import type { Ref, Rule } from './store.ts'
@@ -91,7 +91,7 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
   }
   const rows: Candidate[] = response.items.flatMap((row: unknown): Candidate[] => {
     if (!row || typeof row !== 'object') return reject('invalid_input')
-    const { turn, owner, equivalentQualifiers, selectedOption, retention, ...fields } = row as Record<string, unknown>
+    const { turn, owner, equivalentQualifiers, selectedOption, retention, statement, ...fields } = row as Record<string, unknown>
     if (typeof turn !== 'string') return reject('invalid_turn')
     try {
       // An explicit whole-excerpt selection lets the service copy a preference once.
@@ -122,6 +122,7 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
       const lasting = reviewedRetention(retention, item, excerpt.text, excerpt.assistantContext)
       if (!lasting) return reject('insufficient_evidence')
       return [{ turn, assistantContext: excerpt.assistantContext, selection: selected.selection, submittedOptions: excerpt.submittedOptions, item: { ...item, ...lasting, action: selected.action,
+        ...(typeof statement === 'string' && { [reviewedStatement]: statement }),
         subject: identity.subject, ...reviewedQualifiers({ ...item, when: lasting.when }, target, equivalentQualifiers) } }]
     } catch {
       return reject('invalid_input')

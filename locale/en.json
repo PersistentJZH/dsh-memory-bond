@@ -383,6 +383,7 @@
     "source.manualEdit": "Edited manually",
     "source.version": "Version {rev}",
     "source.versionQuote": "Quote from version {rev}",
+    "source.viewQuote": "View original wording",
     "source.openConversation": "Open original conversation",
     "source.revisitConversation": "Revisit that conversation",
     "source.revisitNamed": "Revisit “{title}”",

@@ -1,6 +1,7 @@
 import { prompts, type PromptLanguage } from './prompt-copy.ts'
 import { isPersonalSlot, isSemanticSlot, normalizeLabel } from './personal.ts'
 import { searchWords } from './search-words.ts'
+import { memoryStatement } from './memory-statement.ts'
 
 export interface IndexRule {
   id: string
@@ -21,6 +22,7 @@ export interface IndexRule {
   pinned?: boolean
   paths: string[]
   action: string
+  statement?: string
   when: string
   exceptions: string
   localException?: { environment: string; scope: string; machine: string }
@@ -219,7 +221,7 @@ function render(row: IndexRule, language: PromptLanguage): string {
   return (
     (when || copy.standing) +
     ' → ' +
-    oneline(row.action) +
+    oneline(row.statement ? memoryStatement(row, language, true) : row.action) +
     (row.exceptions ? copy.except + oneline(row.exceptions) : '') +
     local +
     ' [' +

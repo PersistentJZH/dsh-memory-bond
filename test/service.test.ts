@@ -370,6 +370,7 @@ test('global history exposes an old quotation under its own version and reauthor
   assert.equal(summary.source, undefined)
   assert.deepEqual(summary.sourceRevisions, [original.rev])
   assert.ok(!JSON.stringify(summary).includes(quote))
+  assert.equal((await memory.manage(reader, 'read', current)).statement, '1987年5月12日')
   assert.deepEqual(await memory.manage(reader, 'source', { ...current, sourceRev: head.rev + 1 }), { status: 'not_found' })
   await assert.rejects(memory.manage(reader, 'source', { ...current, sourceRev: -1 }), { code: 'invalid_item' })
   assert.equal(reads, 0, 'reading the current edit does not open its earlier conversation')
@@ -392,6 +393,59 @@ test('global history exposes an old quotation under its own version and reauthor
   const cleared = await memory.manage(reader, 'source', { ...latest, scope: 'profile' })
   assert.deepEqual(cleared.sourceRevisions ?? [], [])
   assert.deepEqual(await memory.manage(reader, 'source', { ...historical, rev: latest.rev }), { status: 'not_found' })
+})
+
+test('an edited project statement keeps the verified quotation on its original revision', async t => {
+  const { memory, agent, session, events, d, cwd, b } = fixture(t)
+  const quote = '项目发布说明的标题简短。'
+  const action = '标题简短'
+  const statement = '本项目的发布说明使用简短的标题。'
+  const message = await conversation(memory, session, events)(quote)
+  const [original] = memory.store.saveAutomatic(d.id, agent.id, {
+    storeId: memory.storeId(session), sessionId: session.id, seq: message.seq, turnId: '1', origin: 'user',
+  }, [{ ...manualItem(d, { action, when: '发布说明', exceptions: '', paths: [], user_quote: quote,
+    conflicts_with_repo_guidance: false }), statement, evidence: { seq: message.seq, start: 0, end: quote.length } }]).entries
+  assert.equal((await memory.manage(agent, 'read', original)).statement, statement)
+  assert.deepEqual(await memory.manage(agent, 'revise', { ...original, action: statement }),
+    { status: 'duplicate', entries: [original] })
+  // Replacing the statement with the old action is a real edit even though its action text matches.
+  const [head] = (await memory.manage(agent, 'revise', { ...original, action })).entries
+  assert.equal(head.rev, original.rev + 1)
+  const body = await memory.manage(agent, 'read', head)
+  assert.equal(body.statement, action)
+  assert.equal(body.action, action)
+  assert.equal(body.when, '发布说明')
+  assert.deepEqual(await memory.manage(agent, 'revise', { ...head, action }), { status: 'duplicate', entries: [head] })
+
+  const revised = '发布说明的标题最多用六个字。'
+  const [latest] = (await memory.manage(agent, 'revise', { ...head, action: revised })).entries
+  const [entry] = (await memory.manage(agent, 'list', { scope: 'project' })).rules
+  assert.equal(entry.statement, revised)
+  assert.equal(entry.action, revised)
+  const receipt = await memory.manage(agent, 'source', latest)
+  assert.equal(receipt.manualEdit, true)
+  assert.equal(receipt.quote, '')
+  assert.equal(receipt.source, undefined)
+  assert.deepEqual(receipt.sourceRevisions, [original.rev])
+  const historical = { ...latest, scope: 'project' as const, sourceRev: original.rev }
+  const window = { session: { id: session.id, createdAt: session.header.createdAt }, target: message, inheritedEventCount: 0 }
+  memory.ctx.get = key => key === 'sessionQuery' ? { readEvent: () => window } : undefined
+  const old = await memory.manage(agent, 'source', historical)
+  assert.equal(old.quote, quote)
+  assert.equal(old.rev, original.rev)
+  assert.equal(old.evidence, 'verified_user_quote')
+  assert.equal(old.source.seq, message.seq)
+  assert.ok(!JSON.stringify(old).includes(revised))
+  assert.deepEqual(await memory.manage(agent, 'source', { ...head, sourceRev: original.rev }), { status: 'not_found' })
+
+  const pending = memory.manage(agent, 'source', historical)
+  cwd.value = b
+  assert.deepEqual(await pending, { status: 'not_found' })
+  cwd.value = d.root
+  await memory.manage(agent, 'clear-quote', latest)
+  assert.equal((await memory.manage(agent, 'read', latest)).statement, revised)
+  assert.deepEqual((await memory.manage(agent, 'source', latest)).sourceRevisions, [])
+  assert.deepEqual(await memory.manage(agent, 'source', historical), { status: 'not_found' })
 })
 
 test('withdrawing a global memory during history verification cannot expose the earlier quote', async t => {
@@ -792,7 +846,10 @@ test('manager revisions save valid project commands and keep missing targets pen
   assert.deepEqual(result, { status: 'pending', proposal_id: pending.id })
   assert.equal(pending.items[0].action, 'make missing')
   assert.deepEqual(pending.items[0].replace, current)
+  assert.equal(pending.items[0].statement, 'make missing')
   assert.equal((await memory.read(agent, current.id, current.rev)).action, 'make beta')
+  const receipt = memory.review(agent, { ...pending, selections: [{ index: 0, changes: { action: 'make alpha' } }] })
+  assert.equal((await memory.manage(agent, 'read', receipt.entries[0])).statement, 'make alpha')
 })
 
 test('one-time undo restores topical and general delivery without treating the original as a fresh user quote', async t => {

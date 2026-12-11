@@ -47,6 +47,11 @@ test('portable import preserves reviewed project-wide applicability without the 
   const malformed = structuredClone(data)
   Object.assign(malformed.records[0].item, {generalAcrossTasks:'true'})
   assert.throws(() => validatePortableProject(malformed), {code:'invalid_portable_project'})
+  for (const statement of [false, ' ', 'a'.repeat(4097)]) {
+    const invalid = structuredClone(data)
+    Object.assign(invalid.records[0].item, { statement })
+    assert.throws(() => validatePortableProject(invalid), {code:'invalid_portable_project'})
+  }
 })
 
 test('portable snapshots preserve identity, keep session evidence private, and distinguish duplicates, updates and parallel edits', t => {

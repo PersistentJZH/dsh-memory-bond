@@ -383,6 +383,7 @@
     "source.manualEdit": "手动编辑",
     "source.version": "第 {rev} 版",
     "source.versionQuote": "第 {rev} 版原话",
+    "source.viewQuote": "查看原话",
     "source.openConversation": "查看原对话",
     "source.revisitConversation": "回看当时的对话",
     "source.revisitNamed": "回看《{title}》里的原话",

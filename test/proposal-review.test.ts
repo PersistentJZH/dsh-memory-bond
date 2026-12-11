@@ -189,13 +189,14 @@ test('foreground review grounds a short answer in its adjacent question without 
   const recurring = '以后每次写项目介绍时，你希望用什么风格？'
   const when = '每次写项目介绍时'
   const answer = '简单一点的就行，不要 AI 味太重的'
+  const statement = '每次写项目介绍时，我偏好简单、自然的表达，少一点 AI 味。'
   const seen: (string | undefined)[] = []
   const f = fixture(t, ([row]) => {
     seen.push(row.assistantContext)
     assert.equal(row.source, answer)
     if (row.assistantContext === once) return [{index:0, decision:'skip', reason:'one_time_request'}]
     const overgeneral = row.proposal.topic === '所有场景'
-    return [{index:0, decision:'create', owner:'speaker', kind:'preference', topic:row.proposal.topic,
+    return [{index:0, decision:'create', owner:'speaker', kind:'preference', topic:row.proposal.topic, statement,
       directive:row.proposal.topic === '伪造引文' ? '你希望用什么风格' : true,
       retention:{basis:'standing_preference', cue:'简单一点', applicability:overgeneral ? 'general' : 'conditional',
         ...(!overgeneral && {when}), contextUse:'answer'}}]
@@ -209,9 +210,12 @@ test('foreground review grounds a short answer in its adjacent question without 
   await f.say(answer)
   assert.equal((await f.submit([{...item, topic:'伪造引文'}])).results[0].reason, 'insufficient_evidence')
   assert.equal((await f.submit([{...item, topic:'所有场景'}])).results[0].reason, 'insufficient_evidence')
-  assert.equal((await f.submit([item])).status, 'saved')
+  const saved = await f.submit([item])
+  assert.equal(saved.status, 'saved')
+  assert.equal(saved.results[0].stored.statement, statement)
   const [rule] = f.memory.store.list(f.memory.personal.id)
   assert.deepEqual([rule.user_quote,rule.action,rule.when,rule.source.assistantContextSeq], [answer,answer,when,questionSeq])
+  assert.equal(rule.statement, statement)
   assert.equal(rule.generalAcrossTasks, undefined)
   // Another user turn breaks adjacency. Even a fabricated positive review cannot borrow the earlier condition.
   await f.say(answer)

@@ -12,7 +12,7 @@ export function document(rule: DraftItem) {
     steps?: { diagnose: string; repair: string; verify: string }
     trigger?: { text?: string }
   } | undefined
-  return [rule.action, rule.when, rule.exceptions, ...rule.paths, rule.subject, rule.semanticTopic,
+  return [rule.action, rule.statement !== rule.action && rule.statement, rule.when, rule.exceptions, ...rule.paths, rule.subject, rule.semanticTopic,
     ...(rule.keywords ?? []), ...(detail?.anchors ?? []).map(a => a.path + ' ' + (a.symbol ?? '')),
     detail?.steps?.diagnose, detail?.steps?.repair, detail?.steps?.verify, detail?.trigger?.text,
   ].filter(Boolean).join(' ').slice(0, 8192)

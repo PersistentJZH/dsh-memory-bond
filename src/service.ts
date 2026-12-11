@@ -76,6 +76,7 @@ export const publicRule = (r: Rule) => ({
   id: r.id,
   rev: r.rev,
   action: r.action,
+  ...(!isKnowledge(r) && r.statement && { statement: r.statement }),
   when: r.when,
   exceptions: r.exceptions,
   paths: r.paths,
@@ -132,6 +133,7 @@ export function matches(rule: Rule, query: string) {
   const haystack = [
     rule.id,
     rule.action,
+    rule.statement,
     rule.when,
     rule.exceptions,
     rule.slot,
@@ -590,11 +592,10 @@ export class ProjectMemory {
     if (args.sourceRev !== undefined) {
       if (op !== 'source' || !Number.isSafeInteger(args.sourceRev) || Number(args.sourceRev) < 1)
         throw new StoreError('invalid_item')
-      if (owner.id !== this.personal.id || Number(args.sourceRev) >= ref.rev) return { status: 'not_found' }
+      if (Number(args.sourceRev) >= ref.rev) return { status: 'not_found' }
     }
-    if (op === 'source' && owner.id === this.personal.id)
-      return this.profileManagerSource(agent, ref, args.sourceRev as number | undefined)
-    if (op === 'read' || op === 'source') return this.readManagedRule(agent, owner, ref, op === 'source')
+    if (op === 'source') return this.managerSource(agent, owner, ref, args.sourceRev as number | undefined)
+    if (op === 'read') return this.readManagedRule(agent, owner, ref)
     if (!write) throw new StoreError('invalid_command')
     const old = this.store.read(owner.id, ref.id, ref.rev)
     if (op === 'limit-to-project' && !old && owner.id === this.personal.id && args.scope === 'profile' &&
@@ -737,45 +738,43 @@ export class ProjectMemory {
     return <T extends Ref & { scope: string }>(row: T) =>
       ({ ...row, usageSignals: usage.get(`${row.scope}/${row.id}@${row.rev}`) })
   }
-  private async readManagedRule(agent: Agent, owner: AccessDomain, { id, rev }: Ref, expand: boolean) {
-    const result = await this.read(agent, id, rev, expand)
+  private async readManagedRule(agent: Agent, owner: AccessDomain, { id, rev }: Ref) {
+    const result = await this.read(agent, id, rev)
     if (!('id' in result)) return result
-    const live = this.rootDomain(agent)
-    const scope = this.scopes(agent, live).find(s => s.id === owner.id)
-    const head = scope && this.current(scope, id, rev)
-    if (!head || !this.canPublishEvidence(head, result)) return { status: 'not_found' }
-    return 'quote' in result
-      ? { ...result, hasRetainedQuote: this.store.maintenance.hasRetainedQuote(owner.id, id) } : result
+    const scope = this.scopes(agent, this.rootDomain(agent)).find(d => d.id === owner.id)
+    return scope && this.current(scope, id, rev) ? result : { status: 'not_found' }
   }
-  private *profileSourceHistory(head: Ref): IterableIterator<Rule> {
-    for (const version of this.store.previousVersions(this.personal.id, head.id, head.rev)) {
-      if (version.quoteType === 'user_quote' && version.user_quote && this.validity(this.personal, version).ok)
+  private *sourceHistory(scope: AccessDomain, head: Ref): IterableIterator<Rule> {
+    for (const version of this.store.previousVersions(scope.id, head.id, head.rev)) {
+      if (version.quoteType === 'user_quote' && version.user_quote && this.validity(scope, version).ok)
         yield version
     }
   }
-  private async profileManagerSource(agent: Agent, head: Ref, sourceRev?: number) {
+  private async managerSource(agent: Agent, owner: AccessDomain, head: Ref, sourceRev?: number) {
     const select = () => {
-      const scope = this.rootDomain(agent)
-      if (!this.scopes(agent, scope).some(d => d.id === this.personal.id)) return
-      const current = this.current(this.personal, head.id, head.rev)
-      if (sourceRev === undefined || !current) return current
-      for (const version of this.profileSourceHistory(head)) {
-        if (version.rev === sourceRev) return version
+      const scope = this.scopes(agent, this.rootDomain(agent)).find(d => d.id === owner.id)
+      if (!scope) return
+      const current = this.current(scope, head.id, head.rev)
+      if (!current) return
+      if (sourceRev === undefined) return { scope, rule: current }
+      for (const version of this.sourceHistory(scope, head)) {
+        if (version.rev === sourceRev) return { scope, rule: version }
         if (version.rev < sourceRev) break
       }
     }
     const record = select()
     if (!record) return { status: 'not_found' }
-    const verified = await this.verifyQuote(this.personal, record)
+    const verified = await this.verifyQuote(record.scope, record.rule)
     // The chat read can outlive a clear-quote, a revision, access loss or history expiry.
     const live = select()
     if (!live) return { status: 'not_found' }
-    const result = this.sourceEvidence(this.personal, live, verified && this.sameQuoteSource(record, live))
+    const result = this.sourceEvidence(live.scope, live.rule, verified && this.sameQuoteSource(record.rule, live.rule))
     if (sourceRev !== undefined) return result
-    return { ...result, hasRetainedQuote: this.store.maintenance.hasRetainedQuote(this.personal.id, head.id),
-      ...(live.rev > 1 && live.quoteType === 'receipt' && live.source.origin === 'manual' &&
-        (live.channel === 'owner_card' || live.channel === 'user_command') && { manualEdit: true }),
-      sourceRevisions: Array.from(this.profileSourceHistory(head), version => version.rev),
+    const rule = live.rule
+    return { ...result, hasRetainedQuote: this.store.maintenance.hasRetainedQuote(live.scope.id, head.id),
+      ...(rule.rev > 1 && rule.quoteType === 'receipt' && rule.source.origin === 'manual' &&
+        (rule.channel === 'owner_card' || rule.channel === 'user_command') && { manualEdit: true }),
+      sourceRevisions: Array.from(this.sourceHistory(live.scope, head), version => version.rev),
     }
   }
   private recordEdit(agent: Agent, { id, rev }: Ref): Source {
@@ -793,19 +792,20 @@ export class ProjectMemory {
       throw new StoreError('invalid_item')
     const action = input.trim()
     const ref = { id: old.id, rev: old.rev }
-    if (action === old.action) return { status: 'duplicate', entries: [ref] }
+    if (action === (isKnowledge(old) ? old.action : old.statement))
+      return { status: 'duplicate', entries: [ref] }
     const source = this.recordEdit(agent, ref)
     let item: DraftItem
     if (isKnowledge(old)) item = reviseKnowledge(owner, old, action)
     else if (owner.id === this.personal.id)
-      item = { ...ruleFields(old), slot: old.slot, kind: 'preference', ...semanticMetadata(old, action), action, user_quote: '' }
+      item = { ...ruleFields(old), slot: old.slot, kind: 'preference', ...semanticMetadata(old, action), action, statement: action, user_quote: '' }
     else {
       item = manualItem(
         owner,
         { ...ruleFields(old), action, user_quote: '' },
         loadedGuidance(agent.session, owner, this.ctx),
       )
-      item = { ...item, ...semanticMetadata(old, action), replace: ref }
+      item = { ...item, ...semanticMetadata(old, item.action), statement: item.action, replace: ref }
       const branch = (old.hard as { branch?: string } | undefined)?.branch
       if (branch) item.hard = { ...(item.hard as object), branch }
       if (!validateRule(owner, item).ok) {
@@ -1522,7 +1522,11 @@ export class ProjectMemory {
           throw new StoreError('invalid_item')
         validated.user_quote = validated.action
       }
-      const item = { ...validated, ...semanticMetadata(original, validated.action), ...(file ? {kind:'rule' as const} : {}) }
+      const item: DraftItem = { ...validated, ...semanticMetadata(original, validated.action), ...(file ? {kind:'rule' as const} : {}) }
+      if (original.statement && isDeepStrictEqual(ruleFields({ ...original, action: validated.action }), ruleFields(validated))) {
+        if (original.action === validated.action) item.statement = original.statement
+        else if (p.source.origin === 'manual' && original.statement === original.action) item.statement = validated.action
+      }
       if (s.coexist && s.replace) throw new StoreError('invalid_selection')
       const replace = s.coexist ? undefined : (s.replace ?? (original.replace as Ref | undefined))
       if (replace && isKnowledge(this.store.read(d.id, replace.id, replace.rev) ?? original))

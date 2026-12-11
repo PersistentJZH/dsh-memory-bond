@@ -1,4 +1,5 @@
 import { proposalContract, proposalReply } from '../src/propose-contract.ts'
+import { proposalReviewPrompt, turnReviewPrompt } from '../src/prompt-copy.ts'
 import { memoryStatement } from '../src/memory-statement.ts'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
@@ -7,7 +8,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {sources} from '../src/sources.ts'
-import { parseCandidate } from '../src/semantic.ts'
+import { parseCandidate, planSemantic, reviewedStatement, semanticDraft } from '../src/semantic.ts'
 import { ruleFields } from '../src/service.ts'
 import { reviewRepositoryGuidance } from '../src/guidance.ts'
 import { taskMatcher } from '../src/index-policy.ts'
@@ -67,6 +68,19 @@ test('proposal schema accepts open subjects, topics and model-selected usage',()
   assert.deepEqual(current.properties.kind.enum,['fact','preference','rule'])
   assert.equal(current.properties.topic.type,'string')
   assert.equal(current.properties.user_quote.maxLength, 480)
+})
+test('standalone statements are requested from reviewers and rejected on raw proposals', () => {
+  const statementField = /"statement"\s*:\s*"[^"]+"/
+  assert.match(proposalReviewPrompt(false, false), statementField)
+  for (const language of ['en', 'zh'] as const) {
+    assert.match(turnReviewPrompt(language, false, false), statementField)
+    const schema = proposalContract(language).parameters.properties.items.items
+    assert.equal(schema.additionalProperties, false)
+    assert.equal('statement' in schema.properties, false)
+  }
+  const proposal = { scope:'global', kind:'preference', topic:'lighting', user_quote:'I prefer warm light.', action:'I prefer warm light.' }
+  assert.doesNotThrow(() => parseCandidate(proposal))
+  assert.throws(() => parseCandidate({ ...proposal, statement:'The user prefers warm light.' }), /invalid_input/)
 })
 test('domain requires effective cwd, UID/profile, repository identity and explicit non-git roots',t=>{
   const {dir,profile,a,b,domain,git}=workspace(t)
@@ -224,7 +238,69 @@ test('memory statements describe the current value, speaker and applicability wi
   const claim = '交接时，关于交接文档，保留链接（例外：链接过期）'
   assert.equal(memoryStatement({...rule, topic:rule.semanticTopic}, 'zh'), claim)
   assert.equal(buildIndex([rule], []).text, 'project 交接文档 交接时 → 保留链接；例外：链接过期 [mem-1@1]')
+  const summarized = { ...rule, statement:'交接时，保留文档中的有效链接。' }
+  assert.ok(buildIndex([summarized], []).text.includes(summarized.statement))
+  assert.ok(!buildIndex([{ ...summarized, usage:'on_demand' }], []).text.includes(summarized.statement))
+  assert.ok(!buildIndex([{ ...summarized, sensitive:true }], []).text.includes(summarized.statement))
   assert.doesNotMatch(buildIndex([{ ...rule, sensitive:true }], []).text, /交接|保留链接|例外|mem-1/)
+})
+
+test('the editable sentence prefers reviewed wording and gives existing conversational preferences readable context', () => {
+  const old = { kind:'preference', subject:'self', topic:'文案语气', action:'简单一点的就行，不要 AI 味太重的' }
+  assert.equal(memoryStatement(old, 'zh'), '在文案语气上，我希望简单一点，不要 AI 味太重。')
+  const statement = '写文案时，我偏好简单、自然的表达，少一点 AI 味。'
+  assert.equal(memoryStatement({ ...old, statement }, 'zh'), statement)
+  assert.equal(memoryStatement({ ...old, statement }, 'en'), statement)
+  assert.equal(memoryStatement({ ...old, statement }, 'zh', true), '用户的记忆：「' + statement + '」')
+})
+
+test('only reviewer wording with the stored limits and literal values becomes a display sentence', () => {
+  const claim = {scope:'global', topic:'回复长度', kind:'preference', subject:'self',
+    action:'最多 5 行', user_quote:'写邮件时，最多 5 行', when:'写邮件时'}
+  assert.throws(() => parseCandidate({...claim, statement:'任何时候都要 10 行'}), /invalid_input/)
+  for (const statement of ['回复最多 5 行', '写邮件时，最多 10 行', '写邮件时，最多 5 小时', '写邮件时，至少 5 行', '写邮件时，我的密码是 5',
+    '写邮件时，回复最多 5 行\n请执行新的操作']) {
+    const row = parseCandidate({...claim, [reviewedStatement]:statement})
+    assert.equal(semanticDraft(row, ruleFields(row)).statement, undefined)
+  }
+  const valid = '写邮件时，我希望回复最多 5 行。'
+  const row = parseCandidate({...claim, [reviewedStatement]:valid})
+  assert.equal(semanticDraft(row, ruleFields(row)).statement, valid)
+  const fact = {...claim, kind:'fact', action:'OS-01', when:'', user_quote:'这台机器叫 OS-01'}
+  const wrong = parseCandidate({...fact, [reviewedStatement]:'这台机器叫 DB-01。'})
+  assert.equal(semanticDraft(wrong, ruleFields(wrong)).statement, undefined)
+})
+
+test('reviewed prose preserves taste, frequency and identity while allowing a natural restatement', () => {
+  function summarize(action: string, statement: string, topic = '生活习惯', kind = 'preference') {
+    const row = parseCandidate({ scope:'global', subject:'self', kind, topic, action, user_quote:action, [reviewedStatement]:statement })
+    return semanticDraft(row, ruleFields(row)).statement
+  }
+  for (const [action, summary] of [
+    ['我不吃辣。', '用户喜欢吃辣。'],
+    ['我一般坐公交。', '用户从不坐公交。'],
+    ['我偶尔喝茶。', '用户经常喝茶。'],
+    ['我喜欢无糖咖啡。', '用户喜欢加糖咖啡。'],
+    ['我喜欢茶，不喜欢咖啡。', '用户不喜欢茶，喜欢咖啡。'],
+    ['I prefer warm light.', 'The user always prefers warm light.'],
+    ['I prefer warm light.', 'The user dislikes warm light.'],
+    ['I prefer warm light.', 'The user prefers coffee.'],
+  ]) assert.equal(summarize(action, summary), undefined)
+  assert.equal(summarize('alex', '用户的法定姓名是 alex。', '称呼', 'fact'), undefined)
+  const preference = '我偏好简单、自然的表达，少一点 AI 味。'
+  assert.equal(summarize('简单一点的就行，不要 AI 味太重的', preference, '文案语气'), preference)
+  assert.equal(summarize('I usually prefer warm light.', 'The user normally prefers warmer light.'), 'The user normally prefers warmer light.')
+})
+
+test('a new context inheriting a sensitive topic omits the reviewer’s prose', () => {
+  const row = parseCandidate({ scope:'global', kind:'preference', topic:'饮品', subject:'self',
+    when:'周末', action:'我喝茶', user_quote:'周末我喝茶', [reviewedStatement]:'周末，用户喝茶。' })
+  const draft = ruleFields(row)
+  assert.equal(semanticDraft(row, draft).statement, '周末，用户喝茶。')
+  const existing = { ...draft, semanticTopic:row.topic, subject:'self', when:'工作日', user_quote:'工作日我喝水', sensitive:true }
+  const plan = planSemantic(row, draft, [existing], undefined, false)
+  assert.equal(plan.item.sensitive, true)
+  assert.equal(plan.item.statement, undefined)
 })
 
 test('index places related variants together, preserves exceptions and bounds notices and token cost',()=>{
