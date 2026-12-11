@@ -7,6 +7,7 @@
   <a href="https://www.npmjs.com/package/dsh-memory-bond"><img src="https://img.shields.io/npm/v/dsh-memory-bond.svg" alt="npm 版本"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT 许可证"></a>
   <a href="https://github.com/PersistentJZH/dsh-memory-bond/actions/workflows/test.yml"><img src="https://github.com/PersistentJZH/dsh-memory-bond/actions/workflows/test.yml/badge.svg" alt="构建与测试状态"></a>
+  <a href="https://linux.do/"><img src="https://img.shields.io/badge/LINUX%20DO-community-1c1c1e.svg" alt="LINUX DO 社区"></a>
 </p>
 <p align="center"><a href="./README.md">English</a> · <a href="#快速安装">安装</a> · <a href="#核心特性">核心特性</a> · <a href="#常用命令">常用命令</a> · <a href="#数据与隐私">隐私</a> · <a href="./docs/development/README.zh-CN.md">开发与发布规范</a></p>
 
@@ -242,3 +243,7 @@ DeepSeek Harness 鼓励「一切皆插件」：工具、界面和后台服务都
 ## 许可证
 
 Memory Bond 主插件采用 [MIT 许可证](./LICENSE)。可选向量模型及其推理运行时的来源和许可见[第三方许可说明](./native/embeddings/NOTICE.md)。
+
+## 社区
+
+本项目在 [LINUX DO](https://linux.do/) 社区分享。
