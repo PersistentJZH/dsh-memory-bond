@@ -79,7 +79,9 @@
     "verify:maintenance": "node scripts/verify-dsh.mjs --maintenance",
     "verify:knowledge": "node scripts/verify-knowledge.cjs",
     "verify:install": "node scripts/verify-dsh.mjs --install-smoke",
-    "verify:models": "npm run build && node scripts/verify-model-packages.mjs"
+    "verify:models": "npm run build && node scripts/verify-model-packages.mjs",
+    "publish:models": "node scripts/publish-models.mjs",
+    "verify:published-models": "node scripts/verify-published-models.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-llm": ">=0.2.2-rc.3 <0.3.0-0",
