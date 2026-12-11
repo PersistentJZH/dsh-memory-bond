@@ -1262,17 +1262,30 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const unsubscribeWorkspaces = ctx.workspaces.list.subscribe(listener)
       return () => { unsubscribeSessions(); unsubscribeWorkspaces() }
     }
-    function SourceConversation({ source, ctl, id, rev, headRev = rev, expectedQuote, onRead }) {
+    function SourceEntry({ data, ctl, headRev = data.rev, onRead }) {
       const close = React.useContext(CloseSettings)
-      const sessionId = source.session_id
+      const { id, rev, scope } = data
+      const source = data.evidence === 'verified_user_quote' ? data.source : undefined
+      const sessionId = source?.session_id
       const turnLabel = React.useId()
-      const availability = useSyncExternalStore(subscribeSourceLinks, () => sourceLinkState(sessionId))
+      const availability = useSyncExternalStore(subscribeSourceLinks, () => sessionId ? sourceLinkState(sessionId) : 'unavailable')
+      const available = availability === 'available' && typeof close === 'function'
       const pending = React.useRef(null)
       const [opening, setOpening] = useState(false)
       const [error, setError] = useState(false)
-      useEffect(() => () => pending.current?.abort(), [ctl, id, rev, headRev, sessionId, source.seq, source.turn, expectedQuote])
+      const [excerpt, setExcerpt] = useState(null)
+      const expanded = !available && availability !== 'loading' && excerpt?.id === id && excerpt.rev === rev &&
+        excerpt.scope === scope && excerpt.quote === data.quote
+      useEffect(() => {
+        setOpening(false)
+        setError(false)
+        return () => { pending.current?.abort(); pending.current = null }
+      }, [ctl, id, rev, headRev, scope, sessionId, source?.seq, source?.turn, data.quote])
+      useEffect(() => { if (available || availability === 'loading') setExcerpt(null) }, [available, availability])
       async function open(event) {
-        if (pending.current || !close || sourceLinkState(sessionId) !== 'available') return
+        if (pending.current) return
+        if (expanded) { setExcerpt(null); return }
+        if (available && sourceLinkState(sessionId) !== 'available') return
         const request = new AbortController()
         const trigger = event.currentTarget
         pending.current = request
@@ -1282,52 +1295,53 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
           const args = rev === headRev ? { id, rev } : { id, rev: headRev, sourceRev: rev }
           const { result } = await ctl.call('manage', { op: 'source', args }, request.signal)
           if (request.signal.aborted) return
-          onRead(result, document.activeElement === trigger)
-          if (result?.evidence !== 'verified_user_quote' || result.id !== id || result.rev !== rev ||
-              result.source?.session_id !== sessionId || result.source.seq !== source.seq || result.source.turn !== source.turn ||
-              (expectedQuote !== undefined && result.quote !== expectedQuote) ||
-              sourceLinkState(sessionId) !== 'available') return
-          openSource(result.source, result.quote)
-          close()
+          const sameQuote = result?.id === id && result.rev === rev && result.scope === scope && result.quote === data.quote &&
+            ['verified_user_quote', 'retained_quote'].includes(result.evidence)
+          onRead(result, document.activeElement === trigger && (available || !sameQuote))
+          if (!sameQuote) return
+          const origin = result.evidence === 'verified_user_quote' ? result.source : undefined
+          const live = origin?.session_id ? sourceLinkState(origin.session_id) : 'unavailable'
+          if (!available) {
+            if (live !== 'loading' && (live !== 'available' || typeof close !== 'function')) setExcerpt(result)
+          } else if (live === 'available' && origin.session_id === sessionId && origin.seq === source.seq && origin.turn === source.turn) {
+            openSource(origin, result.quote)
+            close()
+          }
         } catch (err) {
           if (!request.signal.aborted) {
-            if (expectedQuote !== undefined && ['unavailable', 'conflict', 'not_found'].includes(err.code))
+            if (['unavailable', 'conflict', 'not_found'].includes(err.code))
               onRead({ status: err.code }, document.activeElement === trigger)
             else setError(true)
           }
         } finally {
-          pending.current = null
-          if (!request.signal.aborted) setOpening(false)
+          if (pending.current === request) {
+            pending.current = null
+            setOpening(false)
+          }
         }
       }
-      const available = availability === 'available' && typeof close === 'function'
-      const historical = rev !== headRev
-      if (historical && !available) return null
+      if (availability === 'loading') return h('span', { role: 'status', className: 'dpm-muted' }, t('source.loading'))
       return h(React.Fragment, null,
         h('span', { className: 'dpm-source-origin' },
-          available ? h('button', { type: 'button', className: 'dpm-source-link', onClick: open,
-            'aria-describedby': source.turn == null ? undefined : turnLabel,
-            'aria-busy': opening || undefined, 'aria-disabled': opening || undefined }, t('source.openConversation')) :
-            h('span', { role: 'status' }, t(availability === 'archived' ? 'source.conversationArchived'
-              : availability === 'loading' ? 'source.loading' : 'source.conversationUnavailable')),
-          source.turn != null && h(React.Fragment, null,
-            historical && h('span', { 'aria-hidden': true }, '·'),
-            h('span', { id: turnLabel, hidden: !historical }, t('turn', { number: source.turn })))),
-        error && available && h('p', { role: 'alert' }, t('source.openFailed')))
+          h('button', { type: 'button', className: 'dpm-source-link', onClick: open,
+            'aria-expanded': available ? undefined : expanded,
+            'aria-describedby': available && source?.turn != null ? turnLabel : undefined,
+            'aria-busy': opening || undefined, 'aria-disabled': opening || undefined }, t(available ? 'source.openConversation' : 'source.viewQuote')),
+          available && source.turn != null && h('span', { id: turnLabel, hidden: true }, t('turn', { number: source.turn }))),
+        expanded && h('blockquote', { className: 'dpm-profile-quote' }, excerpt.quote),
+        error && h('p', { role: 'alert' }, t(available ? 'source.openFailed' : 'source.excerptFailed')))
     }
     function detailField(label, value) {
       return h(React.Fragment, null, h('dt', null, t(label)), h('dd', null, value))
     }
-    function RuleSource({ data, ctl, onRead }) {
+    function RuleSource({ data, ctl, onRead, focusTarget }) {
       if (data.quote && ['verified_user_quote', 'retained_quote'].includes(data.evidence))
-        return h(React.Fragment, null, data.evidence === 'verified_user_quote' && data.source?.session_id
-          ? h(SourceConversation, { source: data.source, id: data.id, rev: data.rev, ctl, onRead, expectedQuote: data.quote })
-          : h('span', { className: 'dpm-muted', role: 'status' }, t('source.conversationUnavailable')),
-        h(QuoteDisclosure, { key: data.id + '/' + data.rev, ctl, rule: data, sourceRev: data.rev, label: t('source.viewQuote') }))
+        return h(SourceEntry, { key: data.id + '/' + data.rev, data, ctl, onRead })
       if (data.manualEdit) return h(React.Fragment, null, h('span', null, t('source.manualEdit')), ' · ',
         h('span', { className: 'dpm-meta' }, t('source.version', { rev: data.rev })),
-        data.sourceRevisions?.length > 0 && h(QuoteDisclosure, { key: data.rev + '/' + data.sourceRevisions[0],
-          ctl, rule: data, sourceRev: data.sourceRevisions[0], label: t('source.versionQuote', { rev: data.sourceRevisions[0] }) }))
+        data.sourceRevisions?.length > 0 && h('div', { key: data.rev + '/' + data.sourceRevisions[0] },
+          h('span', { className: 'dpm-meta' }, t('source.versionQuote', { rev: data.sourceRevisions[0] })), ' · ',
+          h(HistoricalSource, { ctl, rule: data, sourceRev: data.sourceRevisions[0], focusTarget })))
       let status = 'source.none'
       if (data.quote || data.fileImport || data.toolResult) status = 'source.conversationUnavailable'
       else if (data.scope === 'project' && data.hasRetainedQuote) status = 'source.historical'
@@ -1347,7 +1361,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       return [when && !includesWhen && detailField('detail.when', data.when),
         exception && !includesException && detailField('review.exceptions', data.exceptions)].filter(Boolean)
     }
-    function RuleDetail({ data, statement, ctl, onRead, sourceError, sourceLoading }) {
+    function RuleDetail({ data, statement, ctl, onRead, focusTarget, sourceError, sourceLoading }) {
       return h(React.Fragment, null,
         h('dl', { className: 'dpm-detail-fields' },
           ...conditionFields(data, statement),
@@ -1355,16 +1369,15 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
             data.paths.map(path => h('div', { key: path }, h('code', null, path)))),
           h('dt', null, t('source')), h('dd', { className: 'dpm-source' }, sourceError ?
             h('p', { role: 'alert' }, sourceError) : sourceLoading ?
-            h('p', { className: 'dpm-muted', role: 'status' }, t('source.loading')) : h(RuleSource, { data, ctl, onRead })),
+            h('p', { className: 'dpm-muted', role: 'status' }, t('source.loading')) : h(RuleSource, { data, ctl, onRead, focusTarget })),
           data.localException && detailField('detail.localException', [data.localException.environment, data.localException.scope].join(' · '))),
         h(KnowledgeDetail, { knowledge: data.knowledge }))
     }
-    function SourceQuote({ ctl, rule: { id, rev: headRev, scope }, sourceRev, focusTarget }) {
+    function HistoricalSource({ ctl, rule: { id, rev: headRev, scope }, sourceRev, focusTarget }) {
       const [source, setSource] = useState(null)
       useEffect(() => {
         const request = new AbortController()
-        const args = sourceRev === headRev ? { id, rev: headRev } : { id, rev: headRev, sourceRev }
-        ctl.call('manage', { op: 'source', args }, request.signal)
+        ctl.call('manage', { op: 'source', args: { id, rev: headRev, sourceRev } }, request.signal)
           .then(({ result }) => { if (!request.signal.aborted) setSource(result) })
           .catch(err => { if (!request.signal.aborted) setSource({ status: err.code || err.message }) })
         return () => request.abort()
@@ -1378,21 +1391,17 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         if (linkHadFocus && result?.evidence !== 'verified_user_quote') focusTarget.current?.focus({ preventScroll: true })
         setSource(result || { status: 'not_found' })
       }
-      return h(React.Fragment, null,
-        sourceRev !== headRev && source.evidence === 'verified_user_quote' && source.source?.session_id &&
-          h(SourceConversation, { source: source.source, id, rev: sourceRev, headRev, ctl,
-            expectedQuote: source.quote, onRead: update }),
-        h('blockquote', { className: 'dpm-profile-quote' }, source.quote))
+      return h(SourceEntry, { data: source, ctl, headRev, onRead: update })
     }
     function QuoteDisclosure({ ctl, rule, sourceRev, label }) {
       const [open, setOpen] = useState(false)
       const toggle = React.useRef(null)
       return h('details', { className: 'dpm-quote-disclosure', onToggle: event => setOpen(event.currentTarget.open) },
-        h('summary', { ref: toggle }, label), open && h(SourceQuote, { ctl, rule, sourceRev, focusTarget: toggle }))
+        h('summary', { ref: toggle }, label), open && h(HistoricalSource, { ctl, rule, sourceRev, focusTarget: toggle }))
     }
     function VersionSource({ ctl, rule, sourceRev, single, usageToggle }) {
       return h(React.Fragment, null, h('dt', null, t('source.versionQuote', { rev: sourceRev })),
-        h('dd', { 'data-memory-source-rev': sourceRev }, single ? h(SourceQuote, { ctl, rule, sourceRev, focusTarget: usageToggle }) :
+        h('dd', { 'data-memory-source-rev': sourceRev }, single ? h(HistoricalSource, { ctl, rule, sourceRev, focusTarget: usageToggle }) :
           h(QuoteDisclosure, { ctl, rule, sourceRev, label: t('viewSource') })))
     }
     function UsageSummary({ rule, memoryEnabled, withheld, ctl, sourceRevisions }) {
@@ -1662,7 +1671,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
               withheld ? h(React.Fragment, null,
                 rule.quote && h(React.Fragment, null, h('strong', null, t('source.savedExcerpt')), h('blockquote', null, rule.quote)),
                 rule.time != null && h('p', { className: 'dpm-muted' }, new Date(rule.time).toLocaleString(t('language')))) :
-                h(RuleDetail, { data: detail, statement: title, ctl, onRead: updateSource,
+                h(RuleDetail, { data: detail, statement: title, ctl, onRead: updateSource, focusTarget: disclosure,
                   sourceError: source?.error, sourceLoading: !source }),
               h(UsageSummary, { rule, memoryEnabled, withheld, ctl,
                 sourceRevisions: !withheld ? source?.result?.sourceRevisions : undefined })),

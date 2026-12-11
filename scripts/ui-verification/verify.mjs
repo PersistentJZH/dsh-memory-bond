@@ -884,14 +884,25 @@ async function verifyNarrowSettings(manager, expandedRow) {
     await manager.evaluate((node, previous) => { node.style.cssText = previous }, original)
   }
 }
-async function expectSourceLinks(row) {
-  const source = row.locator('.dpm-source')
-  const label = t('source.openConversation')
-  const link = source.getByRole('button', { name: label, exact: true })
+function sourceRequest(request, id, sourceRev) {
+  if (!request.url().endsWith('/api/project-memory-ui/manage')) return false
+  const payload = request.postDataJSON()?.payload
+  return payload?.op === 'source' && payload.args.id === id && payload.args.sourceRev === sourceRev
+}
+async function expectConversationLink(source) {
+  const link = source.getByRole('button', { name: t('source.openConversation'), exact: true })
   await link.waitFor()
-  await source.getByText(t('source.viewQuote'), { exact: true }).waitFor()
-  assert.equal(await source.locator('blockquote').count(), 0, 'source text loads when requested')
+  assert.equal(await source.getByText(t('source.viewQuote'), { exact: true }).count(), 0)
+  assert.equal(await source.locator('blockquote').count(), 0)
   return link
+}
+const expectRowSource = row => expectConversationLink(row.locator('.dpm-source'))
+async function expectRetainedExcerpt(source) {
+  const button = source.getByRole('button', { name: t('source.viewQuote'), exact: true, expanded: false })
+  await button.waitFor()
+  assert.equal(await source.getByRole('button', { name: t('source.openConversation'), exact: true }).count(), 0)
+  assert.equal(await source.locator('blockquote').count(), 0)
+  return button
 }
 async function verifyProjectSource(projectRows) {
   const row = projectRows.locator('[data-memory-rule]').filter({ hasText: docsRule })
@@ -907,7 +918,7 @@ async function verifyProjectSource(projectRows) {
     const style = getComputedStyle(element)
     return style.borderInlineStartWidth === '0px' && style.borderInlineEndWidth === '0px' && style.boxShadow === 'none'
   })), 'the expanded row and its details have no enclosing border or shadow')
-  const openSource = await expectSourceLinks(row)
+  const openSource = await expectRowSource(row)
   const fields = row.locator('.dpm-detail-fields')
   assert.ok((await title.textContent()).includes('提交前'))
   assert.equal(await fields.getByText('提交前', { exact: true }).count(), 0, 'the row already states this condition')
@@ -930,30 +941,33 @@ async function verifyProjectSource(projectRows) {
     try {
       await setRowOpen(row, false)
       update.run(JSON.stringify({ ...origin, formSelection }), entry.rowid)
-      const read = row.page().waitForResponse(response => {
-        if (!response.url().endsWith('/api/project-memory-ui/manage')) return false
-        const payload = response.request().postDataJSON()?.payload
-        return payload?.op === 'source' && payload.args.id === id
-      })
+      const read = row.page().waitForResponse(response => sourceRequest(response.request(), id))
       await setRowOpen(row)
       const response = await read
       const source = (await response.json()).result.value.result
       assert.equal(source.quote, docsRule)
       assert.deepEqual(source.formSelection, formSelection)
-      await expectSourceLinks(row)
+      await expectRowSource(row)
       // The original vanishes while an already verified row is on screen.
       update.run(JSON.stringify({ ...origin, sessionId: 'missing-ui-fixture-session' }), entry.rowid)
       await openSource.press('Enter')
-      await row.getByText(t('source.conversationUnavailable'), { exact: true }).waitFor()
-      await rowToggle(row).and(row.locator(':focus')).waitFor()
       const retained = row.locator('.dpm-source')
-      await retained.getByText(t('source.viewQuote'), { exact: true }).click()
+      const excerpt = await expectRetainedExcerpt(retained)
+      await rowToggle(row).and(row.locator(':focus')).waitFor()
+      const recheck = row.page().waitForResponse(response => sourceRequest(response.request(), id))
+      await excerpt.click()
+      const current = (await (await recheck).json()).result.value.result
+      assert.equal(current.evidence, 'retained_quote')
+      assert.equal(current.source, undefined)
       assert.equal(await retained.locator('blockquote').innerText(), docsRule)
+      assert.equal(await openSource.count(), 0)
       await setRowOpen(row, false)
       await setRowOpen(row)
-      await row.getByText(t('source.conversationUnavailable'), { exact: true }).waitFor()
-      assert.equal(await openSource.count(), 0)
-      assert.equal(await row.locator('.dpm-source blockquote').count(), 0)
+      const closed = await expectRetainedExcerpt(retained)
+      // If the original becomes available before the owner asks to read the excerpt, offer navigation again.
+      update.run(entry.source, entry.rowid)
+      await closed.click()
+      await expectRowSource(row)
       assert.equal(db.prepare('SELECT quote FROM evidence WHERE rowid=?').get(entry.rowid).quote, docsRule)
       await setRowOpen(row, false)
     } finally {
@@ -971,14 +985,10 @@ async function verifySourceNavigation(page, sessionId, title, quote, number, ima
   const row = dialog.locator('[data-memory-rule]').filter({ has: page.locator('.dpm-row-toggle .dpm-text').filter({hasText: title}) })
   await setRowOpen(row)
   const source = row.locator('.dpm-source')
-  const openSource = await expectSourceLinks(row)
+  const openSource = await expectRowSource(row)
   const turn = source.getByText(t('turn', {number}), {exact: true})
   assert.equal(await turn.isVisible(), false)
   assert.equal(await openSource.getAttribute('aria-describedby'), await turn.getAttribute('id'))
-  const viewQuote = source.getByText(t('source.viewQuote'), { exact: true })
-  await viewQuote.click()
-  assert.equal(await source.locator('blockquote').innerText(), quote)
-  await viewQuote.click()
   await screenshot(row, imageName)
   await moreActions(row).press('Tab')
   await openSource.and(source.locator(':focus-visible')).waitFor()
@@ -1274,9 +1284,8 @@ async function verifyProjectStatementEdit(page) {
   await saved.locator('.dpm-detail-fields').getByText('提交前', { exact: true }).waitFor()
   const source = saved.locator('.dpm-source')
   await source.getByText(t('source.manualEdit'), { exact: true }).waitFor()
-  await source.locator('details > summary').click()
-  assert.equal(await source.locator('blockquote').innerText(), docsRule)
-  await source.getByRole('button', { name: t('source.openConversation') }).click()
+  await source.getByText(t('source.versionQuote', { rev: 1 }), { exact: true }).waitFor()
+  await (await expectConversationLink(source)).click()
   await dialog.waitFor({ state: 'detached' })
   await page.locator('[data-conversation-session]:visible [data-chat-turn="2"] [data-message-bubble]').getByText(docsRule, { exact: true }).waitFor()
 }
@@ -1428,7 +1437,7 @@ async function verifyManager(page) {
   await rowToggle(nameRow).press('Enter')
   const usage = nameRow.locator('[data-memory-usage]')
   await usage.waitFor()
-  await expectSourceLinks(nameRow)
+  await expectRowSource(nameRow)
   const usageSummary = usage.locator(':scope > summary')
   await usageSummary.waitFor()
   assert.ok((await usageSummary.innerText()).includes(t('signals.details')))
@@ -1696,7 +1705,7 @@ async function verifyManager(page) {
   assert.equal(await pane.getByText('项目会话', { exact: true }).count(), 0)
   await search.fill(displayName)
   await setRowOpen(nameRow)
-  await expectSourceLinks(nameRow)
+  await expectRowSource(nameRow)
   await screenshot(nameRow, 'memory-settings-global-source')
   await chooseRowAction(nameRow, 'switchOnDemand')
   await dialog.getByText(t('notice.usage'), { exact: true }).waitFor()
@@ -1753,7 +1762,7 @@ async function verifyManager(page) {
   assert.equal(await pane.getByRole('combobox', { name: t('scope.session') }).count(), 0)
   await search.fill(displayName)
   await setRowOpen(nameRow)
-  await expectSourceLinks(nameRow)
+  await expectRowSource(nameRow)
   await chooseRowAction(nameRow, 'edit')
   const saveEdit = nameRow.getByRole('button', {name:t('saveEdit'), exact:true})
   assert.ok(await saveEdit.isDisabled(), 'unchanged content cannot be submitted')
@@ -1775,21 +1784,17 @@ async function verifyManager(page) {
   const editedSource = renamed.locator('.dpm-source')
   await editedSource.getByText(t('source.manualEdit'), { exact: false }).waitFor()
   assert.equal(await renamed.getByText(nameMessage, {exact:true}).count(), 0)
-  const originalQuote = editedSource.locator('details > summary')
-  await originalQuote.click()
-  await editedSource.getByText(nameMessage, { exact: true }).waitFor()
+  await expectConversationLink(editedSource)
   assert.equal(await editedSource.getByText(revised, { exact: true }).count(), 0)
-  await editedSource.getByRole('button', { name: t('source.openConversation'), exact: true }).waitFor()
-  await originalQuote.click()
   const history = renamed.locator('[data-memory-usage]')
   await history.locator(':scope > summary').click()
   const firstVersion = history.locator('[data-memory-source-rev="1"]')
   const collapsedQuote = firstVersion.locator('details:not([open]) > summary')
   await firstVersion.waitFor()
   if (await collapsedQuote.count()) await collapsedQuote.click()
-  await firstVersion.getByText(nameMessage, {exact:true}).waitFor()
+  const historyLink = await expectConversationLink(firstVersion)
   await screenshot(renamed, 'memory-settings-global-history')
-  await firstVersion.getByRole('button', {name:t('source.openConversation'), exact:true}).click()
+  await historyLink.click()
   await dialog.waitFor({state:'detached'})
   await page.locator('[data-conversation-session]:visible [data-chat-turn="1"] [data-message-bubble]')
     .getByText(nameMessage, {exact:true}).waitFor()
@@ -1811,22 +1816,52 @@ async function verifyManager(page) {
   await search.fill('简体中文')
   const language = globalRows.locator('[data-memory-rule]').filter({ hasText: '简体中文' })
   await setRowOpen(language)
-  await expectSourceLinks(language)
+  await expectRowSource(language)
   await setRowOpen(language, false)
-  // Source erasure remains a storage operation. A later read reflects the cleanup.
-  const testStore = new MemoryStore(join(dshHome, 'profiles', mode))
+  const profile = join(dshHome, 'profiles', mode)
+  const testStore = new MemoryStore(profile)
   try {
     const domain = 'profile:personal'
     const id = await language.getAttribute('data-memory-rule')
     const rule = testStore.read(domain, id)
     assert.equal(rule.user_quote, preferenceMessage)
     testStore.maintenance.backup(domain)
-    testStore.clearQuote(domain, id, rule.rev, 'fixture-maintenance')
+    const evidence = new DatabaseSync(join(profile, 'memory-bond/memory.sqlite'))
+    try {
+      evidence.prepare("UPDATE evidence SET source=json_set(source,'$.sessionId',?) WHERE domain=? AND id=? AND rev=?")
+        .run('missing-ui-fixture-session', domain, id, rule.rev)
+    } finally { evidence.close() }
+    await setRowOpen(language)
+    const excerpt = await expectRetainedExcerpt(language.locator('.dpm-source'))
+    const clear = () => testStore.clearQuote(domain, id, rule.rev, 'fixture-maintenance')
+    if (mode === 'web') {
+      // Clear after the excerpt button is pressed, before the real host serves its recheck.
+      const routePattern = '**/api/project-memory-ui/manage'
+      let intercepted = false
+      const clearBeforeRead = route => {
+        if (!intercepted && sourceRequest(route.request(), id)) { clear(); intercepted = true }
+        return route.continue()
+      }
+      await page.route(routePattern, clearBeforeRead)
+      try {
+        const reply = page.waitForResponse(response => sourceRequest(response.request(), id))
+        await excerpt.click()
+        const result = (await (await reply).json()).result.value.result
+        assert.ok(intercepted)
+        assert.equal(result.quote, '')
+        assert.equal(result.source, undefined)
+      } finally { await page.unroute(routePattern, clearBeforeRead) }
+    } else {
+      clear()
+      await setRowOpen(language, false)
+      await setRowOpen(language)
+    }
     assert.equal(testStore.read(domain, id).action, rule.action)
   } finally { testStore.close() }
-  await setRowOpen(language)
-  await language.getByText(t('source.none'), {exact:true}).waitFor()
-  assert.equal(await language.locator('blockquote').count(), 0)
+  const cleared = language.locator('.dpm-source')
+  await cleared.getByText(t('source.none'), {exact:true}).waitFor()
+  assert.equal(await cleared.locator('button, blockquote').count(), 0)
+  assert.equal(await cleared.getByText(preferenceMessage, {exact:true}).count(), 0)
   const guidance = join(repo, 'AGENTS.md')
   await selectScope(repoScope)
   await useProjectSession(/Memory review example/)
@@ -2128,7 +2163,7 @@ async function verifyConsolidation(page) {
   await fact.waitFor()
   assert.ok(!(await rowToggle(fact).innerText()).includes(t('usage.onDemand')))
   await setRowOpen(fact)
-  await expectSourceLinks(fact)
+  await expectRowSource(fact)
   await assertHeaderActions(fact)
   await moreActions(fact).click()
   const actions = fact.getByRole('menu')
@@ -2298,7 +2333,7 @@ try {
       }
       const row = manager.locator('[data-memory-rule]').filter({ has: page.locator('.dpm-row-toggle .dpm-text').filter({ hasText: project.action }) })
       await setRowOpen(row)
-      await expectSourceLinks(row)
+      await expectRowSource(row)
       await page.mouse.move(0, 0)
       await screenshot(manager, 'memory-settings')
     } else {
