@@ -87,6 +87,7 @@ jobs:
       - name: Verify optional model packages are published
         run: node scripts/verify-published-models.mjs package.json
       - run: npm test
+      - run: npm run verify:models
       - name: Pack and verify the installable bundle
         run: |
           mkdir -p "$RUNNER_TEMP/release"
@@ -118,6 +119,10 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release.outputs.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
@@ -130,6 +135,12 @@ jobs:
           github-token: ${{ github.token }}
           merge-multiple: true
           path: bundle
+      - name: Recheck optional model packages before publishing
+        run: |
+          archive=$(find bundle -name 'dsh-memory-bond-*.tgz' -print -quit)
+          [[ -n "$archive" ]] || { echo 'No core tarball found in the downloaded artifact.' >&2; exit 1; }
+          tar -xOf "$archive" package/package.json > "$RUNNER_TEMP/core-package.json"
+          node scripts/verify-published-models.mjs "$RUNNER_TEMP/core-package.json"
       - name: Publish the verified tarball and check the registry
         env:
           RELEASE_TAG: ${{ needs.release.outputs.tag }}

@@ -51,6 +51,6 @@ npm publish --workspace ./native/embeddings/zh --access public --ignore-scripts
 
 **之后：** 运行 **Actions → Publish Memory Bond models**，选择 target 和 `dry_run`；也可以在本地运行同一个脚本：`npm run publish:models -- --target all --dry-run`。脚本会校验 tarball 内容、跳过 npm 上已有的版本、按顺序发布，并在第一次失败时停止。在 GitHub Actions 之外只允许 `--dry-run`，本地不能真实上传。请为三个包分别配置 npm Trusted Publishing，绑定这个 workflow，避免保存长期 token。
 
-请让 `optionalDependencies` 中的版本与已发布的包保持一致。主插件发布前，**Release Memory Bond** 工作流会运行 `scripts/verify-published-models.mjs` 检查打包清单中声明的模型版本；npm 上不存在就直接失败。先发模型，再发主包，否则用户安装后会静默退回关键词搜索。使用 `--omit=optional` 安装仍会跳过模型，关键词搜索和插件的其余功能不受影响。
+请让 `optionalDependencies` 中的版本与已发布的包保持一致。主插件发布前，**Release Memory Bond** 工作流会运行 `scripts/verify-published-models.mjs` 检查打包清单中声明的模型版本及其 ONNX runtime；npm 上不存在就直接失败。发布 job 还会对下载到的 tarball 再检查一次，补发旧产物也无法绕过。先发模型，再发主包，否则用户安装后会静默退回关键词搜索。使用 `--omit=optional` 安装仍会跳过模型，关键词搜索和插件的其余功能不受影响。
 
 验证或发布失败时，在 **Actions → Release Memory Bond** 打开原运行，选择 **Re-run failed jobs**。如果修复了发布工作流，且原运行已有通过验证的安装包，合并修复后在 `main` 上选择 **Run workflow**，将原运行上传步骤给出的产物 ID 填入 `retry_artifact_id`，即可补发同一份安装包。

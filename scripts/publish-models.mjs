@@ -42,14 +42,19 @@ function npm(args, options = {}) {
   return execFileSync('npm', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...options })
 }
 
+const publishedCache = new Map()
 function published(name, version) {
+  const key = `${name}@${version}`
+  if (publishedCache.has(key)) return publishedCache.get(key)
+  let value
   try {
-    return npm(['view', `${name}@${version}`, 'version', '--registry', registry]).trim()
+    value = npm(['view', key, 'version', '--registry', registry]).trim()
   } catch (error) {
     const output = String(error.stderr) + String(error.stdout)
-    if (/E404|404 Not Found|is not in this registry/u.test(output)) return undefined
-    throw error
+    if (!/E404|404 Not Found|is not in this registry/u.test(output)) throw error
   }
+  publishedCache.set(key, value)
+  return value
 }
 
 function manifestOf(directory) {
@@ -78,6 +83,18 @@ const plan = selected.map(key => {
   const existing = published(manifest.name, manifest.version)
   return { key, ...manifest, directory, pack, existing }
 })
+
+// A language package is useless without its shared runtime. Target `all` publishes the
+// runtime first; a language-only target must point at an already published runtime.
+const runtime = manifestOf(packages.runtime.directory)
+for (const entry of plan) {
+  if (entry.key === 'runtime') continue
+  const required = entry.dependencies?.[runtime.name]
+  if (required !== runtime.version)
+    throw Error(`${entry.name} must depend on ${runtime.name}@${runtime.version}, found ${required ?? 'nothing'}`)
+  if (!selected.includes('runtime') && !published(runtime.name, runtime.version))
+    throw Error(`${runtime.name}@${runtime.version} must be published before ${entry.name}; use --target all or publish runtime first`)
+}
 
 console.log(`Registry: ${registry}`)
 for (const entry of plan) {

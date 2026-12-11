@@ -77,7 +77,11 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       }
       async function refreshOnce() {
         if (sessionId !== undefined) return
+        const before = snapshot
         const result = await call('get-settings', {})
+        // A save, reconnect or newer observation may have replaced the snapshot while this
+        // request was in flight. Never roll that newer state back with an older poll.
+        if (snapshot !== before) return
         publish({ ...result, ready: true })
       }
       return {

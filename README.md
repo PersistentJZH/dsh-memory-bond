@@ -52,11 +52,11 @@ Memory Bond supports DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`. For changes in ea
 <a id="semantic-search"></a>
 
 <details>
-<summary>Semantic search: included and local by default</summary>
+<summary>Semantic search: included by default, computed locally</summary>
 
-Memory Bond installs its English and Chinese embedding models with the plugin, so **Settings → Memory** reports semantic search as ready without a separate setup step. Searches by meaning run on your machine — no memory text leaves the device.
+Memory Bond installs its English and Chinese embedding models with the plugin, so **Settings → Memory** shows the local index state without a separate setup step. Embedding computation runs on your machine; memories included in a chat still go to your configured model provider as usual.
 
-The models are shipped as optional npm packages. If an installer skips optional dependencies (for example with `--omit=optional`), keyword search keeps working and the status line in **Settings → Memory** says semantic search is not active. Bond indexes existing memories in the background and reports how many entries are left; the [source repository](https://github.com/PersistentJZH/dsh-memory-bond) lists the model packages and their hashes.
+The models are shipped as optional npm packages. If an installer skips optional dependencies (for example with `--omit=optional`), keyword search keeps working and the status line in **Settings → Memory** says semantic search is not active; no index is built while no model is available. When a model is available, Bond indexes existing memories in the background and reports how many entries are left. Semantic results can be incomplete until indexing finishes. The [source repository](https://github.com/PersistentJZH/dsh-memory-bond) lists the model packages and their hashes.
 
 </details>
 
