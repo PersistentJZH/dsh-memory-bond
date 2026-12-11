@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.3.0...v1.4.0) (2026-12-11)
+
+
+### Features
+
+* **memory:** clarify saved memories and recall them in context ([#28](https://github.com/PersistentJZH/dsh-memory-bond/issues/28)) ([c8feef2](https://github.com/PersistentJZH/dsh-memory-bond/commit/c8feef2ccd3fcc6b586596a63bb8bb70ec3680ea))
+
+
+### Bug Fixes
+
+* **i18n:** match plugin titles to the Memory settings label ([#26](https://github.com/PersistentJZH/dsh-memory-bond/issues/26)) ([7ea2971](https://github.com/PersistentJZH/dsh-memory-bond/commit/7ea29719622227d41f9e7951c837307a4d7867d4))
+
 ## [1.3.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.2.1...v1.3.0) (2026-12-07)
 
 
