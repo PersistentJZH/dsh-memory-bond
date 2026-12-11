@@ -1805,14 +1805,18 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const description = memoryEnabled ? t('consolidation.description')
         : t(reviewEnabled ? 'consolidation.paused' : 'consolidation.enableFirst')
       const semantic = settings.semantic ?? { languages: [], pending: 0, total: 0 }
+      const semanticLanguages = semantic.languages.length === 2 &&
+        semantic.languages.includes('en') && semantic.languages.includes('zh')
+        ? t('semantic.lang.both')
+        : semantic.languages.map(code => t('semantic.lang.' + code)).join(' / ')
       const semanticValue = !semantic.languages.length ? t('semantic.offValue')
         : semantic.pending
           ? t('semantic.progressValue', { done: Math.max(0, semantic.total - semantic.pending), total: semantic.total })
-          : t('semantic.readyValue', { count: semantic.total })
+          : t(semantic.total === 1 ? 'semantic.readyValueOne' : 'semantic.readyValue', { count: semantic.total })
       const semanticDescription = !semantic.languages.length ? t('semantic.off')
         : semantic.pending
-          ? t('semantic.indexing', { count: semantic.pending })
-          : t('semantic.ready', { languages: semantic.languages.map(code => t('semantic.lang.' + code)).join(' · ') })
+          ? t('semantic.indexing', { languages: semanticLanguages })
+          : t('semantic.ready', { languages: semanticLanguages })
       return h('div', groupProps,
         h(SettingSwitch, { title: t('settings.enable'), description: t(memoryEnabled ? 'settings.description' : 'settings.off'),
           checked: memoryEnabled, disabled: settings.readOnly, busy: Boolean(pending), saving: savingMemory,
