@@ -515,7 +515,7 @@
     "semantic.offValue": "Not active",
     "semantic.progressValue": "Indexing {done}/{total}",
     "semantic.readyValue": "Indexed {count}",
-    "semantic.off": "Not active. Memories still search by keyword; semantic search turns on when the models are available.",
+    "semantic.off": "Memories still search by keyword; semantic search turns on when the models are available.",
     "semantic.indexing": "Building the local index. Keyword search keeps working; semantic results are complete only after it finishes. The models run on this machine.",
     "semantic.ready": "On for {languages}. Finds memories by meaning even when the wording differs; the models run on this machine.",
     "semantic.lang.en": "English",
