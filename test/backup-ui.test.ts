@@ -38,10 +38,11 @@ const password = 'portable memories'
 test('new memory packages keep retained wording on the source device, including exports requested by an old client', async t => {
   const { store, call, targets } = device(t)
   const quote = 'My original wording from the local conversation'
+  const statement = 'Check release notes for this project before publishing.'
   const target = targets[0]
   const [ref] = store.saveAutomatic(target.projectKey, target.sessionId,
     {storeId:'local-chat', sessionId:target.sessionId, turnId:'1', seq:1, origin:'user'},
-    [{action:'Check the release notes', when:'', exceptions:'', paths:[], conflicts_with_repo_guidance:false,
+    [{action:'Check the release notes', statement, when:'', exceptions:'', paths:[], conflicts_with_repo_guidance:false,
       kind:'rule', usage:'proactive', generalAcrossTasks:true, slot:semanticSlot('project','release notes'),
       user_quote:quote, evidence:{seq:1, start:0, end:quote.length}}]).entries
   for (const options of [{}, { includeQuotes: true }]) {
@@ -50,6 +51,8 @@ test('new memory packages keep retained wording on the source device, including 
     assert.ok(JSON.stringify(decoded.projects).includes('Check the release notes'))
     assert.ok(!JSON.stringify(decoded.projects).includes(quote))
     assert.deepEqual(decoded.projects[0].generalAcrossTasks, [ref.id])
+    assert.deepEqual(decoded.projects[0].statements, { [ref.id]: statement })
+    assert.ok(!JSON.stringify(decoded.projects[0].data).includes(statement))
     assert.ok(!JSON.stringify(decoded.projects[0].data).includes('generalAcrossTasks'))
     if (!('includeQuotes' in options)) {
       const other = device(t)
@@ -57,7 +60,10 @@ test('new memory packages keep retained wording on the source device, including 
       const {preview} = await other.call('portable-preview', {token,
         selections:[{projectId:projects[0].projectId, target:other.targets[0]}]})
       await other.call('portable-apply', {token,preview})
-      assert.equal(other.store.read(other.targets[0].projectKey, ref.id)?.generalAcrossTasks, true)
+      const restored = other.store.read(other.targets[0].projectKey, ref.id)!
+      assert.equal(restored.generalAcrossTasks, true)
+      assert.equal(restored.statement, statement)
+      assert.equal(restored.user_quote, '')
     }
   }
   assert.equal(store.list(targets[0].projectKey)[0].user_quote, quote)

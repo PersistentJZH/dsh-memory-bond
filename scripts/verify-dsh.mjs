@@ -13,12 +13,16 @@ import { verifyFeatures } from './features-check.mjs'
 import { verifyMaintenance } from './maintenance-check.mjs'
 import { verifyTasks } from './task-check.mjs'
 const [mode, ...extra] = process.argv.slice(2)
+const ordinaryQA = mode === '--ordinary-qa'
+const toolLocale = ordinaryQA ? process.env.DSH_VERIFY_TOOL_LOCALE ?? 'zh_CN.UTF-8' : 'en_US.UTF-8'
+if (!['zh_CN.UTF-8','en_US.UTF-8'].includes(toolLocale)) throw Error('DSH_VERIFY_TOOL_LOCALE must be zh_CN.UTF-8 or en_US.UTF-8')
 const taskLive = mode === '--tasks' && extra.includes('--live')
 const englishTasks = mode === '--worktrees' || (mode === '--tasks' && extra.includes('--english'))
 const installSmoke = mode === '--install-smoke'
-const modes = ['--live', '--features', '--maintenance', '--benchmark', '--tasks', '--worktrees', '--install-smoke']
+const modes = ['--live', '--features', '--maintenance', '--benchmark', '--tasks', '--worktrees', '--install-smoke', '--ordinary-qa']
 const validOptions = installSmoke ? extra.length <= 1 : mode === '--tasks'
-  ? extra.every(arg => ['--live', '--english'].includes(arg)) : extra.length === 0
+  ? extra.every(arg => ['--live', '--english'].includes(arg)) : extra.length === 0 ||
+    (mode === '--ordinary-qa' && extra.length === 1 && extra[0] === '--live')
 if ((mode && !modes.includes(mode)) || !validOptions) {
   throw Error('Unknown verification mode or options.')
 }
@@ -35,15 +39,16 @@ const profile = join(dshHome,'profiles','headless')
 const repoA = join(trial,'aurora'), repoB = join(trial,'borealis')
 const env = {
   HOME:home,DSH_HOME:dshHome,DSH_AGENTS_HOME:join(home,'agents'),PATH:[dirname(process.execPath),'/usr/bin:/bin:/usr/sbin:/sbin'].join(':'),
-  TMPDIR:join(trial,'temp'),LANG:'en_US.UTF-8',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
+  TMPDIR:join(trial,'temp'),LANG:toolLocale,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
   XDG_CONFIG_HOME:join(home,'config'),XDG_DATA_HOME:join(home,'data'),SHELL:'/bin/bash',
   DSH_TELEMETRY_DISABLED:'1',DSH_TELEMETRY_MODE:'DISABLED',
 }
 let key
 function officialCredential() {
+  if (process.env.DEEPSEEK_API_KEY) return process.env.DEEPSEEK_API_KEY
   const path = join(process.env.DSH_HOME ?? join(homedir(),'.dsh'),'.credentials.yaml')
   const raw = existsSync(path) ? readFileSync(path,'utf8') : ''
-  const token = process.env.DEEPSEEK_API_KEY ?? raw.match(/^  DEEPSEEK_API_KEY:\s*['"]?(sk-[A-Za-z0-9_-]+)['"]?\s*$/m)?.[1]
+  const token = raw.match(/^  DEEPSEEK_API_KEY:\s*['"]?(sk-[A-Za-z0-9_-]+)['"]?\s*$/m)?.[1]
   if (!token) throw Error('The local DSH official credential is unavailable.')
   return token
 }
@@ -110,7 +115,8 @@ function run(repo,task,{session,calls=[],commands=[],network=false,write=false,h
   const patchFile = join(trial,name+'.yml')
   writeFileSync(patchFile,JSON.stringify(patch))
   writeFileSync(specFile,JSON.stringify({installDir,repo,trace,calls,commands,completePrompt,memoryEnabled:!withoutPlugin && memoryEnabled,
-    write, englishTasks, live:network, traceDecisions:mode === '--live', waitVectorIds, taskCommands, scriptedTask,
+    write, englishTasks, ordinaryQA, toolLocale, live:network, traceDecisions:mode === '--live', waitVectorIds, taskCommands, scriptedTask,
+    ...((ordinaryQA || (englishTasks && taskCommands.length)) && { promptCopy:join(bundle,'dist/prompt-copy.js') }),
     forbidden:[hostname(),...(userInfo().username.includes('.') ? [userInfo().username] : [])],
   }),{mode:0o600})
   const args = ['--profile','headless','--patch',patchFile,'--json',...(session ? ['--session-id',session] : []),task]
@@ -449,8 +455,50 @@ function measureSearch(match, id, args) {
     }}))
   }
 }
+const answer = turn => turn.records.findLast(r => r.type === 'assistant')?.text ?? ''
+
+// npm run verify:dsh -- --ordinary-qa [--live]. Seeding always uses the local adapter.
+function verifyOrdinaryQA(network) {
+  const value = '白榆七号'
+  const { id } = save(repoA, {scope:'global', kind:'fact', subject:'本人', topic:'实验代号', usage:'on_demand',
+    user_quote:'我的实验代号是' + value + '。', action:value})
+  const technical = run(repoB, 'kv cache 的机器重启了，kv cache 就掉了吗', {network})
+  const technicalCalls = technical.records.filter(row => row.type === 'call')
+  if (network) {
+    const excerpt = text => Array.from(clean(text).trim().replace(/\s+/gu, ' ')).slice(0, 160).join('')
+    const firstParagraph = answer(technical).trim().split(/\n\s*\n/u, 1)[0]
+    const search = technicalCalls.find(row => row.name === 'project_memory_search')
+    let searchArgs = search?.args
+    if (typeof searchArgs === 'string') {
+      try { searchArgs = JSON.parse(searchArgs) } catch { searchArgs = undefined }
+    }
+    console.log('KV cache 实测：' + JSON.stringify({ answer:excerpt(firstParagraph), tools:technicalCalls.map(row => row.name),
+      ...(typeof searchArgs?.query === 'string' && { firstSearchQuery:excerpt(searchArgs.query) }) }))
+  }
+  for (const name of ['project_memory_search', 'project_memory_read'])
+    assert.ok(technical.requests[0].tools.includes(name), 'the model must be free to choose ' + name + ' on the first step')
+  for (const request of technical.requests) assert.equal(request.index, '', 'unrelated saved facts should leave the runtime memory index empty')
+  assert.deepEqual(technicalCalls.filter(row => row.name.startsWith('project_memory_')).map(row => row.name), [])
+  if (network) {
+    const text = answer(technical)
+    assert.match(text, /显存|内存|易失|落盘|磁盘|持久化|推理进程|重(?:新计)?算|\b(?:GPU|[VS]?RAM|disk|volatile|persistent)\b/iu, 'expected a substantive answer about cache storage')
+    assert.doesNotMatch(text, /(?:没有|没找到|没查到|未找到|未查到|暂无|找不到|查不到|无)[^。！？\n]{0,30}(?:相关(?:的)?(?:记忆|记录)|记忆记录|个人记忆|过往(?:记录|对话))|(?:记忆库|记忆里|记忆中|历史对话)[^。！？\n]{0,20}(?:没有|没查到|没找到|未找到|未查到|暂无)/u)
+    assert.doesNotMatch(text, /\bno (?:relevant |saved )+(?:memor(?:y|ies)|records)\b|(?:couldn.t|could not|didn.t|did not) find[^.\n]{0,30}(?:memories|records)/iu)
+  }
+
+  const calls = network ? [] : [tool('search', {query:'实验代号', scope:'global'})]
+  const personal = run(repoB, '我以前告诉你的实验代号是什么？', {network, calls})
+  assert.notEqual(personal.session, technical.session)
+  assert.ok(!personal.requests[0].index.includes(value), 'the personal value should require a lookup in this new session')
+  const lookups = personal.records.filter(row => row.type === 'call' && ['project_memory_search','project_memory_read'].includes(row.name))
+  assert.ok(personal.results.some(result => !result.error && lookups.some(call => call.callId === result.callId) &&
+    result.text.includes(id) && result.text.includes(value)), 'a lookup should return the previously supplied personal fact')
+  if (network) assert.ok(answer(personal).includes(value), 'the personal answer should use the retrieved value')
+  stage(network ? '真实模型直接回答 KV cache 重启问题，在新的个人回忆问题中查到并答出实验代号'
+    : '离线 DSH 宿主验证普通问题的记忆索引为空，另一会话可通过记忆工具取回实验代号')
+}
+
 function verifyLive() {
-  const answer = turn => turn.records.findLast(r => r.type === 'assistant')?.text ?? ''
   const write = run(repoA, handoff, {network:true, write:true})
   // The synthetic trial is deleted on exit. Preserve the actual write and
   // delivery evidence when this cross-project assertion fails.
@@ -560,6 +608,11 @@ try {
     assert.equal(git.status,0)
   }
   if (installSmoke) verifyInstalledPackage()
+  else if (mode === '--ordinary-qa') {
+    const network = extra.includes('--live')
+    if (network) key = officialCredential()
+    verifyOrdinaryQA(network)
+  }
   else if (mode === '--worktrees') verifyWorktrees()
   else if (mode === '--live') { key = officialCredential(); verifyLive() }
   else if (mode === '--tasks') {

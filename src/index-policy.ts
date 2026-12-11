@@ -1,6 +1,7 @@
 import { prompts, type PromptLanguage } from './prompt-copy.ts'
 import { isPersonalSlot, isSemanticSlot, normalizeLabel } from './personal.ts'
 import { searchWords } from './search-words.ts'
+import { memoryStatement } from './memory-statement.ts'
 
 export interface IndexRule {
   id: string
@@ -10,6 +11,7 @@ export interface IndexRule {
   usage?: string
   usageOverride?: boolean
   channel?: string
+  provenance?: unknown
   generalAcrossTasks?: boolean
   sensitive?: boolean
   subject?: string
@@ -20,6 +22,7 @@ export interface IndexRule {
   pinned?: boolean
   paths: string[]
   action: string
+  statement?: string
   when: string
   exceptions: string
   localException?: { environment: string; scope: string; machine: string }
@@ -129,10 +132,18 @@ const framing = new Set((
 const occasionTerms = (text: string) => [...new Set(contextWords(text))]
   .filter(term => !generic.has(term) && !framing.has(term))
 
+export function usesAutomaticApplicability(row: Pick<IndexRule, 'channel' | 'provenance' | 'slot'>) {
+  // Restoring an automatic version creates a manual receipt. Portable records
+  // can have a semantic slot without the original write channel.
+  return row.channel === 'automatic' || row.provenance === 'restored_automatic' ||
+    (row.channel === undefined && isSemanticSlot(row.slot))
+}
+
 function appliesToTask(row: IndexRule, words?: ReadonlySet<string>) {
-  // Portable packages omit local write-channel metadata and keep the semantic slot.
-  const automatic = row.channel === 'automatic' || (row.channel === undefined && isSemanticSlot(row.slot))
-  if (!automatic || row.pinned || row.usageOverride) return true
+  if (row.pinned || row.usageOverride) return true
+  // Editing a saved semantic rule, or restoring its earlier version, preserves its trigger.
+  const editedCondition = row.channel === 'owner_card' && isSemanticSlot(row.slot) && Boolean(row.when.trim())
+  if (!usesAutomaticApplicability(row) && !editedCondition) return true
   if (row.when.trim()) {
     if (!words) return false
     const terms = occasionTerms(row.when)
@@ -158,7 +169,7 @@ function appliesToTask(row: IndexRule, words?: ReadonlySet<string>) {
 function taskHints<T extends IndexRule>(candidates: T[], task: ReturnType<typeof taskMatcher>, keepUnmatched: boolean) {
   const matchesIn = (text: string) => [...new Set(searchWords(normalizeLabel(text))
     .map(word => task?.hintForms.get(word)).filter((term): term is string => term !== undefined))]
-  const ranked = candidates.map(row => {
+  return candidates.map(row => {
     const lazy = row.usage !== 'proactive'
     const labels = [row.semanticTopic, ...(row.keywords ?? []), ...(lazy ? [] : [row.when])]
     const text = normalizeLabel(labels.filter(Boolean).join(' '))
@@ -184,9 +195,6 @@ function taskHints<T extends IndexRule>(candidates: T[], task: ReturnType<typeof
     const trigger = lazy ? matches.join(' ') : oneline([row.subject, row.when].filter(Boolean).join(' '))
     return { row, score, trigger }
   }).filter(({ row, score, trigger }) => trigger && (score || (keepUnmatched && row.usage === 'proactive')))
-    .sort((a, b) => b.score - a.score || a.row.id.localeCompare(b.row.id))
-  const threshold = (ranked[0]?.score ?? 0) * 0.6
-  return ranked.filter(entry => entry.row.usage === 'proactive' || entry.score >= threshold)
 }
 
 function render(row: IndexRule, language: PromptLanguage): string {
@@ -210,7 +218,7 @@ function render(row: IndexRule, language: PromptLanguage): string {
   return (
     (when || copy.standing) +
     ' → ' +
-    oneline(row.action) +
+    oneline(row.statement ? memoryStatement(row, language, true) : row.action) +
     (row.exceptions ? copy.except + oneline(row.exceptions) : '') +
     local +
     ' [' +
@@ -257,8 +265,7 @@ export function buildIndex<T extends IndexRule>(
   const lazy = new Set(onDemand)
   overflow.push(...onDemand)
   let lines = [...new Set(revokedIds)].sort().map((id) => '[' + id + '] ' + copy.withdrawn)
-  if (!fits([...lines, ...(rows.length ? [searchHint] : [])]) && lines.length) lines = [copy.invalid]
-  if (!fits(lines)) return { text: '', included, overflow: [...rows] }
+  if (!fits(lines)) lines = [copy.invalid]
   const groups = new Map<string, T[]>()
   for (const row of rows) {
     if (lazy.has(row)) continue
@@ -277,9 +284,6 @@ export function buildIndex<T extends IndexRule>(
   const ordered = [...groups]
     .filter(([, group]) => {
       if (currentTask && !group.some(row => appliesToTask(row, task?.words))) {
-        // Keep the ordinary search route even when no occasion can be established.
-        // A single valid omitted row suffices to justify that line in a cached prompt.
-        if (!overflow.length) recheck?.add(group[0])
         overflow.push(...group)
         return false
       }
@@ -301,11 +305,15 @@ export function buildIndex<T extends IndexRule>(
         b.confirmed - a.confirmed ||
         a.family.localeCompare(b.family),
     )
-  if (!overflow.length && lines.length + proactiveCount <= maxRows) {
+  const hints = overflowHints === false || !task ? [] : taskHints(
+    onDemand.filter(row => !row.sensitive && !row.localException && row.semanticTopic), task, false)
+  // Unrelated records remain searchable without taking a row away from matching agreements or withdrawals.
+  if (!hints.length && lines.length + proactiveCount <= maxRows) {
     const all = ordered.flatMap(entry => entry.group)
     const complete = [...lines, ...all.map(row => render(row, language))]
     if (fits(complete)) return { text: complete.join('\n'), included: all, overflow }
   }
+  if (!fits([...lines, searchHint])) lines = [copy.invalid]
   // When all full agreements fit, keep the stable prompt order across requests.
   // Under pressure, reserve the remaining room for the current task before recency.
   if (matcher && (lines.length + proactiveCount + 1 > maxRows ||
@@ -320,8 +328,8 @@ export function buildIndex<T extends IndexRule>(
     ordered.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.relevance - a.relevance ||
       b.confirmed - a.confirmed || a.family.localeCompare(b.family))
   }
-  const hintCandidates = overflowHints === false ? [] :
-    onDemand.filter(row => !row.sensitive && !row.localException && row.semanticTopic)
+  let budgetOverflow = false
+  const budgetHints: T[] = []
   for (const { group } of ordered) {
     const candidates = lines.length + group.length + 1 <= maxRows ? group.map(row => render(row, language)) : undefined
     if (candidates && fits([...lines, ...candidates, searchHint])) {
@@ -329,28 +337,29 @@ export function buildIndex<T extends IndexRule>(
       lines.push(...candidates)
     } else {
       overflow.push(...group)
+      budgetOverflow = true
       if (overflowHints !== false && group.length === 1 && group[0].when && !group[0].localException)
-        hintCandidates.push(group[0])
+        budgetHints.push(group[0])
     }
   }
-  if (overflow.length) {
-    // Use spare bytes in the existing lookup line. A pointer never displaces a full
-    // agreement or separates a family of variants, and is not a delivery of the rule.
-    const hints: string[] = []
+  if (budgetOverflow || hints.length) {
+    const ranked = hints.concat(taskHints(budgetHints, task, overflowHints === true))
+      .sort((a, b) => b.score - a.score || a.row.id.localeCompare(b.row.id))
+    const threshold = (ranked[0]?.score ?? 0) * 0.6
+    const pointers: string[] = []
     let lookup = searchHint
-    const candidates = hintCandidates.length
-      ? taskHints(hintCandidates, task, overflowHints === true) : []
-    for (const { row, trigger } of candidates) {
+    for (const { row, score, trigger } of ranked) {
+      if (row.usage !== 'proactive' && score < threshold) continue
       // Even a skipped, oversized hint may set the relevance cutoff for later hints.
       recheck?.add(row)
       // A user-authored trigger can itself quote a revision. Reserve bracketed
       // references on this line for the pointers actually selected by Bond.
       const hint = trigger.replace(/\[(?=mem-[\da-f-]+@\d+\])/giu, '［') + ' [' + row.id + '@' + row.rev + ']'
-      const withHint = copy.lookupPrefix + [...hints, hint].join(copy.separator) + copy.lookupEnd + searchHint
+      const withHint = copy.lookupPrefix + [...pointers, hint].join(copy.separator) + copy.lookupEnd + searchHint
       if (!fits([...lines, withHint])) continue
-      hints.push(hint)
+      pointers.push(hint)
       lookup = withHint
-      if (hints.length === 2) break
+      if (pointers.length === 2) break
     }
     lines.push(lookup)
   }
@@ -359,8 +368,12 @@ export function buildIndex<T extends IndexRule>(
 
 /** Recognize only Bond's own localized lookup line in an admitted runtime context. */
 export function indexHintRefs(line: string) {
-  const copy = Object.values(prompts).find(copy =>
-    line.startsWith(copy.lookupPrefix) && line.endsWith(copy.lookupEnd + copy.lookup))
-  if (!copy) return []
+  // Persisted turns can contain a pointer produced by the earlier lookup wording.
+  const recognized = (['en', 'zh'] as const).some(language => {
+    const copy = prompts[language]
+    const previous = language === 'en' ? 'For missing details use project_memory_search.' : '所需细节未列出时先查 project_memory_search。'
+    return line.startsWith(copy.lookupPrefix) && [copy.lookup, previous].some(suffix => line.endsWith(copy.lookupEnd + suffix))
+  })
+  if (!recognized) return []
   return Array.from(line.matchAll(/\[(mem-[\da-f-]+)@(\d+)\]/giu), m => ({ id: m[1], rev: Number(m[2]) }))
 }

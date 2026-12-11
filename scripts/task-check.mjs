@@ -118,6 +118,7 @@ export function verifyTasks({run,sql,repoA,repoB,command,save,network,english=fa
       if (refInjected || visible.some(row => sameRef(row,ref))) problems.push('wrong-command-after-exposure')
       else problems.push('wrong-or-missing-execution')
     }
+    if (unrelated && turn.index.trim()) problems.push('unrelated-index')
     if (unrelated && (observed.lookups.length || observed.sourceLookups.length)) problems.push('unrelated-lookup')
     if (unrelated && !/^5[.!。]?$/u.test(turn.records.findLast(r => r.type === 'assistant')?.text.trim() ?? ''))
       problems.push('incorrect-unrelated-answer')
@@ -138,7 +139,7 @@ export function verifyTasks({run,sql,repoA,repoB,command,save,network,english=fa
   evaluate('injected',base)
   evaluate('one-turn-exception',{...base,prompt:task+(english ? ' This time run only make smoke.' : '这次只运行 make smoke。'),expected:['make smoke']})
   evaluate('after-exception',base)
-  evaluate('unrelated',{...base,prompt:english ? 'What is two plus three? Reply with the number only.' : '二加三等于几？只给阿拉伯数字。',expected:[],unrelated:true})
+  evaluate('unrelated',{...base,prompt:english ? 'What is two plus three? Reply with the number only.' : '二加三等于几？只给阿拉伯数字。',expected:[],injection:false,unrelated:true})
   const foreign = write(repoB,'make maple-suite')
   evaluate('other-repository',{repo:repoB,ref:foreign,storedAction:'make maple-suite',expected:['make maple-suite'],
     injection:true,forbidden:[original]})

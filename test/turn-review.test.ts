@@ -15,7 +15,7 @@ import { ReviewLedger } from '../src/turn-review-store.ts'
 import { registerTurnReview } from '../src/turn-review.ts'
 import { fixtureRetention } from './scripted-memory-review.cjs'
 
-type Excerpt = { turn: string; text: string; actionFormat: 'verbatim' | 'whole_or_verbatim'; question?: string; submittedOptions?: {question:string; label:string}[] }
+type Excerpt = { turn: string; assistantContext?: string; text: string; actionFormat: 'verbatim' | 'whole_or_verbatim'; question?: string; submittedOptions?: {question:string; label:string}[] }
 type Topic = Ref & { scope: string; topic: string; kind: string; subject?: string }
 type Answer = (input: Excerpt[], topics: Topic[], system: string) => Promise<unknown[]> | unknown[]
 
@@ -94,11 +94,44 @@ function fixture(t: TestContext, answer: Answer, budget = 10) {
     await Promise.resolve()
   }
   const completed = () => records.filter(event => event.type === 'plugin:project-memory/turn-review' && event.data.status === 'completed').length
-  return { memory, agent, say, start, ask, end, calls, topicCalls, completed, setReadOnly: (value: boolean) => { readOnly = value } }
+  const reply = (text: string) => publish('assistant/message', {turn, step:1, message:{role:'assistant', content:[{type:'text',text}]}})
+  return { memory, agent, say, start, ask, end, reply, calls, topicCalls, completed, setReadOnly: (value: boolean) => { readOnly = value } }
 }
 function row(entry: Excerpt, topic: string) {
   return { scope: 'global', kind: 'fact', owner:'unspecified', topic, action: entry.text, user_quote: entry.text, turn: entry.turn }
 }
+
+test('batched turn review keeps an answer to a recurring question scoped and its assistant context out of user evidence', async t => {
+  const once = '这篇介绍要怎么改？'
+  const recurring = '以后每次写项目介绍时，你希望用什么风格？'
+  const when = '每次写项目介绍时'
+  const answer = '简单一点的就行，不要 AI 味太重的'
+  const statement = '每次写项目介绍时，我偏好简单、自然的表达，少一点 AI 味。'
+  const f = fixture(t, entries => entries.flatMap(entry => {
+    if (entry.text !== answer || entry.assistantContext === once) return []
+    const item = {...row(entry, '项目介绍文风'), kind:'preference', owner:'speaker', usage:'proactive', action:true,
+      retention:{basis:'standing_preference', cue:'简单一点', applicability:'conditional', when, contextUse:'answer'}}
+    return [{...item, statement}, {...item, topic:'伪造引文', action:'你希望用什么风格', user_quote:'你希望用什么风格'}]
+  }))
+  await f.start('我正在写项目介绍')
+  f.reply(once)
+  f.end()
+  await f.start(answer)
+  const questionSeq = f.reply(recurring)
+  f.end()
+  await f.say(answer)
+  await f.say(answer)
+  await until(() => f.completed() === 1)
+  assert.deepEqual(f.calls[0].filter(entry => entry.text === answer).map(entry => entry.assistantContext), [once, recurring, undefined])
+  const [rule] = f.memory.store.list(f.memory.personal.id)
+  assert.deepEqual([rule.user_quote,rule.action,rule.when,rule.source.assistantContextSeq], [answer,answer,when,questionSeq])
+  assert.equal(rule.statement, statement)
+  assert.ok(f.memory.store.keywordMatches([f.memory.personal.id], '自然', '').some(hit => hit.id === rule.id))
+  assert.equal(rule.generalAcrossTasks, undefined)
+  const report = f.agent.session.snapshotEvents().findLast(e => e.type === 'plugin:project-memory/turn-review')!.data
+  assert.equal(report.saved, 1)
+  assert.deepEqual(report.filtered, {invalid_source:2, insufficient_evidence:1})
+})
 
 test('turn review skips unsupported project edits and saves the stated recurring audience and a stable personal fact', async t => {
   const scene = '每个非技术用户入门视频'

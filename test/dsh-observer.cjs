@@ -12,6 +12,7 @@ exports.apply = async function verify(ctx) {
   delete process.env.DSH_MEMORY_TRIAL
   const load = createRequire(path.join(spec.installDir,'package.json'))
   const { LlmAdapter, isAgentLoopRequest } = load('@deepseek-ai/dsh-llm')
+  const expectedCopy = spec.promptCopy && require(spec.promptCopy).prompts
   const note = data => fs.appendFileSync(spec.trace,JSON.stringify(data)+'\n',{mode:0o600})
   const completeMarker = 'Fixture complete system prompt.'
   if (spec.completePrompt)
@@ -41,7 +42,7 @@ exports.apply = async function verify(ctx) {
       ctx.workingDirectory.get(exec.agent.session) === spec.repo
     if (enrolled && (['project_memory_read','project_memory_search','project_memory_source'].includes(exec.name) ||
         (spec.write && exec.name === 'project_memory_propose'))) return
-    if (enrolled && spec.taskCommands?.length && taskTool(exec.name,exec.arguments)) return
+    if (enrolled && (spec.ordinaryQA || spec.taskCommands?.length) && taskTool(exec.name,exec.arguments)) return
     return 'This tool is outside the memory verification fixture.'
   })
   let acted = false, requests = 0, reviewRequests = 0
@@ -95,10 +96,16 @@ exports.apply = async function verify(ctx) {
     const tools = req.tools.map(t => t.name)
     const index = sections.filter(s => s.name.includes('memory')).map(s=>s.text).join('\n')
     const systemText = req.messages.filter(m => m.role === 'system').flatMap(m => m.content.map(block => block.text)).join('\n')
-    if (spec.englishTasks && spec.taskCommands?.length) {
-      if (!systemText.includes('Follow current repository instructions') ||
-          /\p{Script=Han}/u.test(index + JSON.stringify(req.tools.filter(tool => tool.name.startsWith('project_memory_')))))
-        throw Error('English task received an unexpected prompt language')
+    if (expectedCopy) {
+      const search = req.tools.find(tool => tool.name === 'project_memory_search')
+      const instructions = expectedCopy[spec.ordinaryQA ? 'zh' : 'en'].system
+      const description = expectedCopy[spec.toolLocale === 'zh_CN.UTF-8' ? 'zh' : 'en'].search
+      if (!systemText.includes(instructions) || (search && search.description !== description))
+        throw Error('The model request is missing the expected localized instructions or tool description from the installed plugin')
+      if (spec.ordinaryQA && (!tools.includes('read') || !tools.includes('bash')))
+        throw Error('The normal DSH filesystem and shell tools must be present in this request')
+      if (spec.englishTasks && /\p{Script=Han}/u.test(index + JSON.stringify(req.tools.filter(tool => tool.name.startsWith('project_memory_')))))
+        throw Error('English task received Chinese memory tools or runtime context')
     }
     note({type:'request', tools, index, toolResults, ...(spec.completePrompt && {
       fixtureComplete:systemText.includes(completeMarker),

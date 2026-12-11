@@ -117,7 +117,9 @@ async function worker(phase,dir) {
   const {LlmAdapter, createUserMessage}=pkg('dsh-llm')
   const ctx=new Context()
   const requests=[], summaries=[], memorySideCalls=[]
-  const reviewQuote = '今后本项目的借阅登记头部统一写鸣沙二号。'
+  const reviewQuote = '统一写鸣沙二号。'
+  const standingQuestion = '以后每次做本项目的借阅登记时，你希望头部写什么？'
+  const finalTask = 'Select from the currently valid rules.'
   let reviewed = 0
   const delegatedText='Use the synthetic moonlight token in future.'
   const called=new Set(), childResults=[]
@@ -130,10 +132,12 @@ async function worker(phase,dir) {
       const review = req.messages.find(message => message.source?.kind === 'project-memory-review')
       if (review) {
         const request = JSON.parse(review.content[0].text)
-        const items = request.excerpts.filter(excerpt => excerpt.text.includes(reviewQuote)).map(excerpt => ({
+        const answers = request.excerpts.filter(excerpt => excerpt.text === reviewQuote)
+        for (const excerpt of answers) assert.equal(excerpt.assistantContext, standingQuestion)
+        const items = answers.map(excerpt => ({
           turn:excerpt.turn, scope:'project', kind:'rule', topic:'借阅登记头部', owner:'project',
-          usage:'proactive', user_quote:reviewQuote, action:'借阅登记头部统一写鸣沙二号',
-          retention:{basis:'standing_rule',cue:'今后',applicability:'conditional',when:'借阅登记'},
+          usage:'proactive', user_quote:reviewQuote, action:reviewQuote,
+          retention:{basis:'standing_rule',cue:'统一写',applicability:'conditional',when:'每次做本项目的借阅登记时',contextUse:'answer'},
         }))
         reviewed += items.length
         yield {type:'block-start',index:0,blockType:'text'}
@@ -169,8 +173,13 @@ async function worker(phase,dir) {
         yield {type:'finish',reason:{kind:'tool-calls'}}
         return
       }
+      let text = 'Task summary.'
+      if (conversation) {
+        const user = req.messages.findLast(m=>m.source?.kind==='user')
+        text = user?.content.some(b=>b.text===finalTask) ? standingQuestion : 'done'
+      }
       yield {type:'block-start',index:0,blockType:'text'}
-      yield {type:'block-end',index:0,block:{type:'text',text:conversation?'done':'Task summary.'}}
+      yield {type:'block-end',index:0,block:{type:'text',text}}
       yield {type:'finish',reason:{kind:'stop'}}
     }
   }
@@ -293,17 +302,16 @@ async function worker(phase,dir) {
       assert.ok(committed,'manual compaction had no eligible history')
       const summary=agent.session.snapshotEvents().findLast(e=>e.type==='compaction/summary')
       assert.ok(summary && summaries.length>=1)
-      const after=await step('Select from the currently valid rules.')
+      const after=await step(finalTask)
       assert.ok(after.at(-1).includes('['+release+'] 已撤回') && after.at(-1).includes(nightly+'@1'))
       assert.ok(!after.join('\n').includes(release+'@1'))
       console.log('✓ 真实压缩覆盖旧索引后，新请求补发当前规则及撤回通知')
     } else {
       const [release,nightly]=JSON.parse(fs.readFileSync(state,'utf8'))
-      const next=await step('Continue the previous task.')
+      const next=await step(reviewQuote)
       assert.ok(next.at(-1).includes('['+release+'] 已撤回') && next.at(-1).includes(nightly+'@1'))
       assert.ok(!next.join('\n').includes(release+'@1'))
       console.log('✓ 新进程从原生 JSONL 冷恢复压缩后的会话，下一次模型请求仍保留撤回通知')
-      await step(reviewQuote)
       const deadline = Date.now() + 8000
       let recovered
       while (Date.now() < deadline && !recovered) {
@@ -311,8 +319,9 @@ async function worker(phase,dir) {
         recovered = (await command('status')).rules.find(rule => rule.action.includes('鸣沙二号'))
       }
       assert.equal(reviewed, 1, 'a completed foreground turn should trigger a tool-free review on the same route')
-      assert.ok(recovered, 'the independently reviewed user quote must be saved')
-      assert.ok((await step('查看借阅登记格式。')).at(-1).includes('鸣沙二号'))
+      assert.equal(recovered?.action, reviewQuote, 'the saved instruction must contain only the user’s words')
+      assert.equal(recovered.when, '每次做本项目的借阅登记时')
+      assert.ok((await step('帮我做本项目的借阅登记，填写头部。')).at(-1).includes('鸣沙二号'))
       assert.ok(!(await step('检查数据库写锁。')).at(-1).includes('鸣沙二号'))
       console.log('✓ 前台未调用提议工具，实际 DSH 轮末补查读取用户原话并写入，新请求收到主动约定')
     }

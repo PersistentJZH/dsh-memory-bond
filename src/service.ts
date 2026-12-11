@@ -1,3 +1,4 @@
+import { reviewedContext } from './retention.ts'
 import { type PromptLanguage, prompts } from './prompt-copy.ts'
 import { indexLimits, taskMatcher, taskTerms } from './index-policy.ts'
 import { Retrieval, newSearchTrace, recordConditionCandidates, structuredConditionCandidates, type RankedRow, type SearchMode, type SearchOptions, type SearchTrace } from './retrieval.ts'
@@ -11,8 +12,9 @@ import { refusesAutomaticMemory, skipsAutomaticMemory, skipsUserMemory, submitte
 import { resolveDomainCached, type AccessDomain } from './domain.ts'
 import {
   MemoryStore,
+  canLimitToProject,
+  canMarkOneTime,
   inputClaimKey,
-  revisionDraft,
   StoreError,
   type DraftItem,
   type Proposal,
@@ -51,6 +53,8 @@ import { currentImport, scanImport, type FileSelection } from './file-import.ts'
 import { notifyUI } from './ui.ts'
 import { actionInDomain } from './command-scope.ts'
 import { previousScopeAgreement } from './scope-narrowing.ts'
+import { currentGuidance, guidanceComparisonPrompt, reviewRepositoryGuidance } from './guidance.ts'
+import { compareWithModel, type ReviewSdk } from './model-review.ts'
 
 export const indexName = 'project-memory:index'
 // Set by a complete scoped projection only when its rows depend exclusively on SQLite and
@@ -72,6 +76,7 @@ export const publicRule = (r: Rule) => ({
   id: r.id,
   rev: r.rev,
   action: r.action,
+  ...(!isKnowledge(r) && r.statement && { statement: r.statement }),
   when: r.when,
   exceptions: r.exceptions,
   paths: r.paths,
@@ -89,7 +94,7 @@ export const publicRule = (r: Rule) => ({
 })
 function managerRule(rule: Rule, indexed: boolean, delivered: boolean) {
   const canChangeUsage = !rule.sensitive && rule.kind !== 'fact' && !isKnowledge(rule)
-  return { ...publicRule(rule), canChangeUsage, indexed, delivered }
+  return { ...publicRule(rule), canChangeUsage, canLimitToProject: canLimitToProject(rule), indexed, delivered }
 }
 const exactMemoryId = /^(mem-[\da-f-]+)(?:@(\d+))?$/u
 
@@ -128,6 +133,7 @@ export function matches(rule: Rule, query: string) {
   const haystack = [
     rule.id,
     rule.action,
+    rule.statement,
     rule.when,
     rule.exceptions,
     rule.slot,
@@ -230,7 +236,9 @@ export class ProjectMemory {
   readonly profile: string
   readonly config: PluginConfig
   readonly append: RecordEvent
-  constructor(ctx: Host, profile: string, config: PluginConfig, append: RecordEvent) {
+  private readonly reviewSdk?: ReviewSdk
+  constructor(ctx: Host, profile: string, config: PluginConfig, append: RecordEvent, reviewSdk?: ReviewSdk) {
+    this.reviewSdk = reviewSdk
     this.append = append
     this.store = new MemoryStore(profile, config.historyDays)
     this.retrieval = new Retrieval(this.store)
@@ -560,11 +568,12 @@ export class ProjectMemory {
   async manage(
     agent: Agent,
     op: string,
-    args: { id?: unknown; rev?: unknown; sourceRev?: unknown; query?: unknown; action?: unknown; mode?: unknown; usage?: unknown; scope?: 'project' | 'profile'; locale?: 'en' | 'zh' },
+    args: { id?: unknown; rev?: unknown; sourceRev?: unknown; query?: unknown; action?: unknown; when?: unknown; exceptions?: unknown; mode?: unknown; usage?: unknown; reason?: unknown; projectKey?: unknown; scope?: 'project' | 'profile'; locale?: 'en' | 'zh' },
     check?: ProjectionCheck,
     page?: {offset: number; limit: number},
+    signal?: AbortSignal,
   ) {
-    const write = ['revise', 'usage', 'forget', 'undo', 'pin', 'unpin', 'clear-quote'].includes(op)
+    const write = ['revise', 'usage', 'forget', 'undo', 'pin', 'unpin', 'clear-quote', 'limit-to-project'].includes(op)
     const d = this.rootDomain(agent, write)
     if (op === 'list') {
       const view = this.view(agent, args.scope, check)
@@ -583,19 +592,34 @@ export class ProjectMemory {
     if (args.sourceRev !== undefined) {
       if (op !== 'source' || !Number.isSafeInteger(args.sourceRev) || Number(args.sourceRev) < 1)
         throw new StoreError('invalid_item')
-      if (owner.id !== this.personal.id || Number(args.sourceRev) >= ref.rev) return { status: 'not_found' }
+      if (Number(args.sourceRev) >= ref.rev) return { status: 'not_found' }
     }
-    if (op === 'source' && owner.id === this.personal.id)
-      return this.profileManagerSource(agent, ref, args.sourceRev as number | undefined)
-    if (op === 'read' || op === 'source') return this.readManagedRule(agent, owner, ref, op === 'source')
+    if (op === 'source') return this.managerSource(agent, owner, ref, args.sourceRev as number | undefined)
+    if (op === 'read') return this.readManagedRule(agent, owner, ref)
     if (!write) throw new StoreError('invalid_command')
     const old = this.store.read(owner.id, ref.id, ref.rev)
+    if (op === 'limit-to-project' && !old && owner.id === this.personal.id && args.scope === 'profile' &&
+      d.id !== this.personal.id && args.projectKey === d.id) {
+      const replay = this.store.projectLimitReplay(d.id, ref)
+      if (replay) {
+        const moved = this.store.read(d.id, replay.id, replay.rev)
+        if (moved) return { status: this.validity(d, moved).ok ? 'duplicate' : 'review_required', entries: [replay] }
+      }
+    }
     if (!old) throw new StoreError('conflict')
     switch (op) {
+      case 'limit-to-project': {
+        if (args.scope !== 'profile' || owner.id !== this.personal.id || d.id === this.personal.id ||
+          args.projectKey !== d.id || !canLimitToProject(old)) throw new StoreError('invalid_scope')
+        const result = await this.limitManagedToProject(agent, d, old, signal ?? new AbortController().signal)
+        notifyUI(this.ctx, agent.id)
+        return result
+      }
       case 'revise':
-        return this.reviseManagedRule(agent, owner, old, args.action)
+        return this.reviseManagedRule(agent, owner, old, args.action, args.when, args.exceptions)
       case 'undo': {
-        const result = this.undoAutomaticSave(agent, owner, old)
+        if (args.reason !== undefined && args.reason !== 'one_time') throw new StoreError('invalid_item')
+        const result = this.undoAutomaticSave(agent, owner, old, args.reason === 'one_time')
         notifyUI(this.ctx, agent.id)
         return result
       }
@@ -629,6 +653,49 @@ export class ProjectMemory {
     if (!owner || (args.scope && args.scope !== (owner.id === this.personal.id ? 'profile' : 'project')))
       throw new StoreError('not_found')
     return { owner, ref }
+  }
+  private async limitManagedToProject(agent: Agent, project: AccessDomain, old: Rule, signal: AbortSignal) {
+    const generation = this.store.enabledGeneration()
+    const route = agent.model?.current()
+    const loaded = loadedGuidance(agent.session, project, this.ctx)
+    const fields = ruleFields(old)
+    const draft = manualItem(project, fields, loaded)
+    const check = () => {
+      signal.throwIfAborted()
+      const current = this.rootDomain(agent, true)
+      const activeRoute = agent.model?.current()
+      if (current.id !== project.id || current.root !== project.root || current.cwd !== project.cwd ||
+          this.store.enabledGeneration() !== generation || activeRoute?.model !== route?.model ||
+          activeRoute?.provider !== route?.provider) throw new StoreError('unavailable')
+      if (!isDeepStrictEqual(this.store.read(this.personal.id, old.id, old.rev), old)) throw new StoreError('conflict')
+      if (draft.guidance.status !== 'unavailable' && !currentGuidance(project, old.paths, draft.guidance))
+        throw new StoreError('stale_guidance')
+    }
+    if (draft.guidance.status === 'review_required' && generation !== undefined && this.reviewSdk && route && !old.sensitive &&
+      !skipsAutomaticMemory([old.action, old.when, old.exceptions, old.user_quote, old.subject, old.semanticTopic,
+        ...old.paths, ...(old.keywords ?? [])].join('\n'))) {
+      await reviewRepositoryGuidance(project, [fields], loaded, async (payload, filesCurrent) => {
+        const checkRequest = () => {
+          check()
+          if (!filesCurrent()) throw new StoreError('stale_guidance')
+        }
+        const reply = await compareWithModel(this, this.reviewSdk, route, 'project-memory-guidance',
+          guidanceComparisonPrompt, payload, signal, 4096, checkRequest)
+        checkRequest()
+        return reply
+      })
+    }
+    check()
+    return this.store.limitToProject(project.id, old, this.recordEdit(agent, old), () => {
+      check()
+      const item = manualItem(project, fields, loadedGuidance(agent.session, project, this.ctx))
+      const valid = validateRule(project, item)
+      const needsReview = !valid.ok && (item.guidance.status === 'unavailable' ||
+        ['repo_guidance_review_required', 'needs_clarification'].includes(valid.reason ?? ''))
+      if (!valid.ok && !needsReview) throw new StoreError(valid.reason ?? 'needs_review')
+      if (this.projectConflict(project.id, item)) throw new StoreError('scope_move_conflict')
+      return { guidance: item.guidance, hard: item.hard, needsReview }
+    })
   }
   private async searchManagedRules(
     agent: Agent, d: AccessDomain, query: string, mode?: SearchMode, filter?: SearchOptions['scope'], locale?: 'en' | 'zh',
@@ -671,45 +738,43 @@ export class ProjectMemory {
     return <T extends Ref & { scope: string }>(row: T) =>
       ({ ...row, usageSignals: usage.get(`${row.scope}/${row.id}@${row.rev}`) })
   }
-  private async readManagedRule(agent: Agent, owner: AccessDomain, { id, rev }: Ref, expand: boolean) {
-    const result = await this.read(agent, id, rev, expand)
+  private async readManagedRule(agent: Agent, owner: AccessDomain, { id, rev }: Ref) {
+    const result = await this.read(agent, id, rev)
     if (!('id' in result)) return result
-    const live = this.rootDomain(agent)
-    const scope = this.scopes(agent, live).find(s => s.id === owner.id)
-    const head = scope && this.current(scope, id, rev)
-    if (!head || !this.canPublishEvidence(head, result)) return { status: 'not_found' }
-    return 'quote' in result
-      ? { ...result, hasRetainedQuote: this.store.maintenance.hasRetainedQuote(owner.id, id) } : result
+    const scope = this.scopes(agent, this.rootDomain(agent)).find(d => d.id === owner.id)
+    return scope && this.current(scope, id, rev) ? result : { status: 'not_found' }
   }
-  private *profileSourceHistory(head: Ref): IterableIterator<Rule> {
-    for (const version of this.store.previousVersions(this.personal.id, head.id, head.rev)) {
-      if (version.quoteType === 'user_quote' && version.user_quote && this.validity(this.personal, version).ok)
+  private *sourceHistory(scope: AccessDomain, head: Ref): IterableIterator<Rule> {
+    for (const version of this.store.previousVersions(scope.id, head.id, head.rev)) {
+      if (version.quoteType === 'user_quote' && version.user_quote && this.validity(scope, version).ok)
         yield version
     }
   }
-  private async profileManagerSource(agent: Agent, head: Ref, sourceRev?: number) {
+  private async managerSource(agent: Agent, owner: AccessDomain, head: Ref, sourceRev?: number) {
     const select = () => {
-      const scope = this.rootDomain(agent)
-      if (!this.scopes(agent, scope).some(d => d.id === this.personal.id)) return
-      const current = this.current(this.personal, head.id, head.rev)
-      if (sourceRev === undefined || !current) return current
-      for (const version of this.profileSourceHistory(head)) {
-        if (version.rev === sourceRev) return version
+      const scope = this.scopes(agent, this.rootDomain(agent)).find(d => d.id === owner.id)
+      if (!scope) return
+      const current = this.current(scope, head.id, head.rev)
+      if (!current) return
+      if (sourceRev === undefined) return { scope, rule: current }
+      for (const version of this.sourceHistory(scope, head)) {
+        if (version.rev === sourceRev) return { scope, rule: version }
         if (version.rev < sourceRev) break
       }
     }
     const record = select()
     if (!record) return { status: 'not_found' }
-    const verified = await this.verifyQuote(this.personal, record)
+    const verified = await this.verifyQuote(record.scope, record.rule)
     // The chat read can outlive a clear-quote, a revision, access loss or history expiry.
     const live = select()
     if (!live) return { status: 'not_found' }
-    const result = this.sourceEvidence(this.personal, live, verified && this.sameQuoteSource(record, live))
+    const result = this.sourceEvidence(live.scope, live.rule, verified && this.sameQuoteSource(record.rule, live.rule))
     if (sourceRev !== undefined) return result
-    return { ...result, hasRetainedQuote: this.store.maintenance.hasRetainedQuote(this.personal.id, head.id),
-      ...(live.rev > 1 && live.quoteType === 'receipt' && live.source.origin === 'manual' &&
-        (live.channel === 'owner_card' || live.channel === 'user_command') && { manualEdit: true }),
-      sourceRevisions: Array.from(this.profileSourceHistory(head), version => version.rev),
+    const rule = live.rule
+    return { ...result, hasRetainedQuote: this.store.maintenance.hasRetainedQuote(live.scope.id, head.id),
+      ...(rule.rev > 1 && rule.quoteType === 'receipt' && rule.source.origin === 'manual' &&
+        (rule.channel === 'owner_card' || rule.channel === 'user_command') && { manualEdit: true }),
+      sourceRevisions: Array.from(this.sourceHistory(live.scope, head), version => version.rev),
     }
   }
   private recordEdit(agent: Agent, { id, rev }: Ref): Source {
@@ -722,24 +787,49 @@ export class ProjectMemory {
       origin: 'manual',
     }
   }
-  private reviseManagedRule(agent: Agent, owner: AccessDomain, old: Rule, input: unknown) {
+  private reviseManagedRule(agent: Agent, owner: AccessDomain, old: Rule, input: unknown,
+    whenInput?: unknown, exceptionsInput?: unknown) {
     if (typeof input !== 'string' || !input.trim() || input.length > 4096)
       throw new StoreError('invalid_item')
     const action = input.trim()
     const ref = { id: old.id, rev: old.rev }
-    if (action === old.action) return { status: 'duplicate', entries: [ref] }
+    if (isKnowledge(old)) {
+      if (action === old.action) return { status: 'duplicate', entries: [ref] }
+      const source = this.recordEdit(agent, ref)
+      const receipt = this.store.commitManual(owner.id, agent.id, source, reviseKnowledge(owner, old, action), ref, 'owner_card')
+      notifyUI(this.ctx, agent.id)
+      return { status: 'saved', entries: receipt.entries }
+    }
+    const condition = (value: unknown, current: string) => {
+      if (value === undefined) return current
+      if (typeof value !== 'string' || value.length > 4096 || value.includes('\0')) throw new StoreError('invalid_item')
+      return value.trim()
+    }
+    const when = condition(whenInput, old.when)
+    const exceptions = condition(exceptionsInput, old.exceptions)
+    // The command line was the editable body before reviewed statements existed.
+    const previous = old.statement ?? old.action
+    if (action === previous && when === old.when && exceptions === old.exceptions)
+      return { status: 'duplicate', entries: [ref] }
+    // Wording that the old condition used may not survive as a different saved
+    // condition: the visible sentence and the recall trigger must agree.
+    const contains = (text: string, value: string) => text.normalize('NFKC').toLowerCase()
+      .includes(value.normalize('NFKC').toLowerCase())
+    for (const [next, before] of [[when, old.when], [exceptions, old.exceptions]] as const)
+      if (before.trim() && next !== before && contains(action, before) && !(next && contains(action, next)))
+        throw new StoreError('invalid_condition')
     const source = this.recordEdit(agent, ref)
     let item: DraftItem
-    if (isKnowledge(old)) item = reviseKnowledge(owner, old, action)
-    else if (owner.id === this.personal.id)
-      item = { ...ruleFields(old), slot: old.slot, kind: 'preference', ...semanticMetadata(old, action), action, user_quote: '' }
+    if (owner.id === this.personal.id)
+      item = { ...ruleFields(old), when, exceptions, slot: old.slot, kind: 'preference',
+        ...semanticMetadata(old, action), action, statement: action, user_quote: '' }
     else {
       item = manualItem(
         owner,
-        { ...ruleFields(old), action, user_quote: '' },
+        { ...ruleFields(old), when, exceptions, action, user_quote: '' },
         loadedGuidance(agent.session, owner, this.ctx),
       )
-      item = { ...item, ...semanticMetadata(old, action), replace: ref }
+      item = { ...item, ...semanticMetadata(old, item.action), statement: item.action, replace: ref }
       const branch = (old.hard as { branch?: string } | undefined)?.branch
       if (branch) item.hard = { ...(item.hard as object), branch }
       if (!validateRule(owner, item).ok) {
@@ -751,19 +841,15 @@ export class ProjectMemory {
     notifyUI(this.ctx, agent.id)
     return { status: 'saved', entries: receipt.entries }
   }
-  private undoAutomaticSave(agent: Agent, owner: AccessDomain, rule: Rule) {
+  private undoAutomaticSave(agent: Agent, owner: AccessDomain, rule: Rule, oneTime: boolean) {
+    const oneTimeStore = oneTime ? this.storeId(agent.session) : undefined
+    if (oneTimeStore !== undefined && !canMarkOneTime(rule, agent.id, oneTimeStore)) throw new StoreError('invalid_source')
     if (rule.channel !== 'automatic') throw new StoreError('invalid_command')
     const ref = { id: rule.id, rev: rule.rev }
-    const before = isKnowledge(rule) ? undefined : this.restorable(owner, rule)
-    if (!before) {
-      this.store.revoke(owner.id, ref.id, ref.rev, agent.id)
-      return { status: 'revoked', ...ref }
-    }
-    // The restored revision keeps its applicability and receives a new manual edit receipt.
-    const source = this.recordEdit(agent, ref)
-    const item = { ...revisionDraft(before), replace: ref, provenance: 'manual', actionInferred: true }
-    const receipt = this.store.commitManual(owner.id, agent.id, source, item, ref, 'owner_card')
-    return { status: 'restored', entries: receipt.entries }
+    const previous = isKnowledge(rule) ? undefined : this.restorable(owner, rule)
+    return this.store.undoAutomatic(owner.id, agent.id, ref, oneTimeStore, previous && {
+      previousRev: previous.rev, source: this.recordEdit(agent, ref),
+    })
   }
   private withdrawn(agent: Agent, d: AccessDomain) {
     const withdrawn = new Set(this.store.withdrawn(d.id, agent.id))
@@ -813,44 +899,39 @@ export class ProjectMemory {
       if (boundary?.type === 'turn/start' && claimed.turn === boundary.data.turn) return claimed
     }
   }
-  index(agent: Agent, d: AccessDomain, promptOnly: true): { text: string; included: Rule[] }
+  index(agent: Agent, d: AccessDomain, promptOnly: true, cache?: boolean): { text: string; included: Rule[] }
   index(agent: Agent, d: AccessDomain, promptOnly?: false): ReturnType<typeof buildIndex<Rule>>
-  index(agent: Agent, d: AccessDomain, promptOnly = false) {
+  index(agent: Agent, d: AccessDomain, promptOnly = false, cache = true) {
     const generation = this.assistantGeneration()
     if (generation === undefined) {
       this.recentPrompt = undefined
       return buildIndex<Rule>([], [])
     }
+    if (!promptOnly) {
+      const { text, included } = this.index(agent, d, true)
+      const shown = new Set(included.map(row => row.id))
+      const overflow = this.scopes(agent, d).flatMap(scope =>
+        [...this.store.indexHeads(scope.id), ...this.store.onDemandHeads(scope.id)]
+          .filter(row => !shown.has(row.id) && this.validity(scope, row).ok))
+      return { text, included, overflow }
+    }
     const scopes = this.scopes(agent, d)
     const task = this.activeTask(agent, d, generation)
-    const onDemand: Rule[] = []
-    for (const scope of scopes) {
-      if (promptOnly && task?.terms.length && this.config.overflowHints !== false) {
-        // Check repository conditions on a bounded lexical shortlist before offering a pointer.
-        for (const row of this.store.onDemandCandidates(scope.id, task.terms)) {
-          if (this.validity(scope, row).ok) onDemand.push(row)
-        }
-      }
-      if (promptOnly && onDemand.length) continue
-      for (const rule of this.store.onDemandHeads(scope.id)) {
-        if (!this.validity(scope, rule).ok) continue
-        onDemand.push(rule)
-        if (promptOnly) break
-      }
-    }
+    const eligible = (rule: Rule) => this.validity(rule.domainId === this.personal.id ? this.personal : d, rule).ok
+    // An unrelated on-demand head has no prompt role. Only inspect the bounded, task-matched shortlist.
+    const onDemand = task?.terms.length && this.config.overflowHints !== false
+      ? scopes.flatMap(scope => this.store.onDemandCandidates(scope.id, task.terms)).filter(eligible) : []
     const withdrawn = scopes.flatMap(scope => this.withdrawn(agent, scope))
     const language = this.promptLanguage(agent)
-    const eligible = (rule: Rule) => this.validity(rule.domainId === this.personal.id ? this.personal : d, rule).ok
-    const currentTask = promptOnly || task ? () => task?.matcher : undefined
     const build = (active: Rule[], recheck?: Set<Rule>) =>
-      buildIndex([...active, ...onDemand], withdrawn, this.config, currentTask, language, recheck)
+      buildIndex([...active, ...onDemand], withdrawn, this.config, () => task?.matcher, language, recheck)
     const limits = indexLimits(this.config)
-    const key = promptOnly && JSON.stringify([generation, language, limits, task?.terms, task?.matcher && [...task.matcher.words], withdrawn,
+    const key = cache && JSON.stringify([generation, language, limits, task?.terms, task?.matcher && [...task.matcher.words], withdrawn,
       scopes.map(scope => [scope.id, scope.root, scope.cwd, scope.machine, this.store.epoch(scope.id)]),
       onDemand.map(row => [row.id, row.rev])])
     const cached = this.recentPrompt
     if (cached && cached.key === key && cached.recheck.every(eligible)) return cached.result
-    if (promptOnly) this.recentPrompt = undefined
+    if (cache) this.recentPrompt = undefined
     const active = scopes.flatMap(scope => this.store.indexHeads(scope.id))
     if (key && active.length > limits.maxRows) {
       const recheck = new Set<Rule>()
@@ -1019,7 +1100,7 @@ export class ProjectMemory {
     if (blocks.length && !authorized.length) return { events: [], records, reason: 'source_unavailable' }
     const events = authorized.filter(block => (root === agent || !block.question) && !skipsAutomaticMemory(block.text) &&
       !skipsUserMemory(messageText(records.get(block.seq)?.data)))
-    return { events: agent === root ? events : events.map(({formSelections, ...block}) => block), records }
+    return { events: agent === root ? events : events.map(({formSelections, assistantContext, ...block}) => block), records }
   }
   private applyProposals(root: Agent, agent: Agent, d: AccessDomain, turnId: string, input: unknown,
     options: { background?: boolean; reviewEpochs?: Map<string, number>; inputSlots?: readonly MemorySlot[]; selections?: readonly (SelectionEvidence | undefined)[] }) {
@@ -1056,6 +1137,12 @@ export class ProjectMemory {
         }
         const [prepared] = prepareItems(d, { items: [ruleFields(row)] }, events, row.scope === 'project' ? guidance : [])
         const seq = prepared.evidence!.seq
+        const assistantContext = row[reviewedContext]
+        if (assistantContext) {
+          if (!events.some(e => e.seq === seq && e.block === prepared.source?.block &&
+              isDeepStrictEqual(e.assistantContext, assistantContext))) throw new StoreError('invalid_source')
+          prepared.source = { ...prepared.source!, assistantContextSeq:assistantContext.seq }
+        }
         const selection = selections?.[index]
         if (selection) {
           const eligible = root === agent && row.kind !== 'fact' &&
@@ -1320,7 +1407,9 @@ export class ProjectMemory {
       action: string
       exceptions: string
       previous?: string
+      canMarkOneTime?: true
     }[] = []
+    const receiptStore = this.storeId(agent.session)
     for (const scope of scopes) {
       const profile = scope.id === this.personal.id
       for (const ref of this.store.delivered(scope.id, agent.id)) delivered.add(ref.id + '@' + ref.rev)
@@ -1346,6 +1435,7 @@ export class ProjectMemory {
             action: rule.action,
             exceptions: rule.exceptions,
             ...(before ? { previous: before } : {}),
+            ...(canMarkOneTime(rule, agent.id, receiptStore) && { canMarkOneTime: true as const }),
           })
         }
         if (status.ok) eligible.push(rule)
@@ -1451,7 +1541,11 @@ export class ProjectMemory {
           throw new StoreError('invalid_item')
         validated.user_quote = validated.action
       }
-      const item = { ...validated, ...semanticMetadata(original, validated.action), ...(file ? {kind:'rule' as const} : {}) }
+      const item: DraftItem = { ...validated, ...semanticMetadata(original, validated.action), ...(file ? {kind:'rule' as const} : {}) }
+      if (original.statement && isDeepStrictEqual(ruleFields({ ...original, action: validated.action }), ruleFields(validated))) {
+        if (original.action === validated.action) item.statement = original.statement
+        else if (p.source.origin === 'manual' && original.statement === original.action) item.statement = validated.action
+      }
       if (s.coexist && s.replace) throw new StoreError('invalid_selection')
       const replace = s.coexist ? undefined : (s.replace ?? (original.replace as Ref | undefined))
       if (replace && isKnowledge(this.store.read(d.id, replace.id, replace.rev) ?? original))
@@ -1460,18 +1554,13 @@ export class ProjectMemory {
         throw new StoreError('needs_resolution', '已有相关规则，请选择替代条目，或明确按不同条件并存。')
       return { index: s.index, item, replace }
     })
-    const before = this.index(agent, d)
-    const eligible = new Set([...before.included, ...before.overflow].map((r) => r.id))
-    const scopes = this.scopes(agent, d)
-    const withdrawn = scopes.flatMap((s) => this.withdrawn(agent, s))
-    const task = this.activeTask(agent, d, this.assistantGeneration())
+    const before = this.index(agent, d, true)
     const receipt = this.store.review(d.id, agent.id, p.id, input.revision, input.digest, selections, {
       decision,
       channel,
       placement: (entries) => {
-        for (const ref of entries) eligible.add(ref.id)
-        const heads = scopes.flatMap((s) => this.store.list(s.id)).filter((r) => eligible.has(r.id))
-        const view = buildIndex(heads, withdrawn, this.config, task && (() => task.matcher), this.promptLanguage(agent))
+        // Heads are already installed here, but the transaction has not advanced their epoch yet.
+        const view = this.index(agent, d, true, false)
         const included = new Set(view.included.map(r => r.id))
         return {
           entries: entries.map((r) => ({ ...r, indexed: included.has(r.id) })),
@@ -1511,7 +1600,8 @@ export class ProjectMemory {
       ...(r.source.formSelection && this.mayReadSourceSession(r) && { formSelection: r.source.formSelection }),
       ...(verified && r.evidence && this.mayReadSourceSession(r) && {
         evidence: 'verified_user_quote',
-        source: { session_id: r.source.sessionId, turn: r.source.turnId, ...r.evidence },
+        source: { session_id: r.source.sessionId, turn: r.source.turnId, ...r.evidence,
+          ...(r.source.assistantContextSeq !== undefined && {assistant_context_seq: r.source.assistantContextSeq}) },
       }),
     }
   }

@@ -51,7 +51,7 @@ export function resolveSelectedDirective(action: string, index: unknown, choices
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function eligiblePrompt(text: string, allowHandoff = false) {
+export function eligiblePrompt(text: string, allowHandoff = false) {
   if (allowHandoff && isHandoffMessage(text)) {
     if (hasProtectedContent(text)) return false
     text = authoredRanges(text).map(({start,end}) => text.slice(start,end)).join('\n')

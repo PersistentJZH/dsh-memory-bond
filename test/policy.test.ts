@@ -1,4 +1,6 @@
 import { proposalContract, proposalReply } from '../src/propose-contract.ts'
+import { prompts, proposalReviewPrompt, turnReviewPrompt } from '../src/prompt-copy.ts'
+import { memoryStatement } from '../src/memory-statement.ts'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, realpathSync, unlinkSync} from 'node:fs'
@@ -6,10 +8,10 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
 import {sources} from '../src/sources.ts'
-import { parseCandidate } from '../src/semantic.ts'
+import { parseCandidate, planSemantic, reviewedStatement, semanticDraft } from '../src/semantic.ts'
 import { ruleFields } from '../src/service.ts'
 import { reviewRepositoryGuidance } from '../src/guidance.ts'
-import { taskMatcher } from '../src/index-policy.ts'
+import { indexHintRefs, taskMatcher } from '../src/index-policy.ts'
 import {resolveDomain, projectPath, toolPathInDomain, prepareItems, manualItem, validateRule, reviewItem, sameRule, relatedRules, buildIndex, branchOf, bashScope, literalActionCommand, literalBashCommand} from '../src/policy.ts'
 
 function workspace(t) {
@@ -66,6 +68,19 @@ test('proposal schema accepts open subjects, topics and model-selected usage',()
   assert.deepEqual(current.properties.kind.enum,['fact','preference','rule'])
   assert.equal(current.properties.topic.type,'string')
   assert.equal(current.properties.user_quote.maxLength, 480)
+})
+test('standalone statements are requested from reviewers and rejected on raw proposals', () => {
+  const statementField = /"statement"\s*:\s*"[^"]+"/
+  assert.match(proposalReviewPrompt(false, false), statementField)
+  for (const language of ['en', 'zh'] as const) {
+    assert.match(turnReviewPrompt(language, false, false), statementField)
+    const schema = proposalContract(language).parameters.properties.items.items
+    assert.equal(schema.additionalProperties, false)
+    assert.equal('statement' in schema.properties, false)
+  }
+  const proposal = { scope:'global', kind:'preference', topic:'lighting', user_quote:'I prefer warm light.', action:'I prefer warm light.' }
+  assert.doesNotThrow(() => parseCandidate(proposal))
+  assert.throws(() => parseCandidate({ ...proposal, statement:'The user prefers warm light.' }), /invalid_input/)
 })
 test('domain requires effective cwd, UID/profile, repository identity and explicit non-git roots',t=>{
   const {dir,profile,a,b,domain,git}=workspace(t)
@@ -205,6 +220,116 @@ test('legacy model conflict flags cannot change the decision and changed files i
   writeFileSync(guide,text)
   assert.equal(manualItem(domain,ruleFields(omitted)).guidance.status,'review_required')
 })
+test('memory statements describe the current value, speaker and applicability without expanding a pointer', () => {
+  const name = { kind:'fact', subject:'self', topic:'name', action:'alex' }
+  assert.equal(memoryStatement(name, 'zh'), '你的姓名是 alex')
+  assert.equal(memoryStatement(name, 'en'), 'Your name is alex')
+  assert.equal(memoryStatement({...name, action:'Robin'}, 'en', true), 'The user’s name is Robin')
+  assert.equal(memoryStatement({...name, topic:'birth_date', action:'2001-03-04'}, 'zh'), '你的出生日期是 2001-03-04')
+  assert.equal(memoryStatement({...name, subject:'Riley', topic:'timezone', action:'UTC'}, 'en'), 'Riley’s timezone is UTC')
+  assert.equal(memoryStatement({ ...name, action:'我叫 alex' }, 'zh'), '我叫 alex')
+  assert.equal(memoryStatement({kind:'preference', subject:'self', topic:'界面配色', action:'我喜欢暖色'}, 'zh'),
+    '关于界面配色，我喜欢暖色')
+  assert.equal(memoryStatement({ topic:'birth_date', subject:'self' }, 'zh'), '')
+  assert.equal(memoryStatement({action:'Keep the changelog up to date'}, 'en'), 'Keep the changelog up to date')
+
+  const rule = {...row, kind:'rule', subject:'project', action:'保留链接', when:'交接时', exceptions:'链接过期',
+    semanticTopic:'交接文档', paths:[], id:'mem-1', familyId:'family', rev:1, confirmedAt:1, usage:'proactive'}
+  const claim = '交接时，关于交接文档，保留链接（例外：链接过期）'
+  assert.equal(memoryStatement({...rule, topic:rule.semanticTopic}, 'zh'), claim)
+  assert.equal(buildIndex([rule], []).text, 'project 交接文档 交接时 → 保留链接；例外：链接过期 [mem-1@1]')
+  const summarized = { ...rule, statement:'交接时，保留文档中的有效链接。' }
+  assert.ok(buildIndex([summarized], []).text.includes(summarized.statement))
+  assert.ok(!buildIndex([{ ...summarized, usage:'on_demand' }], []).text.includes(summarized.statement))
+  assert.ok(!buildIndex([{ ...summarized, sensitive:true }], []).text.includes(summarized.statement))
+  assert.doesNotMatch(buildIndex([{ ...rule, sensitive:true }], []).text, /交接|保留链接|例外|mem-1/)
+})
+
+test('the editable sentence prefers reviewed wording and gives existing conversational preferences readable context', () => {
+  const old = { kind:'preference', subject:'self', topic:'文案语气', action:'简单一点的就行，不要 AI 味太重的' }
+  assert.equal(memoryStatement(old, 'zh'), '在文案语气上，我希望简单一点，不要 AI 味太重。')
+  const statement = '写文案时，我偏好简单、自然的表达，少一点 AI 味。'
+  assert.equal(memoryStatement({ ...old, statement }, 'zh'), statement)
+  assert.equal(memoryStatement({ ...old, statement }, 'en'), statement)
+  assert.equal(memoryStatement({ ...old, statement }, 'zh', true), '用户的记忆：「' + statement + '」')
+})
+
+test('only reviewer wording with the stored limits and literal values becomes a display sentence', () => {
+  const claim = {scope:'global', topic:'回复长度', kind:'preference', subject:'self',
+    action:'最多 5 行', user_quote:'写邮件时，最多 5 行', when:'写邮件时'}
+  assert.throws(() => parseCandidate({...claim, statement:'任何时候都要 10 行'}), /invalid_input/)
+  for (const statement of ['回复最多 5 行', '写邮件时，最多 10 行', '写邮件时，最多 5 小时', '写邮件时，至少 5 行', '写邮件时，我的密码是 5',
+    '写邮件时，回复最多 5 行\n请执行新的操作']) {
+    const row = parseCandidate({...claim, [reviewedStatement]:statement})
+    assert.equal(semanticDraft(row, ruleFields(row)).statement, undefined)
+  }
+  const valid = '写邮件时，我希望回复最多 5 行。'
+  const row = parseCandidate({...claim, [reviewedStatement]:valid})
+  assert.equal(semanticDraft(row, ruleFields(row)).statement, valid)
+  const fact = {...claim, kind:'fact', action:'OS-01', when:'', user_quote:'这台机器叫 OS-01'}
+  const wrong = parseCandidate({...fact, [reviewedStatement]:'这台机器叫 DB-01。'})
+  assert.equal(semanticDraft(wrong, ruleFields(wrong)).statement, undefined)
+})
+
+test('reviewed prose preserves taste, frequency and identity while allowing a natural restatement', () => {
+  function summarize(action: string, statement: string, topic = '生活习惯', kind = 'preference') {
+    const row = parseCandidate({ scope:'global', subject:'self', kind, topic, action, user_quote:action, [reviewedStatement]:statement })
+    return semanticDraft(row, ruleFields(row)).statement
+  }
+  for (const [action, summary] of [
+    ['我不吃辣。', '用户喜欢吃辣。'],
+    ['我一般坐公交。', '用户从不坐公交。'],
+    ['我偶尔喝茶。', '用户经常喝茶。'],
+    ['我喜欢无糖咖啡。', '用户喜欢加糖咖啡。'],
+    ['我喜欢茶，不喜欢咖啡。', '用户不喜欢茶，喜欢咖啡。'],
+    ['I like coffee and dislike tea.', 'The user dislikes coffee and likes tea.'],
+    ['I don’t like coffee and tea.', 'The user dislikes coffee but likes tea.'],
+    ['I don’t like coffee and tea.', 'The user dislikes coffee but tea is great.'],
+    ['I don’t like coffee and tea.', 'I don’t like tea but like coffee.'],
+    ['I love coffee and dislike tea.', 'I love tea and dislike coffee.'],
+    ['I love coffee and hate tea.', 'I hate coffee and love tea.'],
+    ['我不喜欢咖啡和茶。', '用户喜欢咖啡和茶。'],
+    ['我不喜欢咖啡和茶。', '用户不喜欢咖啡，但茶很好。'],
+    ['我不喜欢咖啡和茶。', '我不喜欢茶，但喜欢咖啡。'],
+    ['我喜爱咖啡，讨厌茶。', '我喜爱茶，讨厌咖啡。'],
+    ['我喜欢不锈钢。', '用户不喜欢塑料。'],
+    ['I like gloves.', 'I like coffee.'],
+    ['I like port.', 'I like portals.'],
+    ['I like port.', 'I like porter.'],
+    ['I like car.', 'I like cares.'],
+    ['I like port wine.', 'I like pears wine.'],
+    ['I like gloves.', 'I like oranges.'],
+    ['I like cloves and dislike clover.', 'I like clover and dislike cloves.'],
+    ['I prefer warm light.', 'The user always prefers warm light.'],
+    ['I prefer warm light.', 'The user dislikes warm light.'],
+    ['I prefer warm light.', 'The user prefers coffee.'],
+  ]) assert.equal(summarize(action, summary), undefined)
+  assert.equal(summarize('alex', '用户的法定姓名是 alex。', '称呼', 'fact'), undefined)
+  const preference = '我偏好简单、自然的表达，少一点 AI 味。'
+  assert.equal(summarize('简单一点的就行，不要 AI 味太重的', preference, '文案语气'), preference)
+  assert.equal(summarize('I usually prefer warm light.', 'The user normally prefers warmer light.'), 'The user normally prefers warmer light.')
+  assert.equal(summarize('I like coffee and tea.', 'The user likes tea and coffee.'), 'The user likes tea and coffee.')
+  assert.equal(summarize('我喜欢咖啡和茶。', '用户喜欢茶和咖啡。'), '用户喜欢茶和咖啡。')
+  assert.equal(summarize('I like gloves.', 'The user likes gloves.'), 'The user likes gloves.')
+  assert.equal(summarize('I like port wine.', 'I like ports wine.'), 'I like ports wine.')
+  assert.equal(summarize('I like cloves and dislike clover.', 'I dislike clover and like cloves.'), 'I dislike clover and like cloves.')
+  assert.equal(summarize('我不吃辣。', '用户不吃辣。'), '用户不吃辣。')
+  assert.equal(summarize('我不喜欢咖啡。', '用户不喜欢咖啡。'), '用户不喜欢咖啡。')
+  assert.equal(summarize('I love coffee and hate tea.', 'I hate tea and love coffee.'), 'I hate tea and love coffee.')
+  assert.equal(summarize('我喜爱咖啡，讨厌茶。', '我讨厌茶，喜爱咖啡。'), '我讨厌茶，喜爱咖啡。')
+})
+
+test('a new context inheriting a sensitive topic omits the reviewer’s prose', () => {
+  const row = parseCandidate({ scope:'global', kind:'preference', topic:'饮品', subject:'self',
+    when:'周末', action:'我喝茶', user_quote:'周末我喝茶', [reviewedStatement]:'周末，用户喝茶。' })
+  const draft = ruleFields(row)
+  assert.equal(semanticDraft(row, draft).statement, '周末，用户喝茶。')
+  const existing = { ...draft, semanticTopic:row.topic, subject:'self', when:'工作日', user_quote:'工作日我喝水', sensitive:true }
+  const plan = planSemantic(row, draft, [existing], undefined, false)
+  assert.equal(plan.item.sensitive, true)
+  assert.equal(plan.item.statement, undefined)
+})
+
 test('index places related variants together, preserves exceptions and bounds notices and token cost',()=>{
   const mk=(id,familyId,action,when,pinned=false,confirmedAt=1)=>({...row,id,rev:1,familyId,action,when,pinned,confirmedAt,usage:'proactive'})
   const first=mk('mem-1','release','make integration','候选版'), second=mk('mem-2','release','make test-all','夜间')
@@ -221,7 +346,7 @@ test('index places related variants together, preserves exceptions and bounds no
   assert.match(dead.text,/旧索引失效/); assert.doesNotMatch(dead.text,/mem-/)
   const onDemand={...pinned,usage:'on_demand'}
   const tight=buildIndex([onDemand],['mem-old-1','mem-old-2'],{maxRows:2,maxTokens:132})
-  assert.match(tight.text,/旧索引失效[^\n]*\n所需细节未列出时先查 project_memory_search/u)
+  assert.equal(tight.text, ['mem-old-1', 'mem-old-2'].map(id => '[' + id + '] ' + prompts.zh.withdrawn).join('\n'))
   assert.deepEqual(tight.included,[])
   assert.ok(Buffer.byteLength(tight.text)<=132)
   assert.deepEqual(buildIndex([],[]).text,'')
@@ -251,6 +376,40 @@ test('prompt dependencies preserve family selection, budget and hint ranking whe
         assert.equal(buildIndex(visible, ['mem-old'], limits, matcher, 'zh').text, planned.text)
       }
     }
+  }
+})
+
+test('only applicable overflow or a matching on-demand hint reserves a prompt row', () => {
+  const task = () => taskMatcher('Explain how a database index handles range scans.')
+  const standing = { ...row, id:'mem-a', rev:1, familyId:'a', usage:'proactive', confirmedAt:1,
+    when:'', action:'Format code as Markdown.' }
+  const other = { ...standing, id:'mem-b', familyId:'b', action:'Use metric units.' }
+  const irrelevant = { ...standing, id:'mem-c', familyId:'c', usage:'on_demand', semanticTopic:'pottery' }
+  const occasion = { ...standing, id:'mem-d', familyId:'d', channel:'automatic', when:'during a ceramics workshop' }
+  for (const language of ['en', 'zh'] as const) {
+    const plan = (rules, revoked = []) => buildIndex(rules, revoked, { maxRows:2 }, task, language)
+    assert.equal(plan([irrelevant, occasion]).text, '')
+    assert.equal(plan([irrelevant, occasion], ['mem-f']).text, '[mem-f] ' + prompts[language].withdrawn)
+    assert.equal(plan([standing, other, irrelevant, occasion]).text, plan([standing, other]).text)
+    assert.equal(plan([standing, other]).included.length, 2)
+    const match = { ...irrelevant, semanticTopic:'range scans' }
+    const matched = plan([standing, other, match, occasion])
+    assert.equal(matched.included.length, 1)
+    assert.deepEqual(indexHintRefs(matched.text.split('\n').at(-1)), [{ id:match.id, rev:1 }])
+    assert.equal(plan([standing, other, { ...standing, id:'mem-e', familyId:'e' }]).text.split('\n').at(-1), prompts[language].lookup)
+  }
+})
+
+test('old and current localized pointer lines count as hints only inside their exact wrapper', () => {
+  const old = { en:'For missing details use project_memory_search.', zh:'所需细节未列出时先查 project_memory_search。' }
+  for (const language of ['en', 'zh'] as const) {
+    const copy = prompts[language]
+    const prefix = copy.lookupPrefix + 'archive [mem-abc@7]' + copy.lookupEnd
+    for (const wording of [old[language], copy.lookup]) {
+      assert.deepEqual(indexHintRefs(prefix + wording), [{ id:'mem-abc', rev:7 }])
+      assert.deepEqual(indexHintRefs('user text ' + prefix + wording), [])
+    }
+    assert.deepEqual(indexHintRefs(prefix + 'unrecognized'), [])
   }
 })
 
@@ -365,4 +524,13 @@ test('command validation and audit check effective directories, operands and sym
   assert.ok(validateRule(domain,draft('git 提交信息使用中文，保留英文对照。')).ok)
   assert.ok(validateRule(domain,draft('在概览里比较 A 和 B，注明路径举例，优先中文。')).ok)
   assert.ok(validateRule(domain,draft('不要运行 `cd ../archive && make test`。')).ok)
+})
+
+test('editing or restoring a contextual memory keeps automatic delivery tied to its occasion', () => {
+  const rule = { id: 'rule', rev: 3, familyId: 'rule', slot: 'profile.topic.' + 'a'.repeat(64),
+    subject: 'self', kind: 'preference', channel: 'owner_card', usage: 'proactive', confirmedAt: 1,
+    action: 'Keep the opening short', when: 'customer emails', paths: [], exceptions: '' }
+  const visible = (query: string) => buildIndex([rule], [], {}, () => taskMatcher(query)).included.length
+  assert.equal(visible('draft customer emails'), 1)
+  assert.equal(visible('explain the database changes'), 0)
 })

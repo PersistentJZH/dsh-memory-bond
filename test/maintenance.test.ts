@@ -183,7 +183,7 @@ test('logical backup after primary DB loss restores only current authorized snap
     d,
     recipient,
     { ...src(9), origin: 'manual' },
-    row('signed publication step', 9),
+    { ...row('signed publication step', 9), statement: 'The publishing procedure requires a signed release.' },
     corrected,
   ).entries[0]
   primary.clearQuote(d, redacted.id, redacted.rev, recipient)
@@ -197,6 +197,7 @@ test('logical backup after primary DB loss restores only current authorized snap
   assert.equal(restored.maintenance.restore(d, after.id, recipient).restored, 0)
   assert.equal(restored.read(d, keep.id)?.pinned, true)
   assert.equal(restored.read(d, corrected.id, updated.rev)?.action, 'signed publication step')
+  assert.equal(restored.read(d, corrected.id, updated.rev)?.statement, 'The publishing procedure requires a signed release.')
   assert.equal(restored.read(d, corrected.id, 1), undefined)
   assert.equal(restored.read(d, revoked.id), undefined)
   assert.equal(restored.read(d, redacted.id)?.user_quote, '')
