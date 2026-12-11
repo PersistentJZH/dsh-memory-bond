@@ -295,6 +295,8 @@ test('reviewed prose preserves taste, frequency and identity while allowing a na
     ['我喜欢不锈钢。', '用户不喜欢塑料。'],
     ['I like gloves.', 'I like coffee.'],
     ['I like port.', 'I like portals.'],
+    ['I like port.', 'I like porter.'],
+    ['I like car.', 'I like cares.'],
     ['I prefer warm light.', 'The user always prefers warm light.'],
     ['I prefer warm light.', 'The user dislikes warm light.'],
     ['I prefer warm light.', 'The user prefers coffee.'],

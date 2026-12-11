@@ -158,10 +158,12 @@ function supportedPreference(row: SemanticCandidate, text: string) {
   const phrases = choicePhrases(summary)
   // A choice keeps its own polarity: reversing which object is liked and which is
   // disliked must not become a valid paraphrase. Every chosen object must appear
-  // in one matching phrase, so a shared verb or pronoun cannot mask the swap.
+  // in one matching phrase, and at least one exactly: suffixes cover plurals and
+  // comparatives without letting port become porter.
   return choicePhrases(degrees(row.action)).every(({ anchors, negative }) =>
     !anchors.length || phrases.some(phrase =>
-      phrase.negative === negative && anchors.every(word => phraseCovers(phrase.words, word))))
+      phrase.negative === negative && anchors.every(word => phraseCovers(phrase.words, word)) &&
+      anchors.some(word => phrase.words.has(word))))
 }
 
 function supportedStatement(row: SemanticCandidate) {
