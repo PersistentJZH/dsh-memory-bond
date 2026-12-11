@@ -32,7 +32,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        channel: [latest, next, alpha]
+        # The plugin does not support the DSH 0.3 line yet, so the alpha channel
+        # runs on a schedule as a canary instead of gating every pull request.
+        channel: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["latest","next","alpha"]' || '["latest","next"]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
