@@ -1812,7 +1812,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const semanticValue = !semantic.languages.length ? t('semantic.offValue')
         : semantic.pending
           ? t('semantic.progressValue', { done: Math.max(0, semantic.total - semantic.pending), total: semantic.total })
-          : t(semantic.total === 1 ? 'semantic.readyValueOne' : 'semantic.readyValue', { count: semantic.total })
+          : t('semantic.readyValue')
       const semanticDescription = !semantic.languages.length ? t('semantic.off')
         : semantic.pending
           ? t('semantic.indexing', { languages: semanticLanguages })
