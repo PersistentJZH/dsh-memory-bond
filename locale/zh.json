@@ -518,7 +518,7 @@
     "semantic.readyValueOne": "已启用 · 1 条记忆",
     "semantic.off": "记忆仍可按关键词搜索；模型可用后会自动开启。",
     "semantic.indexing": "{languages} · 正在建立本地索引，关键词搜索不受影响；完成后语义结果才完整。",
-    "semantic.ready": "{languages} · 按含义查找记忆，措辞不同也能找到；模型在本机运行。",
+    "semantic.ready": "{languages} · 按含义查找记忆，措辞不同也能找到。",
     "semantic.lang.en": "英文",
     "semantic.lang.zh": "中文",
     "semantic.lang.both": "中英双语",
