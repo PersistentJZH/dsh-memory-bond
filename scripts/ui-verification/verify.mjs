@@ -1972,22 +1972,26 @@ async function verifyBackupSettings(page) {
   await launch.waitFor()
   if (backupOnly) {
     const rows = dialog.locator('.dpm-settings-group[data-page=memory] .dpm-setting-row')
-    await rows.nth(2).waitFor()
+    await rows.nth(3).waitFor()
     assert.deepEqual(await rows.locator('.dpm-setting-title').allInnerTexts(),
-      [t('settings.enable'), t('consolidation.title'), t('backup.title')])
-    const [first, second, third] = await rows.evaluateAll(nodes => nodes.map(node => {
+      [t('settings.enable'), t('consolidation.title'), t('semantic.title'), t('backup.title')])
+    const semanticRow = rows.nth(2)
+    assert.ok(['off', 'indexing', 'ready'].includes(
+      await semanticRow.locator('.dpm-setting-value').getAttribute('data-semantic-state')),
+      'the semantic row reports one of its known states')
+    const [first, second, third, fourth] = await rows.evaluateAll(nodes => nodes.map(node => {
       const bounds = node.getBoundingClientRect()
       return {left:bounds.left, right:bounds.right, top:bounds.top, bottom:bounds.bottom,
         textLeft:node.querySelector('.dpm-setting-title').getBoundingClientRect().left,
         padding:getComputedStyle(node).padding}
     }))
-    for (const row of [second, third]) {
+    for (const row of [second, third, fourth]) {
       assert.equal(row.left, first.left)
       assert.equal(row.right, first.right)
       assert.equal(row.textLeft, first.textLeft)
       assert.equal(row.padding, first.padding)
     }
-    assert.ok(first.bottom <= second.top + 1 && second.bottom <= third.top + 1)
+    assert.ok(first.bottom <= second.top + 1 && second.bottom <= third.top + 1 && third.bottom <= fourth.top + 1)
     const review = dialog.locator('[data-memory-card]').filter({hasText:t('scope.rowProject', {name:'work/atlas-desktop'})}).first()
     await review.waitFor()
     assert.ok(await review.evaluate(card => card.scrollWidth <= card.clientWidth + 1 &&

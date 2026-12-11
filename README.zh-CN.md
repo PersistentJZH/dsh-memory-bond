@@ -49,22 +49,14 @@ Memory Bond 适用于 DeepSeek Harness `>=0.2.2-rc.3 <0.3.0-0`。各版本的变
 
 <a id="可选语言模型"></a>
 <a id="可选的语义检索"></a>
+<a id="语义检索"></a>
 
 <details>
-<summary>可选的语义检索：按含义查找记忆</summary>
+<summary>语义检索：默认安装，全程本机运行</summary>
 
-**主插件默认使用关键词检索，语义检索模型需单独安装。** 只装主插件就能保存记忆、自动带入适用的约定。语义检索让助手还能在本机按含义查找记忆。例如，你问「上线前要检查什么？」，也有机会找到措辞不同的「发布前的验证步骤」。
+Memory Bond 随插件安装英文和中文向量模型，**设置 → 记忆**里会直接显示语义检索已就绪，不需要单独配置。按含义搜索在本机完成，记忆正文不会离开设备。
 
-模型文件随 Memory Bond 源码提供。先克隆仓库，进入仓库根目录，用 **Node.js 22.18 或更高版本** 运行 `npm ci`。[源码仓库](https://github.com/PersistentJZH/dsh-memory-bond)
-
-退出 DeepSeek Harness，在同一目录执行所需语言的命令。`$PWD` 是当前仓库根目录，`link:` 将其中的中文或英文模型包链接到主插件所在的 profile。下面以桌面版为例。
-
-```sh
-dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/zh"
-dsh plugin --profile desktop add --offline "link:$PWD/native/embeddings/en"
-```
-
-使用期间请保留源码目录及其中的 `node_modules`。重启 DeepSeek Harness 后运行 `/project-memory status`，查看 `embeddingLanguages` 中已识别的语言。插件会在后台为已有记忆建立索引。
+模型以可选的 npm 包发布。如果安装器跳过了可选依赖（例如使用 `--omit=optional`），关键词搜索仍然可用，设置页会显示语义检索未启用。插件会在后台为已有记忆建立索引，并显示还剩多少条；[源码仓库](https://github.com/PersistentJZH/dsh-memory-bond)列出了模型包及其校验值。
 
 </details>
 
@@ -79,7 +71,7 @@ Memory Bond 用插件扩展 DeepSeek Harness 的能力，却不把逻辑藏进�
 - **项目规则校验。** 召回前核对工作树、分支、构建目标和仓库指令；依赖已失效的版本会被标记待复核。
 - **未完成任务交接。** 把进展、依据和下一步整理成交接卡，带到同项目的新会话继续，不必从头解释。
 - **从回答跳回原会话。** 追问「我什么时候说过？」时，可以从回答跳回原话；记忆也能按版本修订或撤回。
-- **本机存储与检索。** 记忆存在本机 SQLite，默认按关键词检索；按需安装中文或英文向量模型后，还能按含义查找。
+- **本机存储与检索。** 记忆存在本机 SQLite，默认按关键词检索；随插件安装的中英文向量模型还能按含义查找。
 - **备份恢复与加密迁移。** 支持手动或定期快照；也能把选中的记忆导出为密码加密的记忆包，换电脑时导入。
 - **仓库知识导入与导出。** 从 `AGENTS.md`、`CLAUDE.md` 或 Claude Code 项目记忆导入约定，审核后采纳；需要共享的约定可导回工作树，走 Git 评审。
 
@@ -121,7 +113,7 @@ DeepSeek Harness 鼓励「一切皆插件」：工具、界面和后台服务都
 | `/project-memory help` | 查看命令语法。 |
 | `/project-memory status` | 查看当前条目的 ID 和版本、待复核的条目，以及已识别的向量模型语言。 |
 | `/project-memory inbox` | 查看待确认的记忆建议及审核所需参数。 |
-| `/project-memory search [模式] <查询>` | 检索记忆。模式可选 `--keyword`、`--semantic` 或 `--hybrid`；语义检索需要安装对应的本地向量模型。 |
+| `/project-memory search [模式] <查询>` | 检索记忆。模式可选 `--keyword`、`--semantic` 或 `--hybrid`；语义检索使用随插件安装的本地向量模型。 |
 | `/project-memory read <ID@版本>` | 读取记忆正文与适用条件。 |
 | `/project-memory source <ID@版本>` | 查看可核验的来源与留存引文。 |
 | `/project-memory why <ID@版本>` | 查看来源依据和修订、撤回等历史记录。 |
@@ -219,7 +211,7 @@ DeepSeek Harness 鼓励「一切皆插件」：工具、界面和后台服务都
 
 ## 常见问题与隐私
 
-**需要额外配置模型或向量服务吗？** 保存与复核使用 Harness 已配置的模型。启用插件即可使用关键词检索，按含义查找时再选装本地中文或英文向量模型。[语义检索安装说明](#可选的语义检索)
+**需要额外配置模型或向量服务吗？** 保存与复核使用 Harness 已配置的模型。启用插件即可使用关键词检索；中文和英文向量模型随插件安装并全部在本机运行。[语义检索说明](#语义检索)
 
 **哪些数据保存在本机？** 记忆、留存引文和修订历史保存在 Harness 配置目录中。SQLite 数据库（`memory-bond/memory.sqlite`）及其受管备份均未加密。检索在本机执行，进入模型请求的记忆和引文会发给你配置的模型提供方。[存储与数据流](./SECURITY.md)
 

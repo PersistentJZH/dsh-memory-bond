@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { encoderId } from './encoder.ts'
 import { indexRevision, promptRole, SearchIndex } from './search-index.ts'
 import { hintWordForms, usesAutomaticApplicability } from './index-policy.ts'
 import { EpisodeHistory, episodeBodyDays, episodeSchema } from './maintenance-episodes.ts'
@@ -1340,6 +1341,28 @@ export class MemoryStore {
   }
   deferVectorJob(rid: number, available: number) {
     this.db.prepare('UPDATE memory_vector_jobs SET available=? WHERE rid=?').run(available, rid)
+  }
+
+  // A queued revision counts as unfinished even when some of its passages are already
+  // cached, so `total - pending` is the number of fully encoded heads for these models.
+  vectorProgress(languages: readonly ('en' | 'zh')[]) {
+    if (!languages.length) return { pending: 0, total: 0 }
+    const languageSlots = languages.map(() => '?').join(',')
+    const models = languages.flatMap(lang =>
+      Array.from({ length: 8 }, (_, index) => `${encoderId(lang)}/passage-${index}`))
+    const modelSlots = models.map(() => '?').join(',')
+    const row = this.db.prepare(`SELECT
+      (SELECT COUNT(*) FROM memory_vector_jobs WHERE language IN (${languageSlots})) AS pending,
+      (SELECT COUNT(*) FROM (
+        SELECT rid FROM memory_vector_jobs WHERE language IN (${languageSlots})
+        UNION
+        SELECT r.rid FROM memory_vectors v
+          CROSS JOIN heads h ON h.domain=v.domain AND h.id=v.id AND h.rev=v.rev
+          CROSS JOIN revisions r ON r.domain=v.domain AND r.id=v.id AND r.rev=v.rev
+        WHERE v.model IN (${modelSlots})
+      )) AS total`).get(...languages, ...languages, ...models) as
+      { pending: number; total: number } | undefined
+    return { pending: Number(row?.pending ?? 0), total: Number(row?.total ?? 0) }
   }
 
   *reviewVectors(domains: string[], model: string) {

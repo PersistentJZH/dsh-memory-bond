@@ -75,8 +75,13 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         publish(empty)
         if (connection.generation?.getSnapshot()) refresh()
       }
+      async function refreshOnce() {
+        if (sessionId !== undefined) return
+        const result = await call('get-settings', {})
+        publish({ ...result, ready: true })
+      }
       return {
-        call, refresh, refreshIfObserved: current => { if (listeners.size) refresh(current) },
+        call, refresh, refreshOnce, refreshIfObserved: current => { if (listeners.size) refresh(current) },
         getSnapshot: () => snapshot,
         subscribe: listener => {
           listeners.add(listener)
@@ -924,6 +929,15 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       .dpm-icon-clock::before {content:"";inset:0;border:1px solid;border-radius:50%}
       .dpm-icon-clock::after {content:"";left:46%;top:23%;width:26%;height:33%;border-left:1px solid;border-bottom:1px solid}
       .dpm-setting-feedback {padding:8px 16px;border-top:var(--dpm-divider);font-size:12px;color:var(--dpm-muted)}
+      .dpm-setting-value {
+        flex:none;font-size:12px;line-height:18px;color:var(--dpm-muted);white-space:nowrap;
+        font-variant-numeric:tabular-nums;
+      }
+      .dpm-setting-value::before {
+        content:"";display:inline-block;width:6px;height:6px;margin-inline-end:6px;border-radius:50%;
+        background:currentColor;vertical-align:middle;
+      }
+      .dpm-setting-value[data-semantic-state=ready] {color:var(--dpm-ink)}
       .dpm-switch-control {position:relative;flex:none;width:38px;height:22px}
       .dpm-manager .dpm-switch {
         position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;
@@ -1739,6 +1753,14 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const [pending, setPending] = useState(null)
       const writing = React.useRef(false)
       const [error, setError] = useState(null)
+      const semanticPending = Boolean(settings.ready && settings.semantic?.pending)
+      // Indexing is a background task, so the settings long-poll has no event to wake it.
+      // While work remains, refresh the passive status line until the queue drains.
+      useEffect(() => {
+        if (!semanticPending) return
+        const timer = setInterval(() => { ctl.refreshOnce().catch(() => {}) }, 2000)
+        return () => clearInterval(timer)
+      }, [semanticPending, ctl])
       async function change(method, enabled) {
         const before = ctl.getSnapshot()
         if (writing.current || !before.ready || before.readOnly || (method === 'set-consolidation' && !before.memoryEnabled)) return
@@ -1778,6 +1800,15 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       }
       const description = memoryEnabled ? t('consolidation.description')
         : t(reviewEnabled ? 'consolidation.paused' : 'consolidation.enableFirst')
+      const semantic = settings.semantic ?? { languages: [], pending: 0, total: 0 }
+      const semanticValue = !semantic.languages.length ? t('semantic.offValue')
+        : semantic.pending
+          ? t('semantic.progressValue', { done: Math.max(0, semantic.total - semantic.pending), total: semantic.total })
+          : t('semantic.readyValue', { count: semantic.total })
+      const semanticDescription = !semantic.languages.length ? t('semantic.off')
+        : semantic.pending
+          ? t('semantic.indexing', { count: semantic.pending })
+          : t('semantic.ready', { languages: semantic.languages.map(code => t('semantic.lang.' + code)).join(' · ') })
       return h('div', groupProps,
         h(SettingSwitch, { title: t('settings.enable'), description: t(memoryEnabled ? 'settings.description' : 'settings.off'),
           checked: memoryEnabled, disabled: settings.readOnly, busy: Boolean(pending), saving: savingMemory,
@@ -1785,6 +1816,11 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         h(SettingSwitch, { title: t('consolidation.title'), description, note, checked: reviewEnabled,
           disabled: settings.readOnly || !memoryEnabled, busy: Boolean(pending), saving: savingReview,
           onChange: enabled => change('set-consolidation', enabled) }),
+        h(SettingRow, { title: t('semantic.title'), description: semanticDescription },
+          h('span', {
+            className: 'dpm-setting-value',
+            'data-semantic-state': !semantic.languages.length ? 'off' : semantic.pending ? 'indexing' : 'ready',
+          }, semanticValue)),
         children,
         settings.readOnly && h('p', { className: 'dpm-setting-feedback' }, t('settings.readOnly')),
         error && h('p', { className: 'dpm-setting-feedback', role: 'alert' }, t('settings.saveFailed', {

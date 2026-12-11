@@ -37,4 +37,14 @@ Use a Conventional Commits title for PRs targeting `main`, such as `feat: add sn
 2. The **Release Memory Bond** workflow tags the commit, creates a GitHub Release and builds and tests the package from that commit. It verifies installation in a fresh DeepSeek Harness profile and checks that the new version can read memories and restore a snapshot created by the current npm stable version.
 3. The workflow publishes the verified tarball to npm and compares its integrity hash with the value returned by the registry. The optional embedding model packages have independent versions.
 
+The core package declares the English and Chinese model packages as optional dependencies, so a normal install fetches them. Publish a model workspace once before a core release starts depending on that version (and again whenever its version changes):
+
+```sh
+npm publish --workspace ./native/embeddings/runtime --access public --ignore-scripts
+npm publish --workspace ./native/embeddings/en --access public --ignore-scripts
+npm publish --workspace ./native/embeddings/zh --access public --ignore-scripts
+```
+
+Keep the versions in `optionalDependencies` in step with the published packages. Installing with `--omit=optional` skips the models; keyword search and the rest of the plugin still work.
+
 If verification or publication fails, open the original run in **Actions → Release Memory Bond** and choose **Re-run failed jobs**. If you fixed the publishing workflow and the original run produced a verified tarball, merge the fix and choose **Run workflow** on `main`. Enter the artifact ID from the original upload step in `retry_artifact_id` to publish that tarball.
