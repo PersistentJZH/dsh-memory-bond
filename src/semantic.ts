@@ -118,6 +118,7 @@ function phraseCovers(words: Set<string>, token: string) {
   if (!/^[a-z]+$/u.test(token)) return false
   for (const word of words) {
     if (!/^[a-z]+$/u.test(word) || word.length <= token.length) continue
+    if (!word.startsWith(token)) continue
     const suffix = word.slice(token.length)
     if (suffix === 's' || suffix === 'es' || suffix === 'er' || suffix === 'est') return true
     if (token.endsWith('e') && (word === token.slice(0, -1) + 'er' || word === token.slice(0, -1) + 'est')) return true

@@ -297,6 +297,9 @@ test('reviewed prose preserves taste, frequency and identity while allowing a na
     ['I like port.', 'I like portals.'],
     ['I like port.', 'I like porter.'],
     ['I like car.', 'I like cares.'],
+    ['I like port wine.', 'I like pears wine.'],
+    ['I like gloves.', 'I like oranges.'],
+    ['I like cloves and dislike clover.', 'I like clover and dislike cloves.'],
     ['I prefer warm light.', 'The user always prefers warm light.'],
     ['I prefer warm light.', 'The user dislikes warm light.'],
     ['I prefer warm light.', 'The user prefers coffee.'],
@@ -308,6 +311,8 @@ test('reviewed prose preserves taste, frequency and identity while allowing a na
   assert.equal(summarize('I like coffee and tea.', 'The user likes tea and coffee.'), 'The user likes tea and coffee.')
   assert.equal(summarize('我喜欢咖啡和茶。', '用户喜欢茶和咖啡。'), '用户喜欢茶和咖啡。')
   assert.equal(summarize('I like gloves.', 'The user likes gloves.'), 'The user likes gloves.')
+  assert.equal(summarize('I like port wine.', 'I like ports wine.'), 'I like ports wine.')
+  assert.equal(summarize('I like cloves and dislike clover.', 'I dislike clover and like cloves.'), 'I dislike clover and like cloves.')
   assert.equal(summarize('我不吃辣。', '用户不吃辣。'), '用户不吃辣。')
   assert.equal(summarize('我不喜欢咖啡。', '用户不喜欢咖啡。'), '用户不喜欢咖啡。')
   assert.equal(summarize('I love coffee and hate tea.', 'I hate tea and love coffee.'), 'I hate tea and love coffee.')
