@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.4.0...v1.5.0) (2026-12-11)
+
+
+### Features
+
+* **memory:** install semantic models by default and report index progress ([#32](https://github.com/PersistentJZH/dsh-memory-bond/issues/32)) ([55c91ab](https://github.com/PersistentJZH/dsh-memory-bond/commit/55c91ab0e53147665e71bf4e972cd540fe32040b))
+
 ## [1.4.0](https://github.com/PersistentJZH/dsh-memory-bond/compare/v1.3.0...v1.4.0) (2026-12-11)
 
 
