@@ -11,6 +11,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -113,7 +114,16 @@ for (const entry of pending) {
   if (dryRun) args.push('--dry-run')
   npm(args, { stdio: 'inherit' })
   if (!dryRun) {
-    const observed = published(entry.name, entry.version)
+    // Preflight cached this version as absent. Clear that entry before every post-publish
+    // lookup, and allow for registry propagation before treating the upload as failed.
+    const key = `${entry.name}@${entry.version}`
+    let observed
+    for (let attempt = 0; attempt < 6; attempt++) {
+      publishedCache.delete(key)
+      observed = published(entry.name, entry.version)
+      if (observed === entry.version) break
+      await delay(5000)
+    }
     if (observed !== entry.version) throw Error(`${entry.name}@${entry.version} was not visible on npm after publishing`)
   }
 }
