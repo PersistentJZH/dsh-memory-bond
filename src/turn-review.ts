@@ -5,7 +5,7 @@ import { digest, type AccessDomain } from './domain.ts'
 import { foregroundEvidence, foregroundTurnKey } from './foreground-attempts.ts'
 import { messageText, type Agent, type HostEvent, type Session } from './host.ts'
 import { reviewText, type ReviewSdk } from './model-review.ts'
-import { reviewedRetention } from './retention.ts'
+import { reviewedContext, reviewedRetention } from './retention.ts'
 import { prepareProjectGuidance } from './proposal-review.ts'
 import { isSemanticSlot, normalizeLabel, reviewedSubject } from './personal.ts'
 import type { UserSource } from './policy.ts'
@@ -116,11 +116,12 @@ function parseCandidates(text: string, excerpts: Excerpt[], { topics, byQuery }:
         return reject('target_mismatch')
       const selected = resolveSelectedDirective(item.action, selectedOption, excerpt.submittedOptions, item.kind !== 'fact')
       if (!selected || (selected.selection && !item.user_quote.includes(selected.selection.directive))) return reject('invalid_selection')
-      const source = [excerpt.text, excerpt.question ?? '']
-      const identity = reviewedSubject(owner, item.subject, target, Boolean(item.replaces), {subject:item.subject, source})
-      if ('reason' in identity) return reject(identity.reason)
       const lasting = reviewedRetention(retention, item, excerpt.text, excerpt.assistantContext)
       if (!lasting) return reject('insufficient_evidence')
+      const identity = reviewedSubject(owner, item.subject, target, Boolean(item.replaces), {
+        subject:item.subject, source:[excerpt.text, excerpt.question ?? ''], answerContext:lasting[reviewedContext]?.text,
+      })
+      if ('reason' in identity) return reject(identity.reason)
       return [{ turn, assistantContext: excerpt.assistantContext, selection: selected.selection, submittedOptions: excerpt.submittedOptions, item: { ...item, ...lasting, action: selected.action,
         ...(typeof statement === 'string' && { [reviewedStatement]: statement }),
         subject: identity.subject, ...reviewedQualifiers({ ...item, when: lasting.when }, target, equivalentQualifiers) } }]

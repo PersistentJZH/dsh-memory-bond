@@ -568,7 +568,7 @@ export class ProjectMemory {
   async manage(
     agent: Agent,
     op: string,
-    args: { id?: unknown; rev?: unknown; sourceRev?: unknown; query?: unknown; action?: unknown; mode?: unknown; usage?: unknown; reason?: unknown; projectKey?: unknown; scope?: 'project' | 'profile'; locale?: 'en' | 'zh' },
+    args: { id?: unknown; rev?: unknown; sourceRev?: unknown; query?: unknown; action?: unknown; when?: unknown; exceptions?: unknown; mode?: unknown; usage?: unknown; reason?: unknown; projectKey?: unknown; scope?: 'project' | 'profile'; locale?: 'en' | 'zh' },
     check?: ProjectionCheck,
     page?: {offset: number; limit: number},
     signal?: AbortSignal,
@@ -616,7 +616,7 @@ export class ProjectMemory {
         return result
       }
       case 'revise':
-        return this.reviseManagedRule(agent, owner, old, args.action)
+        return this.reviseManagedRule(agent, owner, old, args.action, args.when, args.exceptions)
       case 'undo': {
         if (args.reason !== undefined && args.reason !== 'one_time') throw new StoreError('invalid_item')
         const result = this.undoAutomaticSave(agent, owner, old, args.reason === 'one_time')
@@ -787,22 +787,46 @@ export class ProjectMemory {
       origin: 'manual',
     }
   }
-  private reviseManagedRule(agent: Agent, owner: AccessDomain, old: Rule, input: unknown) {
+  private reviseManagedRule(agent: Agent, owner: AccessDomain, old: Rule, input: unknown,
+    whenInput?: unknown, exceptionsInput?: unknown) {
     if (typeof input !== 'string' || !input.trim() || input.length > 4096)
       throw new StoreError('invalid_item')
     const action = input.trim()
     const ref = { id: old.id, rev: old.rev }
-    if (action === (isKnowledge(old) ? old.action : old.statement))
+    if (isKnowledge(old)) {
+      if (action === old.action) return { status: 'duplicate', entries: [ref] }
+      const source = this.recordEdit(agent, ref)
+      const receipt = this.store.commitManual(owner.id, agent.id, source, reviseKnowledge(owner, old, action), ref, 'owner_card')
+      notifyUI(this.ctx, agent.id)
+      return { status: 'saved', entries: receipt.entries }
+    }
+    const condition = (value: unknown, current: string) => {
+      if (value === undefined) return current
+      if (typeof value !== 'string' || value.length > 4096 || value.includes('\0')) throw new StoreError('invalid_item')
+      return value.trim()
+    }
+    const when = condition(whenInput, old.when)
+    const exceptions = condition(exceptionsInput, old.exceptions)
+    // The command line was the editable body before reviewed statements existed.
+    const previous = old.statement ?? old.action
+    if (action === previous && when === old.when && exceptions === old.exceptions)
       return { status: 'duplicate', entries: [ref] }
+    // Wording that the old condition used may not survive as a different saved
+    // condition: the visible sentence and the recall trigger must agree.
+    const contains = (text: string, value: string) => text.normalize('NFKC').toLowerCase()
+      .includes(value.normalize('NFKC').toLowerCase())
+    for (const [next, before] of [[when, old.when], [exceptions, old.exceptions]] as const)
+      if (before.trim() && next !== before && contains(action, before) && !(next && contains(action, next)))
+        throw new StoreError('invalid_condition')
     const source = this.recordEdit(agent, ref)
     let item: DraftItem
-    if (isKnowledge(old)) item = reviseKnowledge(owner, old, action)
-    else if (owner.id === this.personal.id)
-      item = { ...ruleFields(old), slot: old.slot, kind: 'preference', ...semanticMetadata(old, action), action, statement: action, user_quote: '' }
+    if (owner.id === this.personal.id)
+      item = { ...ruleFields(old), when, exceptions, slot: old.slot, kind: 'preference',
+        ...semanticMetadata(old, action), action, statement: action, user_quote: '' }
     else {
       item = manualItem(
         owner,
-        { ...ruleFields(old), action, user_quote: '' },
+        { ...ruleFields(old), when, exceptions, action, user_quote: '' },
         loadedGuidance(agent.session, owner, this.ctx),
       )
       item = { ...item, ...semanticMetadata(old, item.action), statement: item.action, replace: ref }

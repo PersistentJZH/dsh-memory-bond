@@ -1182,8 +1182,9 @@ async function verifyLongTitle(page, projectDomain) {
     if (id === longId) {
       assert.ok(initial.length > 4096, 'the full legacy statement includes its condition and exception')
       await editor.fill('校对引用。')
-      await legacy.locator('.dpm-editor').getByText('提交前', { exact: true }).waitFor()
-      await legacy.locator('.dpm-editor').getByText('逐字引用', { exact: true }).waitFor()
+      assert.equal(await legacy.locator('.dpm-editor').getByLabel(t('detail.when')).inputValue(), '提交前')
+      assert.equal(await legacy.locator('.dpm-editor').getByLabel(t('review.exceptions')).inputValue(), '逐字引用')
+      await legacy.locator('.dpm-editor').getByText(t('editor.conditionHint')).waitFor()
       assert.ok(await save.isEnabled())
     } else {
       await editor.fill(raw)

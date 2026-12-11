@@ -223,6 +223,28 @@ test('foreground review grounds a short answer in its adjacent question without 
   assert.deepEqual(seen, [once, recurring, recurring, recurring, undefined])
 })
 
+test('a reviewed answer about all replies applies on an unrelated task with its original source', async t => {
+  const question = '以后所有回复，你希望我用什么语言？'
+  const f = fixture(t, ([row]) => [{ index:0, decision:'create', kind:'preference', owner:'speaker', topic:row.proposal.topic,
+    directive:true, retention:{basis:'standing_preference', cue:'中文', applicability:'general', contextUse:'answer',
+      allTasksCue:row.proposal.topic === '臆造范围' ? '所有任务' : '以后所有回复'} }])
+  await f.say('我们来设置回答语言')
+  const questionSeq = f.reply(question)
+  await f.say('中文')
+  const item = {scope:'global', kind:'preference', usage:'proactive', topic:'回答语言', user_quote:'中文', action:'中文'}
+  assert.equal((await f.submit([{...item, topic:'臆造范围'}])).results[0].reason, 'insufficient_evidence')
+  assert.equal((await f.submit([{...item, when:'以后所有回复，除了技术问题'}])).results[0].reason, 'insufficient_evidence')
+  const saved = await f.submit([{...item, when:'以后所有回复'}])
+  assert.equal(saved.status, 'saved')
+  const [rule] = f.memory.store.list(f.memory.personal.id)
+  assert.deepEqual([rule.when, rule.generalAcrossTasks, rule.source.assistantContextSeq], ['', true, questionSeq])
+  const questionText = 'Explain KV cache.'
+  await f.say(questionText)
+  const turn = f.events.findLast(e => e.type === 'turn/start')!.data.turn
+  f.memory.captureTask(f.agent, {source:{kind:'user'}, content:[{type:'text',text:questionText}]}, turn)
+  assert.ok(f.memory.index(f.agent, f.memory.rootDomain(f.agent), true).included.some(r => r.id === rule.id))
+})
+
 test('a separate assertion survives an unrelated question, and a credential prompt never sends its reply for review', async t => {
   const question = '这次的封面希望用什么颜色？'
   const f = fixture(t, ([row]) => {

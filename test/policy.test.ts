@@ -282,6 +282,11 @@ test('reviewed prose preserves taste, frequency and identity while allowing a na
     ['我偶尔喝茶。', '用户经常喝茶。'],
     ['我喜欢无糖咖啡。', '用户喜欢加糖咖啡。'],
     ['我喜欢茶，不喜欢咖啡。', '用户不喜欢茶，喜欢咖啡。'],
+    ['I like coffee and dislike tea.', 'The user dislikes coffee and likes tea.'],
+    ['I don’t like coffee and tea.', 'The user dislikes coffee but likes tea.'],
+    ['I don’t like coffee and tea.', 'The user dislikes coffee but tea is great.'],
+    ['我不喜欢咖啡和茶。', '用户喜欢咖啡和茶。'],
+    ['我不喜欢咖啡和茶。', '用户不喜欢咖啡，但茶很好。'],
     ['I prefer warm light.', 'The user always prefers warm light.'],
     ['I prefer warm light.', 'The user dislikes warm light.'],
     ['I prefer warm light.', 'The user prefers coffee.'],
@@ -290,6 +295,8 @@ test('reviewed prose preserves taste, frequency and identity while allowing a na
   const preference = '我偏好简单、自然的表达，少一点 AI 味。'
   assert.equal(summarize('简单一点的就行，不要 AI 味太重的', preference, '文案语气'), preference)
   assert.equal(summarize('I usually prefer warm light.', 'The user normally prefers warmer light.'), 'The user normally prefers warmer light.')
+  assert.equal(summarize('I like coffee and tea.', 'The user likes tea and coffee.'), 'The user likes tea and coffee.')
+  assert.equal(summarize('我喜欢咖啡和茶。', '用户喜欢茶和咖啡。'), '用户喜欢茶和咖啡。')
 })
 
 test('a new context inheriting a sensitive topic omits the reviewer’s prose', () => {

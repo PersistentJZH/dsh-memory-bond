@@ -94,22 +94,50 @@ const preferenceQualifiers = [
   /最少|至少|不少于|\b(?:at least|no fewer than)\b/iu,
 ]
 const preferenceFraming = new Set('用户 本人 偏好 喜好 喜欢 希望 一点 一些 少 就 行 一般 通常 偶尔 i my me we user users prefer prefers like likes usually less'.split(' '))
+// Coordinating conjunctions split choices so "like coffee and dislike tea" cannot
+// be validated as one negative phrase. A fragment without its own predicate
+// inherits the previous choice's polarity, except across a contrast: "dislikes
+// coffee but tea is great" must not inherit "dislikes".
+const choiceDelimiter = /([，。；,;!?！？、]|\b(?:and|but|or|nor|yet)\b|以及|和|但|但是|而|却|不过|\.(?=\s|$))/u
+const contrastDelimiter = /^(?:but|yet|但|但是|却|不过|而)$/u
+const wholeDelimiter = new RegExp('^(?:' + choiceDelimiter.source + ')$', 'u')
+const choiceVerb = /喜欢|偏好|偏爱|讨厌|反感|厌恶|拒绝|希望|想要|prefer|like|love|enjoy|want|hate|dislike|avoid|favor|favour/iu
+function choicePhrases(text: string) {
+  let inherited = false
+  let contrast = false
+  const phrases: { words: Set<string>; anchors: string[]; negative: boolean }[] = []
+  for (const part of text.toLowerCase().split(choiceDelimiter)) {
+    if (!part) continue
+    if (wholeDelimiter.test(part)) {
+      if (contrastDelimiter.test(part)) contrast = true
+      continue
+    }
+    const words = searchWords(part)
+    const local = negativePreference.test(part)
+    const independent = local || choiceVerb.test(part)
+    const negative: boolean = independent ? local : contrast ? false : inherited
+    if (independent || contrast) inherited = negative
+    contrast = false
+    phrases.push({
+      words:new Set(words),
+      anchors:words.filter(word => !preferenceFraming.has(word)),
+      negative,
+    })
+  }
+  return phrases
+}
 function supportedPreference(row: SemanticCandidate, text: string) {
   // “不要 X 太重” specifies a degree. It can be faithfully restated as “少一点 X”.
   const degrees = (value: string) => value.replace(/(?:不要|别)([^，。！？,.!?]{0,24}?)太(?:重|浓|强|多)/gu, '少一点$1')
   const original = degrees([row.action, row.when, row.exceptions].join(' '))
   const summary = degrees(text)
   if (preferenceQualifiers.some(cue => cue.test(original) !== cue.test(summary))) return false
-  const separator = /[，。；,;!?！？]|\.(?=\s|$)/u
-  const phrases = summary.toLowerCase().split(separator).map(clause => ({
-    words:new Set(searchWords(clause)), negative:negativePreference.test(clause),
-  }))
-  return degrees(row.action).toLowerCase().split(separator).every(clause => {
-    const anchors = searchWords(clause).filter(word => !preferenceFraming.has(word))
-    const negative = negativePreference.test(clause)
-    return !anchors.length || phrases.some(phrase =>
-      phrase.negative === negative && anchors.some(word => phrase.words.has(word)))
-  })
+  const phrases = choicePhrases(summary)
+  // A choice keeps its own polarity: reversing which object is liked and which is
+  // disliked must not become a valid paraphrase.
+  return choicePhrases(degrees(row.action)).every(({ anchors, negative }) =>
+    !anchors.length || phrases.some(phrase =>
+      phrase.negative === negative && anchors.some(word => phrase.words.has(word))))
 }
 
 function supportedStatement(row: SemanticCandidate) {

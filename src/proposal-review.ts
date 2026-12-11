@@ -6,7 +6,7 @@ import { guidanceComparisonPrompt, reviewRepositoryGuidance } from './guidance.t
 import { messageText, type Agent } from './host.ts'
 import { normalizeLabel, reviewedSubject, semanticSlot, validLabel, type MemorySlot } from './personal.ts'
 import { compareWithModel as compare, type ReviewSdk } from './model-review.ts'
-import { reviewedRetention } from './retention.ts'
+import { reviewedContext, reviewedRetention } from './retention.ts'
 import { resolveSelectedDirective, type SelectionEvidence } from './question-answers.ts'
 import { prompts, proposalReviewPrompt } from './prompt-copy.ts'
 import { candidateRows, parseCandidate, reviewedQualifiers, reviewedStatement, semanticDraft, skipsCandidate, targetMismatch, type SemanticCandidate } from './semantic.ts'
@@ -185,10 +185,6 @@ function interpret(proposal: Comparison, response: Record<string, unknown>): Dec
       return { reason: requested && requested.kind !== kind ? 'kind_mismatch' : 'topic_mismatch' }
     }
   }
-  const identity = reviewedSubject(response.owner, row.subject, target, Boolean(row.replaces), {
-    subject: response.subject, source: [proposal.source, proposal.question ?? ''], aliasQuote: response.aliasQuote,
-  })
-  if ('reason' in identity) return identity
   const span = response.span
   const restatesOption = same && kind !== 'fact' && response.selectedOption != null
   let action: unknown = same ? target!.action : response.action
@@ -207,6 +203,11 @@ function interpret(proposal: Comparison, response: Record<string, unknown>): Dec
   if (!selected || (same && selected.action !== target!.action)) return { reason: 'insufficient_evidence' }
   const lasting = reviewedRetention(response.retention, { ...row, kind, usage }, proposal.source, proposal.assistantContext)
   if (!lasting) return { reason: 'insufficient_evidence' }
+  const identity = reviewedSubject(response.owner, row.subject, target, Boolean(row.replaces), {
+    subject: response.subject, source: [proposal.source, proposal.question ?? ''], aliasQuote: response.aliasQuote,
+    answerContext: lasting[reviewedContext]?.text,
+  })
+  if ('reason' in identity) return identity
   const { action: selectedDirective, selection } = selected
   const wording = typeof response.statement === 'string' ? { [reviewedStatement]: response.statement } : {}
   if (!target) return { selection, row: { ...row, ...lasting, ...wording, kind, topic, action: selectedDirective, subject: identity.subject,

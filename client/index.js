@@ -1514,6 +1514,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const [expanded, setExpanded] = useState(false)
       const [panel, setPanel] = useState(null)
       const [draft, setDraft] = useState('')
+      const [conditions, setConditions] = useState({ when: '', exceptions: '' })
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
       const [loaded, setLoaded] = useState(null)
@@ -1527,7 +1528,11 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const stale = panel != null && panel.rev !== rule.rev
       const editing = panel?.op === 'revise'
       const edited = draft.trim()
-      const canSaveEdit = editing && edited.length > 0 && edited.length <= 4096 && edited !== panel.original.trim()
+      const conditionChanged = conditions.when !== (rule.when || '') || conditions.exceptions !== (rule.exceptions || '')
+      const canSaveEdit = editing && edited.length > 0 && edited.length <= 4096 &&
+        (edited !== panel.original.trim() || conditionChanged)
+      const conditionHint = editing && !rule.knowledge && [conditions.when, conditions.exceptions]
+        .some(value => value.trim() && !edited.includes(value.trim()))
       useEffect(() => {
         // Withheld entries expose only the summary supplied by list/search for this scope.
         if (!expanded || withheld) return
@@ -1566,7 +1571,10 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
           { rule, renewal, error: uiError(Error(result?.status || 'not_found')) })
       }
       function select(op) {
-        if (op === 'revise') setDraft(title)
+        if (op === 'revise') {
+          setDraft(title)
+          setConditions({ when: rule.when || '', exceptions: rule.exceptions || '' })
+        }
         openedForAction.current = !expanded
         setExpanded(true)
         setError('')
@@ -1591,7 +1599,7 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
         try {
           const answer = await perform(op, { id: rule.id, rev: panel?.rev ?? rule.rev,
             ...(op === 'limit-to-project' && { projectKey: destination?.key }),
-            ...(op === 'revise' ? { action: edited } : {}),
+            ...(op === 'revise' ? { action: edited, when: conditions.when, exceptions: conditions.exceptions } : {}),
             ...(op === 'usage' ? { usage: rule.usage === 'proactive' ? 'on_demand' : 'proactive' } : {}) })
           if (row.contains(document.activeElement) || document.activeElement === document.body)
             nextFocus?.focus({ preventScroll: true })
@@ -1616,7 +1624,6 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
       const title = (withheld ? rule.action : memoryStatement(rule, t('language'))) ||
         t(rule.scope === 'profile' ? 'withheld.profile' : 'withheld.project', { kind: kind || t('memory') })
       const detail = { ...rule, ...source?.result }
-      const editorConditions = editing ? conditionFields(detail, draft) : []
       const usageLabel = onDemand ? (rule.kind === 'fact' ? '' : t('usage.onDemand')) : t('usage.proactive')
       const meta = withheld ? rule.reasonText || t('reason.unavailable') : [kind, usageLabel,
         rule.pinned && !onDemand ? t('pinned') : ''].filter(Boolean).join(' · ')
@@ -1650,7 +1657,12 @@ export function loadMemoryClient(dictionaries, registerHandoffs, handoffStyles, 
             label(t('content'), h('textarea', { value: draft, required: true, maxLength: 4096,
               'aria-describedby': showFactTopic ? detailsId + '-title' : undefined,
               autoFocus: true, readOnly: readOnly || busy, onChange: e => setDraft(e.target.value) })),
-            editorConditions.length > 0 && h('dl', { className: 'dpm-detail-fields' }, ...editorConditions),
+            !rule.knowledge && h(React.Fragment, null,
+              label(t('detail.when'), h('input', { value: conditions.when, maxLength: 4096,
+                readOnly: readOnly || busy, onChange: e => setConditions(current => ({ ...current, when: e.target.value })) })),
+              label(t('review.exceptions'), h('input', { value: conditions.exceptions, maxLength: 4096,
+                readOnly: readOnly || busy, onChange: e => setConditions(current => ({ ...current, exceptions: e.target.value })) })),
+              conditionHint && h('p', { className: 'dpm-muted', role: 'status' }, t('editor.conditionHint'))),
             h('div', { className: 'dpm-actions' },
               h('button', { type: 'button', onClick: cancel, disabled: busy }, t('cancel')),
               h('button', { type: 'submit', className: 'dpm-primary',

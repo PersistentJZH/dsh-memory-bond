@@ -21,7 +21,7 @@ export function subjectForOwner(owner: SubjectOwner, proposed?: string) {
 }
 
 export function reviewedSubject(owner: unknown, proposed?: string, target?: { subject?: string }, explicit = false,
-  named?: { subject: unknown; source: string[]; aliasQuote?: unknown }):
+  named?: { subject: unknown; source: string[]; answerContext?: string; aliasQuote?: unknown }):
   { subject: string | undefined } | { reason: 'invalid_model_result' | 'subject_mismatch' } {
   const role = owner as SubjectOwner
   if (!subjectOwners.includes(role)) return { reason: 'invalid_model_result' }
@@ -30,7 +30,8 @@ export function reviewedSubject(owner: unknown, proposed?: string, target?: { su
     if (!named || !validLabel(named.subject)) return { reason: 'invalid_model_result' }
     subject = named.subject.trim()
     const label = normalizeLabel(subject)
-    if (label === 'self' || label === 'project' || !named.source.some(text => normalizeLabel(text).includes(label)))
+    if (label === 'self' || label === 'project' || !(named.source.some(text => normalizeLabel(text).includes(label)) ||
+        normalizeLabel(named.answerContext ?? '').includes(label)))
       return { reason: 'subject_mismatch' }
     if (target && proposed && normalizeLabel(proposed) !== label) {
       // A candidate's name and the first model's label can differ. The user's own

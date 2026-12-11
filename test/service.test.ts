@@ -449,6 +449,36 @@ test('an edited project statement keeps the verified quotation on its original r
   assert.deepEqual(await memory.manage(agent, 'source', historical), { status: 'not_found' })
 })
 
+test('editing a conditional memory updates the limit used for recall', async t => {
+  const { memory, agent, session, events, d } = fixture(t)
+  const say = conversation(memory, session, events)
+  const quote = 'When writing release notes, use short sentences.'
+  const message = await say(quote)
+  const [original] = memory.store.saveAutomatic(d.id, agent.id, {
+    storeId: memory.storeId(session), sessionId: session.id, seq: message.seq, turnId: '1', origin: 'user',
+  }, [{ ...manualItem(d, { action: 'use short sentences', when: 'writing release notes', exceptions: '', paths: [], user_quote: quote,
+    conflicts_with_repo_guidance: false }), slot: semanticSlot('project', 'release notes wording'),
+    semanticTopic: 'release notes wording', statement: quote, evidence: { seq: message.seq, start: 0, end: quote.length } }]).entries
+  const edited = 'When writing tutorials, use short sentences.'
+  const [head] = (await memory.manage(agent, 'revise', { ...original, action: edited, when: 'writing tutorials' })).entries
+  const body = await memory.manage(agent, 'read', head)
+  assert.equal(body.statement, edited)
+  assert.equal(body.action, edited)
+  assert.equal(body.when, 'writing tutorials')
+  const indexFor = async (task: string) => {
+    const turn = await say(task)
+    memory.captureTask(agent, turn.data, Number(latestTurn(session)))
+    return memory.index(agent, d, true).included.map(row => row.id)
+  }
+  assert.ok((await indexFor('writing tutorials')).includes(head.id))
+  assert.ok(!(await indexFor('writing release notes')).includes(head.id))
+  // A changed limit must not leave the old occasion in the visible sentence.
+  await assert.rejects(memory.manage(agent, 'revise', { ...head, action: edited, when: 'writing release notes' }),
+    { code: 'invalid_condition' })
+  await assert.rejects(memory.manage(agent, 'revise', { ...head, action: edited, when: '', exceptions: '' }),
+    { code: 'invalid_condition' })
+})
+
 test('withdrawing a global memory during history verification cannot expose the earlier quote', async t => {
   const { memory, session, agent, events } = fixture(t)
   const quote = '我喜欢上午处理邮件'
