@@ -135,14 +135,45 @@ jobs:
           version="${RELEASE_TAG#v}"
           archive="./bundle/dsh-memory-bond-$version.tgz"
           integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+          package="dsh-memory-bond@$version"
           # A retry after a successful upload must resolve to the exact tested bytes.
           published=$(npm view dsh-memory-bond versions --json)
           if ! node -e "process.exit(JSON.parse(process.argv[1]).includes(process.argv[2]) ? 0 : 1)" "$published" "$version"; then
             current=$(npm view dsh-memory-bond@latest version)
             [[ "$(printf '%s\n' "$current" "$version" | sort -V | tail -1)" == "$version" ]]
-            npm publish "$archive" --access public --tag latest --ignore-scripts
+            publish_attempts=4
+            for attempt in $(seq 1 "$publish_attempts"); do
+              if output=$(npm publish "$archive" --access public --tag latest --ignore-scripts 2>&1); then
+                printf '%s\n' "$output"
+                break
+              fi
+              printf '%s\n' "$output" >&2
+              # The upload can land even when npm reports a transparency-log error.
+              if npm view "$package" version >/dev/null 2>&1; then
+                echo "Registry already lists $package; continuing to integrity verification."
+                break
+              fi
+              if grep -Eqi 'cannot publish over|previously published|EPUBLISHCONFLICT|E409' <<< "$output"; then
+                echo "The registry reports $version as already published; continuing to integrity verification."
+                break
+              fi
+              if ! grep -Eqi 'TLOG_CREATE_ENTRY_ERROR|E5[0-9][0-9]|ETIMEDOUT|ECONNRESET|EPIPE|EAI_AGAIN|(^|[^0-9])50[234]([^0-9]|$)|Bad Gateway|Service Unavailable|Gateway Timeout|Internal Server Error' <<< "$output"; then
+                echo "npm publish failed with a non-transient error; not retrying." >&2
+                exit 1
+              fi
+              if (( attempt == publish_attempts )); then
+                echo "npm publish still failed after ${publish_attempts} attempts." >&2
+                exit 1
+              fi
+              delay=$((attempt * 15))
+              echo "Transient npm publish failure (attempt ${attempt}/${publish_attempts}); retrying in ${delay}s." >&2
+              sleep "$delay"
+              if npm view "$package" version >/dev/null 2>&1; then
+                echo "Registry now lists $package; continuing to integrity verification."
+                break
+              fi
+            done
           fi
-          package="dsh-memory-bond@$version"
           wait_seconds=600
           deadline=$((SECONDS + wait_seconds))
           echo "Waiting up to ${wait_seconds}s for the registry to report dist.integrity for $package."
