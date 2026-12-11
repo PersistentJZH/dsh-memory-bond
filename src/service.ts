@@ -875,44 +875,39 @@ export class ProjectMemory {
       if (boundary?.type === 'turn/start' && claimed.turn === boundary.data.turn) return claimed
     }
   }
-  index(agent: Agent, d: AccessDomain, promptOnly: true): { text: string; included: Rule[] }
+  index(agent: Agent, d: AccessDomain, promptOnly: true, cache?: boolean): { text: string; included: Rule[] }
   index(agent: Agent, d: AccessDomain, promptOnly?: false): ReturnType<typeof buildIndex<Rule>>
-  index(agent: Agent, d: AccessDomain, promptOnly = false) {
+  index(agent: Agent, d: AccessDomain, promptOnly = false, cache = true) {
     const generation = this.assistantGeneration()
     if (generation === undefined) {
       this.recentPrompt = undefined
       return buildIndex<Rule>([], [])
     }
+    if (!promptOnly) {
+      const { text, included } = this.index(agent, d, true)
+      const shown = new Set(included.map(row => row.id))
+      const overflow = this.scopes(agent, d).flatMap(scope =>
+        [...this.store.indexHeads(scope.id), ...this.store.onDemandHeads(scope.id)]
+          .filter(row => !shown.has(row.id) && this.validity(scope, row).ok))
+      return { text, included, overflow }
+    }
     const scopes = this.scopes(agent, d)
     const task = this.activeTask(agent, d, generation)
-    const onDemand: Rule[] = []
-    for (const scope of scopes) {
-      if (promptOnly && task?.terms.length && this.config.overflowHints !== false) {
-        // Check repository conditions on a bounded lexical shortlist before offering a pointer.
-        for (const row of this.store.onDemandCandidates(scope.id, task.terms)) {
-          if (this.validity(scope, row).ok) onDemand.push(row)
-        }
-      }
-      if (promptOnly && onDemand.length) continue
-      for (const rule of this.store.onDemandHeads(scope.id)) {
-        if (!this.validity(scope, rule).ok) continue
-        onDemand.push(rule)
-        if (promptOnly) break
-      }
-    }
+    const eligible = (rule: Rule) => this.validity(rule.domainId === this.personal.id ? this.personal : d, rule).ok
+    // An unrelated on-demand head has no prompt role. Only inspect the bounded, task-matched shortlist.
+    const onDemand = task?.terms.length && this.config.overflowHints !== false
+      ? scopes.flatMap(scope => this.store.onDemandCandidates(scope.id, task.terms)).filter(eligible) : []
     const withdrawn = scopes.flatMap(scope => this.withdrawn(agent, scope))
     const language = this.promptLanguage(agent)
-    const eligible = (rule: Rule) => this.validity(rule.domainId === this.personal.id ? this.personal : d, rule).ok
-    const currentTask = promptOnly || task ? () => task?.matcher : undefined
     const build = (active: Rule[], recheck?: Set<Rule>) =>
-      buildIndex([...active, ...onDemand], withdrawn, this.config, currentTask, language, recheck)
+      buildIndex([...active, ...onDemand], withdrawn, this.config, () => task?.matcher, language, recheck)
     const limits = indexLimits(this.config)
-    const key = promptOnly && JSON.stringify([generation, language, limits, task?.terms, task?.matcher && [...task.matcher.words], withdrawn,
+    const key = cache && JSON.stringify([generation, language, limits, task?.terms, task?.matcher && [...task.matcher.words], withdrawn,
       scopes.map(scope => [scope.id, scope.root, scope.cwd, scope.machine, this.store.epoch(scope.id)]),
       onDemand.map(row => [row.id, row.rev])])
     const cached = this.recentPrompt
     if (cached && cached.key === key && cached.recheck.every(eligible)) return cached.result
-    if (promptOnly) this.recentPrompt = undefined
+    if (cache) this.recentPrompt = undefined
     const active = scopes.flatMap(scope => this.store.indexHeads(scope.id))
     if (key && active.length > limits.maxRows) {
       const recheck = new Set<Rule>()
@@ -1535,18 +1530,13 @@ export class ProjectMemory {
         throw new StoreError('needs_resolution', '已有相关规则，请选择替代条目，或明确按不同条件并存。')
       return { index: s.index, item, replace }
     })
-    const before = this.index(agent, d)
-    const eligible = new Set([...before.included, ...before.overflow].map((r) => r.id))
-    const scopes = this.scopes(agent, d)
-    const withdrawn = scopes.flatMap((s) => this.withdrawn(agent, s))
-    const task = this.activeTask(agent, d, this.assistantGeneration())
+    const before = this.index(agent, d, true)
     const receipt = this.store.review(d.id, agent.id, p.id, input.revision, input.digest, selections, {
       decision,
       channel,
       placement: (entries) => {
-        for (const ref of entries) eligible.add(ref.id)
-        const heads = scopes.flatMap((s) => this.store.list(s.id)).filter((r) => eligible.has(r.id))
-        const view = buildIndex(heads, withdrawn, this.config, task && (() => task.matcher), this.promptLanguage(agent))
+        // Heads are already installed here, but the transaction has not advanced their epoch yet.
+        const view = this.index(agent, d, true, false)
         const included = new Set(view.included.map(r => r.id))
         return {
           entries: entries.map((r) => ({ ...r, indexed: included.has(r.id) })),

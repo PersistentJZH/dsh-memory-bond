@@ -10,6 +10,7 @@ import { manualItem, resolveDomain } from '../src/policy.ts'
 import { reviewRepositoryGuidance } from '../src/guidance.ts'
 import { semanticSlot } from '../src/personal.ts'
 import { reviewedGeneral } from '../src/retention.ts'
+import { prompts } from '../src/prompt-copy.ts'
 import { sources } from '../src/sources.ts'
 import { toolErrorStatus } from '../src/index.ts'
 import { MemoryStore, StoreError, type DraftItem } from '../src/store.ts'
@@ -1181,6 +1182,8 @@ test('capture binds evidence only; the model chooses novel proactive and on-dema
   assert.equal(memory.store.list(d.id)[0].usage, 'on_demand')
   const [global] = memory.store.list(memory.personal.id)
   assert.equal(global.usage, 'proactive')
+  const task = await conversation(memory, session, events)('帮我拼装标本图。')
+  memory.captureTask(agent, task.data, Number(latestTurn(session)))
   const index = memory.index(agent, d)
   assert.ok(index.text.includes(plan.when) && index.text.includes(plan.exceptions) && index.text.includes(plan.action))
   assert.doesNotMatch(index.text, /设备名称|薄荷/)
@@ -1638,7 +1641,7 @@ test('a new session only sees automatic conditional bodies on a matching task, e
   }
   request(1, 'Investigate a SQLite lock')
   assert.deepEqual(ids(), baseline)
-  assert.ok(memory.index(agent, d, true).text.includes('project_memory_search'))
+  assert.ok(!memory.index(agent, d, true).text.includes('project_memory_search'))
   assert.ok((await memory.search(agent, 'customer example', 'keyword')).some(row => row.id === briefing.id))
   request(2, 'I am preparing a migration')
   assert.deepEqual(ids(), baseline)
@@ -1728,14 +1731,24 @@ test('on-demand pointers match visible topic terms and keep values, sensitive me
   assert.equal(index().text, view.text)
   assert.deepEqual(memory.store.delivered(d.id, agent.id), [])
 
+  const inventory = t.mock.method(memory.store, 'onDemandHeads')
+  const candidates = t.mock.method(memory.store, 'onDemandCandidates')
   memory.config.overflowHints = false
-  assert.doesNotMatch(index().text, /mem-/)
-  memory.config.overflowHints = true
-  claim('星空摄影')
-  assert.doesNotMatch(index().text, /mem-|Thursday/)
-  assert.match(index().text, /所需细节/)
-  memory.config.promptLanguage = 'en'
-  assert.match(index().text, /For missing details/)
+  assert.equal(index().text, '')
+  assert.equal(candidates.mock.callCount(), 0)
+  for (const override of [undefined, true]) {
+    memory.config.overflowHints = override
+    for (const language of ['en', 'zh'] as const) {
+      memory.config.promptLanguage = language
+      claim('Explain the difference between B-trees and hash indexes.')
+      assert.equal(index().text, '')
+    }
+  }
+  assert.equal(inventory.mock.callCount(), 0)
+  const full = memory.index(agent, d)
+  assert.equal(full.text, '')
+  assert.ok(full.overflow.some(row => row.id === match.id))
+  assert.ok(full.overflow.every(row => row.user_quote === '' && !row.source.sessionId))
 })
 
 test('personal preference pointers use independent choice terms without exposing the saved choice or surfacing private values', t => {
@@ -1747,8 +1760,6 @@ test('personal preference pointers use independent choice terms without exposing
       ...draft, slot:semanticSlot('global', topic, draft.subject),
     }).entries[0].id
   }
-  // A nonmatching first head prevents the generic on-demand lookup line from
-  // accidentally supplying the right candidate without the lexical shortlist.
   save(1, 'pets', 'I like parrots')
   const device = save(2, 'device controls', 'I dislike devices with touchscreens and prefer physical buttons.')
   const route = save(3, 'travel mode preference', 'I dislike driving long distances and prefer trains or flights.')
@@ -1802,10 +1813,14 @@ test('confirmation receipts use the same localized byte budget as the prompt', t
   const { memory, agent, d, source, item } = fixture(t)
   const action = 'Release notes ' + 'x'.repeat(90)
   memory.config.promptLanguage = 'en'
-  const searchHint = 'For missing details use project_memory_search.'
+  const searchHint = prompts.en.lookup
+  memory.config.maxRows = 2
   const sampleId = 'mem-00000000-0000-0000-0000-000000000000'
   memory.config.maxTokens = Buffer.byteLength('release → ' + action + ' [' + sampleId + '@1]\n' + searchHint)
-  memory.store.commitManual(d.id, agent.id, source, { ...item, when: '', action: 'An on-demand detail', usage: 'on_demand' })
+  for (let seq = 10; seq < 14; seq++) {
+    memory.store.commitManual(d.id, agent.id, {...source, seq}, { ...item, action: 'An oversized agreement '.repeat(20) + seq })
+  }
+  assert.deepEqual(memory.index(agent, d, true).included, [], 'warm the plan before confirmation changes the heads')
   const proposal = memory.store.propose(d.id, agent.id, { ...source, seq: 2 }, [{ ...item, action, when: 'release' }])
   const receipt = memory.review(agent, { ...proposal, selections: [{ index: 0 }] })
   const index = memory.index(agent, d, true)

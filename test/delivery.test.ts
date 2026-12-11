@@ -784,13 +784,15 @@ test('empty scopes stop repeated searches for this turn and newly saved facts im
   const agent = { id: session.id, session }
   const { host, tools } = buildApplyHost(t, agent, repo, name =>
     name === 'profileContext' ? { dir: profile, installAnchor: anchor } : undefined)
-  apply(host)
+  apply(host, { promptLanguage: 'en' })
   const search = tools.get('project_memory_search')!
   const lookup = async (args: object) => JSON.parse(await search.execute(args, {
     agent, arguments: args, name: 'project_memory_search', callId: 'call',
   }))
   assert.equal(search.when({ agent }), true)
-  assert.equal((await lookup({ query: 'nothing' })).match, 'empty_scope')
+  const empty = await lookup({ query: 'nothing' })
+  assert.equal(empty.match, 'empty_scope')
+  assert.equal(empty.guidance, prompts.en.empty)
   assert.equal(search.when({ agent }), false)
   assert.equal(search.when({ agent }), false)
   assert.equal(tools.get('project_memory_propose')!.when({ agent }), true)
@@ -810,8 +812,13 @@ test('empty scopes stop repeated searches for this turn and newly saved facts im
   assert.equal(search.when({ agent }), true)
   assert.equal((await lookup({ query: 'nothing', scope: 'project' })).match, 'empty_scope')
   assert.equal(search.when({ agent }), true, 'a different readable scope has a live rule')
-  assert.equal((await lookup({ query: 'chartreuse', mode: 'keyword' })).rules[0].id, ref.id)
-  assert.equal((await lookup({ query: 'unmatched', mode: 'keyword' })).rules.length, 0)
+  const found = await lookup({ query: 'chartreuse', mode: 'keyword' })
+  assert.equal(found.rules[0].id, ref.id)
+  assert.equal(found.guidance, undefined)
+  const missed = await lookup({ query: 'unmatched', mode: 'keyword' })
+  assert.deepEqual(missed.rules, [])
+  assert.notEqual(missed.match, 'empty_scope')
+  assert.equal(missed.guidance, prompts.en.empty)
   assert.equal(search.when({ agent }), true, 'a query miss must leave independent clues available')
   store.revoke(global, ref.id, ref.rev)
   assert.equal((await lookup({ query: 'anything' })).match, 'empty_scope')

@@ -34,9 +34,12 @@ function selectedValue(action, quote, tokens) {
 // The scripted adapter supplies protocol evidence for its pre-labelled positive decisions.
 function fixtureRetention(kind, quote, when) {
   const basis = {fact:'stable_fact', preference:'standing_preference', rule:'standing_rule'}[kind]
-  if (when === 'running integration checks' && quote.includes('for integration checks in this repository'))
-    return {basis, cue:quote, applicability:'conditional',
-      when:'for integration checks in this repository', equivalentProposedWhen:true}
+  const quotedCondition = {
+    'running integration checks':'for integration checks in this repository',
+    '运行这个项目的集成验证时':'这个项目的集成验证',
+  }[when]
+  if (quotedCondition && quote.includes(quotedCondition))
+    return {basis, cue:quote, applicability:'conditional', when:quotedCondition, equivalentProposedWhen:true}
   return {basis, cue:quote, applicability:when ? 'conditional' : 'general', ...(when && {when})}
 }
 

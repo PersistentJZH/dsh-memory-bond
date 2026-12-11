@@ -1,5 +1,5 @@
 import { proposalContract, proposalReply } from '../src/propose-contract.ts'
-import { proposalReviewPrompt, turnReviewPrompt } from '../src/prompt-copy.ts'
+import { prompts, proposalReviewPrompt, turnReviewPrompt } from '../src/prompt-copy.ts'
 import { memoryStatement } from '../src/memory-statement.ts'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
@@ -11,7 +11,7 @@ import {sources} from '../src/sources.ts'
 import { parseCandidate, planSemantic, reviewedStatement, semanticDraft } from '../src/semantic.ts'
 import { ruleFields } from '../src/service.ts'
 import { reviewRepositoryGuidance } from '../src/guidance.ts'
-import { taskMatcher } from '../src/index-policy.ts'
+import { indexHintRefs, taskMatcher } from '../src/index-policy.ts'
 import {resolveDomain, projectPath, toolPathInDomain, prepareItems, manualItem, validateRule, reviewItem, sameRule, relatedRules, buildIndex, branchOf, bashScope, literalActionCommand, literalBashCommand} from '../src/policy.ts'
 
 function workspace(t) {
@@ -319,7 +319,7 @@ test('index places related variants together, preserves exceptions and bounds no
   assert.match(dead.text,/旧索引失效/); assert.doesNotMatch(dead.text,/mem-/)
   const onDemand={...pinned,usage:'on_demand'}
   const tight=buildIndex([onDemand],['mem-old-1','mem-old-2'],{maxRows:2,maxTokens:132})
-  assert.match(tight.text,/旧索引失效[^\n]*\n所需细节未列出时先查 project_memory_search/u)
+  assert.equal(tight.text, ['mem-old-1', 'mem-old-2'].map(id => '[' + id + '] ' + prompts.zh.withdrawn).join('\n'))
   assert.deepEqual(tight.included,[])
   assert.ok(Buffer.byteLength(tight.text)<=132)
   assert.deepEqual(buildIndex([],[]).text,'')
@@ -349,6 +349,40 @@ test('prompt dependencies preserve family selection, budget and hint ranking whe
         assert.equal(buildIndex(visible, ['mem-old'], limits, matcher, 'zh').text, planned.text)
       }
     }
+  }
+})
+
+test('only applicable overflow or a matching on-demand hint reserves a prompt row', () => {
+  const task = () => taskMatcher('Explain how a database index handles range scans.')
+  const standing = { ...row, id:'mem-a', rev:1, familyId:'a', usage:'proactive', confirmedAt:1,
+    when:'', action:'Format code as Markdown.' }
+  const other = { ...standing, id:'mem-b', familyId:'b', action:'Use metric units.' }
+  const irrelevant = { ...standing, id:'mem-c', familyId:'c', usage:'on_demand', semanticTopic:'pottery' }
+  const occasion = { ...standing, id:'mem-d', familyId:'d', channel:'automatic', when:'during a ceramics workshop' }
+  for (const language of ['en', 'zh'] as const) {
+    const plan = (rules, revoked = []) => buildIndex(rules, revoked, { maxRows:2 }, task, language)
+    assert.equal(plan([irrelevant, occasion]).text, '')
+    assert.equal(plan([irrelevant, occasion], ['mem-f']).text, '[mem-f] ' + prompts[language].withdrawn)
+    assert.equal(plan([standing, other, irrelevant, occasion]).text, plan([standing, other]).text)
+    assert.equal(plan([standing, other]).included.length, 2)
+    const match = { ...irrelevant, semanticTopic:'range scans' }
+    const matched = plan([standing, other, match, occasion])
+    assert.equal(matched.included.length, 1)
+    assert.deepEqual(indexHintRefs(matched.text.split('\n').at(-1)), [{ id:match.id, rev:1 }])
+    assert.equal(plan([standing, other, { ...standing, id:'mem-e', familyId:'e' }]).text.split('\n').at(-1), prompts[language].lookup)
+  }
+})
+
+test('old and current localized pointer lines count as hints only inside their exact wrapper', () => {
+  const old = { en:'For missing details use project_memory_search.', zh:'所需细节未列出时先查 project_memory_search。' }
+  for (const language of ['en', 'zh'] as const) {
+    const copy = prompts[language]
+    const prefix = copy.lookupPrefix + 'archive [mem-abc@7]' + copy.lookupEnd
+    for (const wording of [old[language], copy.lookup]) {
+      assert.deepEqual(indexHintRefs(prefix + wording), [{ id:'mem-abc', rev:7 }])
+      assert.deepEqual(indexHintRefs('user text ' + prefix + wording), [])
+    }
+    assert.deepEqual(indexHintRefs(prefix + 'unrecognized'), [])
   }
 })
 

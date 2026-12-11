@@ -311,7 +311,7 @@ export function apply(ctx: Host, config: PluginConfig = {}) {
         memory.store.audit(d.id, agent.id, 'search', { call, agent: agent.id, outcome: rows.length })
         return { rules: results, match: trace.match, coverage: trace.coverage,
           ...(rules.length > limit && { totalMatches: rules.length }),
-          ...(trace.match === 'empty_scope' && { guidance: prompts[memory.promptLanguage(agent)].empty }),
+          ...(results.length === 0 && { guidance: prompts[memory.promptLanguage(agent)].empty }),
           ...(noNewEvidence ? { progress: 'no_new_evidence' } : {}) }
       } finally {
         // Candidate identities are transient and do not belong in the session timing receipt.
