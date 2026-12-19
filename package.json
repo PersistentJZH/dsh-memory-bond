@@ -1,6 +1,6 @@
 {
   "name": "dsh-memory-bond",
-  "version": "1.5.2",
+  "version": "2.0.0",
   "description": "File-based memory and a proactive personal assistant for DeepSeek Harness",
   "license": "MIT",
   "author": "PersistentJZH",
